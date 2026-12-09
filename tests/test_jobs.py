@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import shutil
 import tempfile
 import unittest
@@ -40,6 +42,13 @@ class JobsTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ansible-inventory") and shutil.which("ansible"),
                          "Ansible not installed")
     def test_real_inventory_selection(self):
+        # Synthetic inventory contains no credentials; expose CLI diagnostics in CI.
+        p = subprocess.run(['ansible-inventory', '-i', str(self.root / 'inventory.ini'), '--graph'],
+                           cwd=self.root, env=dict(os.environ, ANSIBLE_CONFIG=str(self.root / 'ansible.cfg'),
+                           ANSIBLE_LOG_PATH='/dev/null', ANSIBLE_DEBUG='False', LC_ALL='C.UTF-8'),
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse(p.stderr.strip(), p.stderr)
         groups, hosts = jobs.inventory_targets(self.store)
         self.assertIn("ubuntu", groups)
         self.assertIn("node-a", hosts)
