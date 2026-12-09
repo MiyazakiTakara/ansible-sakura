@@ -32,6 +32,35 @@ class InventoryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     m.read_vault_key()
 
+    def test_sudo_status(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            rec = {'attrs': {'ansible_host': '192.0.2.10', 'ansible_user': 'admin'}, 'groups': ['ubuntu', 'test']}
+            with patch.object(m, 'ROOT', root):
+                self.assertEqual(m.sudo_status('example', rec), ('Brak', '-', None))
+                encrypted = '$ANSIBLE_VAULT;1.1;AES256\n123456\n'
+                path = m.save_vault('example', encrypted)
+                self.assertEqual(m.sudo_status('example', rec), ('Zapisane', 'Nie test.', None))
+                self.assertTrue(m.record_sudo_status('example', rec, encrypted, 'PASS'))
+                self.assertEqual(m.sudo_status('example', rec)[:2], ('Zapisane', 'PASS'))
+                self.assertIsNotNone(m.sudo_status('example', rec)[2])
+                self.assertTrue(m.record_sudo_status('example', rec, encrypted, 'BLAD'))
+                self.assertEqual(m.sudo_status('example', rec)[:2], ('Zapisane', 'BLAD'))
+                changed = dict(rec, attrs=dict(rec['attrs'], ansible_host='192.0.2.11'))
+                self.assertEqual(m.sudo_status('example', changed)[1], 'Nie test.')
+                path.write_text(encrypted + '1234\n')
+                self.assertEqual(m.sudo_status('example', rec)[1], 'Nie test.')
+                path.write_text('not encrypted')
+                self.assertEqual(m.sudo_status('example', rec)[0], 'Blad pliku')
+
+    def test_sudo_columns(self):
+        rec = {'attrs': {'ansible_host': '192.0.2.10'}, 'groups': ['production']}
+        for width in (32, 45, 53, 76, 77, 120):
+            row = m.sudo_host_label('long-example-host-name', rec, width, ('Zapisane', 'PASS', None))
+            self.assertIn('PASS', row)
+            self.assertIn('Zapisane', row)
+            self.assertLessEqual(len(row), width - 5)
+
     def test_vault_roundtrip(self):
         import shutil, json
         if not shutil.which('ansible-vault'):
