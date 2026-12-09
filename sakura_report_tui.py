@@ -42,7 +42,7 @@ def table_columns(tasks, width):
     # At narrow widths retain host selection and show metrics in its detail view.
     if width < 68:
         return [("Stan", 5), ("Serwer", width - 6)]
-    columns = [("Stan", 5), ("Serwer", 16)]
+    columns = [("Stan", 5), ("Serwer", 14)]
     if "health" in tasks:
         columns += [("Dysk /", 16 if width >= 92 else 6), ("Usługi", 7)]
     if "audit" in tasks:
@@ -123,8 +123,9 @@ def report_view(ui, report, render_details):
         else:
             ui.put(5, 2, "Usługi podstawowe i dyski")
         columns = table_columns(tasks, width)
-        ui.put(6, 2, format_line([label for label, _ in columns], columns), ui.accent)
-        first = 7
+        ui.put(6, 2, "Poczta: " + report.get("delivery", {}).get("status", "Nie wysłano"))
+        ui.put(7, 2, format_line([label for label, _ in columns], columns), ui.accent)
+        first = 8
         count = max(1, h - first - 3)
         offset = min(max(0, selected - count + 1), max(0, len(ordered) - count))
         for index in range(offset, min(len(ordered), offset + count)):
