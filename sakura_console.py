@@ -20,6 +20,8 @@ import sys
 import tempfile
 import uuid
 
+from sakura_report_html import local_time, report_html
+
 REPO = Path(__file__).resolve().parent
 TASKS = {
     "health": ("Diagnostyka", "diagnostyka.yml"),
@@ -95,18 +97,18 @@ def validate_mail(cfg):
         raise ValueError("Brak hasła SMTP.")
 
 
-def send_mail(cfg, subject, body):
+def send_mail(cfg, subject, body, html_body=None):
     validate_mail(cfg)
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = "Sakura Ansible <" + cfg["sender"] + ">"
     msg["To"] = ", ".join(recipients(cfg["recipients"]))
     msg.set_content(body)
-    msg.add_alternative(
+    msg.add_alternative(html_body if html_body is not None else (
         '<html><body style="font-family:Arial,sans-serif;color:#29232a">'
         '<h1 style="font-size:22px;color:#8b3457">Sakura Ansible</h1>'
         '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">'
-        + html.escape(body) + '</pre></body></html>', subtype="html")
+        + html.escape(body) + '</pre></body></html>'), subtype="html")
     ctx = ssl.create_default_context()
     if cfg["smtp_tls"] == "ssl":
         client = smtplib.SMTP_SSL(cfg["smtp_host"], int(cfg["smtp_port"]), timeout=20, context=ctx)
@@ -127,7 +129,7 @@ def send_mail(cfg, subject, body):
 def render(report):
     rows = ["Sakura Ansible | " + report["title"],
             "Wynik: " + report["status"],
-            "Start: " + report["started"], "Koniec: " + report["finished"]]
+            "Start: " + local_time(report["started"]), "Koniec: " + local_time(report["finished"])]
     for run in report["runs"]:
         rows += ["", TASKS[run["task"]][0] + " | kod wyjścia: " + str(run["rc"])]
         for event in run["events"]:
@@ -139,7 +141,9 @@ def render(report):
                 rows.append(f'{event["host"]}: kandydaci APT {event["kandydaci"]}, '
                             f'Ubuntu security {event["ubuntu_security"]}, '
                             f'upgrade -s {event["symulacja_upgrade"]}, '
-                            f'HOLD {event["hold"]}, restart {"TAK" if event["restart"] else "NIE"}')
+                            f'HOLD {event["hold"]}, HOLD wśród kandydatów '
+                            f'{event.get("held_candidates") if event.get("held_candidates") is not None else "brak danych"}, '
+                            f'restart {"TAK" if event["restart"] else "NIE"}')
             elif kind == "service":
                 rows.append(f'{event["host"]}: {event["status"]}')
             elif kind == "failure":
@@ -225,7 +229,7 @@ class Store:
 
     def deliver(self, path, report, cfg):
         try:
-            send_mail(cfg, f'[Sakura Ansible] {report["status"]}: {report["title"]}', render(report))
+            send_mail(cfg, f'[Sakura Ansible] {report["status"]}: {report["title"]}', render(report), html_body=report_html(report))
             report["delivery"] = {"status": "Wysłano", "at": now()}
         except (ValueError, OSError, smtplib.SMTPException) as exc:
             report["delivery"] = {"status": "Błąd wysyłki: " + type(exc).__name__, "at": now()}
@@ -411,7 +415,7 @@ def schedule_action(ui, store, index):
 
 def report_label(report):
     delivery = report.get("delivery", {}).get("status", "Nie wysłano")
-    return (report["started"][:16].replace("T", " ") + " UTC | " + report["title"]
+    return (local_time(report["started"]) + " | " + report["title"]
             + " | " + report["status"] + " | " + delivery)
 
 
