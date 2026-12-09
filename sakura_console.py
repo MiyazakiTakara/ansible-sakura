@@ -22,6 +22,7 @@ import uuid
 
 from sakura_report_html import local_time, report_html, collect, row_issues
 from sakura_report_tui import report_view
+from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
@@ -235,7 +236,7 @@ class Store:
         with self.lock():
             return self.deliver(path, self.load_report(path), self.config())
 
-    def run(self, task, unattended=False):
+    def run(self, task, unattended=False, target=None, title=None):
         if task not in TASKS:
             raise ValueError("Nieznane zadanie.")
         with self.lock():
@@ -244,11 +245,12 @@ class Store:
             runs = []
             for name in (("health", "audit") if task == "daily" else (task,)):
                 try:
-                    runs.append(self.run_one(name, cfg, unattended))
+                    runs.append(self.run_one(name, cfg, unattended, target=target) if target else
+                                self.run_one(name, cfg, unattended))
                 except (ValueError, OSError, subprocess.SubprocessError) as exc:
                     runs.append({"task": name, "rc": 1, "events": [],
                                  "note": "Nie udało się uruchomić: " + type(exc).__name__})
-            report = {"title": TASKS[task][0], "started": started,
+            report = {"title": title or TASKS[task][0], "target": target, "started": started,
                       "finished": now(), "runs": runs, "status": run_status(runs),
                       "delivery": {"status": "Nie wysłano"}}
             name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:12]
@@ -258,7 +260,7 @@ class Store:
                 self.deliver(path, report, cfg)
             return report
 
-    def run_one(self, name, cfg, unattended):
+    def run_one(self, name, cfg, unattended, target=None):
         with tempfile.TemporaryDirectory(dir=self.base) as tmp:
             events_file = Path(tmp) / "events.jsonl"
             events_file.touch(mode=0o600)
@@ -275,6 +277,8 @@ class Store:
                 raise ValueError("Brak ansible-playbook.")
             args = [exe, "-i", str(self.root / "inventory.ini"),
                     str(REPO / "playbooks" / TASKS[name][1])]
+            if target:
+                args += ["--limit", target]
             if unattended:
                 key = check_key(cfg)
                 env.pop("SSH_AUTH_SOCK", None)
@@ -323,7 +327,7 @@ def check_key(cfg):
 
 def systemctl(*args, check=True):
     p = subprocess.run(["systemctl", "--user", *args], text=True,
-                       capture_output=True, timeout=30)
+                       capture_output=True, timeout=30, env=dict(os.environ, LC_ALL="C"))
     if check and p.returncode:
         detail = (p.stderr.strip() or p.stdout.strip() or "brak komunikatu")[:1500]
         raise ValueError("systemctl --user " + " ".join(args) + f" (kod {p.returncode}):\n" + detail)
@@ -331,9 +335,7 @@ def systemctl(*args, check=True):
 
 
 def timer_status():
-    p = systemctl("show", UNIT + ".timer", "--property=LoadState,ActiveState,UnitFileState,NextElapseUSecRealtime",
-                  check=False)
-    return p.stdout.strip() or "Timer niedostępny lub jeszcze niezainstalowany."
+    return readable_status(UNIT)
 
 
 def unit_quote(value, exec_arg=False):
@@ -386,7 +388,8 @@ def enable_timer(store):
 def schedule_options(cfg):
     return ["Uruchom raport dzienny teraz", "Uruchom diagnostykę teraz", "Uruchom audyt teraz",
             "Godzina raportu dziennego: " + cfg["time"],
-            "Stan timera systemd", "Włącz / zastosuj harmonogram", "Wyłącz harmonogram"]
+            "Stan timera systemd", "Włącz / zastosuj harmonogram", "Wyłącz harmonogram",
+            "Custom schedules"]
 
 
 def schedule_action(ui, store, index):
@@ -408,6 +411,8 @@ def schedule_action(ui, store, index):
     elif index == 6:
         systemctl("disable", "--now", UNIT + ".timer")
         ui.message("Harmonogram", "Timer wyłączony. Trwające zadanie nie jest przerywane.")
+    elif index == 7:
+        jobs_ui(ui, store, lambda screen, report: report_view(screen, report, render))
 
 
 def report_label(report):
@@ -578,11 +583,18 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--scheduled", action="store_true")
+    group.add_argument("--scheduled-job")
     group.add_argument("--run", choices=TASKS)
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("Uruchom jako użytkownik Ansible, bez sudo.")
-    report = Store(args.root).run("daily" if args.scheduled else args.run, unattended=args.scheduled)
+    store = Store(args.root)
+    if args.scheduled_job:
+        job = load_job(store, args.scheduled_job)
+        selected_hosts(store, job["task"], job["target"])
+        report = store.run(job["task"], unattended=True, target=job["target"], title=job["name"])
+    else:
+        report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
     print(report["title"], report["status"], report["delivery"]["status"])
     return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
 
