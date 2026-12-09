@@ -293,13 +293,21 @@ def sudo_description(alias, rec):
         '\nData testu: ' + at if at else '') + '\nPASS oznacza uzyskanie uid=0 w chwili testu.'
 
 
+def check_ping(alias, inventory):
+    result = ansible_run(['ansible', '-i', str(inventory), alias, '-m',
+                          'ansible.builtin.ping', '-e', '{"ansible_become":false}'],
+                         capture_output=True, timeout=45)
+    require(result.returncode == 0 and re.search(r'"ping"\s*:\s*"pong"', result.stdout),
+            'Ansible ping nie przeszedl. Sprawdz SSH, klucz i Python.')
+
+
 def check_sudo(alias, inventory, encrypted):
     # Extra vars contain ciphertext, not the password. Test Ansible's actual become plugin.
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yml') as f:
         f.write(encrypted); f.flush()
         result = ansible_run(['ansible', '-i', str(inventory), alias, '-b', '-m',
                               'ansible.builtin.command', '-a', 'id -u', '-e', '@' + f.name,
-                              '-e', '{"ansible_become_method":"sudo","ansible_become_flags":"-H -S -k"}'],
+                              '-e', '{"ansible_become":true,"ansible_become_method":"sudo","ansible_become_flags":"-H -S -k"}'],
                              capture_output=True, timeout=60)
     require(result.returncode == 0 and re.search(r'^0\s*$', result.stdout, re.M),
             'Test sudo nieudany. Sprawdz uprawnienia, haslo, ssh-agent i ansible_become_exe. Haslo nie zostalo zapisane.')
@@ -328,6 +336,13 @@ def valid_ip(value):
     ip = ipaddress.ip_address(value)
     require(ip.version == 4 and not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local), 'Wymagany adres IPv4 hosta.')
     return str(ip)
+
+
+def valid_port(value):
+    require(isinstance(value, str) and value.isascii() and value.isdecimal()
+            and len(value) <= 5 and 1 <= int(value) <= 65535,
+            'Port SSH musi byc liczba od 1 do 65535.')
+    return int(value)
 
 
 def public_key(value):
@@ -491,8 +506,8 @@ def registration_command(key, nonce):
             + " <<'SAKURA_PY'\n" + REMOTE + '\nSAKURA_PY')
 
 
-def scanned_key(ip):
-    result = run(['ssh-keyscan', '-T', '8', '-t', 'ed25519', ip], capture_output=True, timeout=15)
+def scanned_key(ip, port=22):
+    result = run(['ssh-keyscan', '-T', '8', '-p', str(port), '-t', 'ed25519', ip], capture_output=True, timeout=15)
     keys = [public_key(' '.join(line.split()[1:3])) for line in result.stdout.splitlines()
             if line and not line.startswith('#') and len(line.split()) >= 3]
     require(len(set(keys)) == 1, 'Nie mozna pobrac jednoznacznego klucza hosta Ed25519.')
@@ -504,11 +519,15 @@ def fingerprint(hostkey):
     return 'SHA256:' + base64.b64encode(hashlib.sha256(base64.b64decode(hostkey.split()[1])).digest()).decode().rstrip('=')
 
 
-def known_key(ip, hostkey):
+def known_host_name(ip, port=22):
+    return ip if port == 22 else f'[{ip}]:{port}'
+
+
+def known_key(ip, hostkey, port=22):
     require(not KNOWN.is_symlink(), 'known_hosts nie może być dowiązaniem symbolicznym.')
     if not KNOWN.exists():
         return False
-    existing = run(['ssh-keygen', '-F', ip, '-f', str(KNOWN)], capture_output=True, timeout=10)
+    existing = run(['ssh-keygen', '-F', known_host_name(ip,port), '-f', str(KNOWN)], capture_output=True, timeout=10)
     if existing.returncode == 0:
         keys = [line.split()[1:3] for line in existing.stdout.splitlines() if not line.startswith('#')]
         require(hostkey.split() in keys, 'Konflikt klucza w known_hosts. Nie usuwam istniejacego wpisu.')
@@ -584,13 +603,14 @@ def environment(default='test'):
     return value
 
 
-def ssh_verify(ip, user, hostkey):
+def ssh_verify(ip, user, hostkey, port=22):
     # The copied public host key is the trust anchor, not ssh-keyscan.
-    existing = known_key(ip, hostkey)
+    existing = known_key(ip, hostkey, port)
+    endpoint = known_host_name(ip,port)
     with tempfile.NamedTemporaryFile(mode='w', prefix='sakura-host-') as f:
-        f.write(ip + ' ' + hostkey + '\n')
+        f.write(endpoint + ' ' + hostkey + '\n')
         f.flush()
-        result = run(['ssh', '-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+        result = run(['ssh', '-F', '/dev/null', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
                       '-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null',
                       '-o', 'UserKnownHostsFile=' + f.name, '-o', 'HostKeyAlgorithms=ssh-ed25519',
                       '-o', 'IdentitiesOnly=yes', '-i', str(KEY), user + '@' + ip,
@@ -601,7 +621,7 @@ def ssh_verify(ip, user, hostkey):
         SSH.mkdir(mode=0o700, exist_ok=True)
         fd = os.open(KNOWN, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'a') as f:
-            f.write('\n' + ip + ' ' + hostkey + '\n')
+            f.write('\n' + endpoint + ' ' + hostkey + '\n')
 
 
 
@@ -947,24 +967,154 @@ def sudo_ui(ui):
             ui.message('Blad',str(e))
 
 
+def connection_changed(old, new):
+    return any(old.get(k) != new.get(k) for k in ('ansible_host','ansible_user','ansible_port'))
+
+
+def host_vars_moves(alias, name):
+    if alias == name:
+        return []
+    root = ROOT/'host_vars'
+    require(not root.is_symlink(), 'host_vars jest dowiazaniem symbolicznym.')
+    moves=[]
+    for suffix in ('', '.yml', '.yaml', '.json'):
+        source, target = root/(alias+suffix), root/(name+suffix)
+        require(not target.exists() and not target.is_symlink(),
+                'Istnieje juz host_vars dla nowej nazwy. Nie nadpisuje danych.')
+        if source.exists() or source.is_symlink():
+            require(not source.is_symlink() and (source.is_file() or source.is_dir()),
+                    'Nieobslugiwany plik host_vars. Zmien nazwe recznie.')
+            moves.append((source,target))
+    return moves
+
+
+def verify_edit_target(ui, attrs):
+    ip=valid_ip(attrs['ansible_host'])
+    user=valid_user(attrs['ansible_user'])
+    port=valid_port(attrs.get('ansible_port','22'))
+    ui.busy('Weryfikacja nowego polaczenia SSH...')
+    hostkey=scanned_key(ip,port)
+    if not known_key(ip,hostkey,port):
+        ui.message('Weryfikacja tozsamosci SSH',
+                   f'Cel: {user}@{ip}:{port}\nOdcisk: {fingerprint(hostkey)}\n\n'
+                   'Porownaj na zaufanej konsoli serwera:\n'
+                   'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')
+        require(ui.input('Potwierdzenie odcisku','Wpisz odcisk SHA256 z konsoli')==fingerprint(hostkey),
+                'Odcisk niezgodny. Nie zmieniono inventory.')
+    ui.busy('Test klucza SSH i Pythona...')
+    ssh_verify(ip,user,hostkey,port)
+
+
+def verify_effective_connection(alias, inventory, attrs):
+    result=ansible_run(['ansible-inventory','-i',str(inventory),'--host',alias],
+                       capture_output=True,timeout=30)
+    require(result.returncode==0, 'Nie mozna sprawdzic wynikowych zmiennych hosta.')
+    effective=json.loads(result.stdout)
+    for k in ('ansible_host','ansible_user','ansible_port'):
+        expected=attrs.get(k,'22' if k=='ansible_port' else '')
+        actual=effective.get(k,22 if k=='ansible_port' else '')
+        require(str(actual)==str(expected),
+                'Zmienne host_vars lub grup nadpisuja '+k+'. Nie zmieniono inventory.')
+    require(effective.get('ansible_connection','ssh') in ('ssh','smart'),
+            'Edycja polaczenia jest dostepna tylko dla SSH.')
+
+
+def commit_host_edit(old, new, alias, name, changed=False, encrypted=None):
+    moves=host_vars_moves(alias,name)
+    old_rec=parse(old)[1][alias]
+    new_rec=parse(new)[1][name]
+    previous_status=sudo_status(alias,old_rec)
+    previous_cipher=None
+    if encrypted is not None:
+        previous_cipher=saved_ciphertext(alias)
+    moved=[]
+    written=False
+    try:
+        for source,target in moves:
+            source.rename(target)
+            moved.append((source,target))
+        if changed:
+            with tempfile.NamedTemporaryFile(mode='w',suffix='.ini',dir=ROOT) as f:
+                f.write(new); f.flush()
+                verify_effective_connection(name,f.name,new_rec['attrs'])
+                check_ping(name,f.name)
+                if encrypted is not None:
+                    check_sudo(name,f.name,encrypted)
+            if encrypted is not None:
+                save_vault(name,encrypted)
+                written=True
+        save(old,new)
+    except BaseException:
+        if written:
+            save_vault(name,previous_cipher)
+        for source,target in reversed(moved):
+            target.rename(source)
+        raise
+    if changed:
+        if encrypted is not None:
+            record_sudo_status(name,new_rec,encrypted,'PASS')
+    elif alias != name and previous_status[1] in ('PASS','BLAD'):
+        # Preserve the date of the real test when only the inventory alias changed.
+        source,target=sudo_stamp_path(alias),sudo_stamp_path(name)
+        try:
+            if source.is_file() and not source.is_symlink() and not target.exists() and not target.is_symlink():
+                source.rename(target)
+        except OSError:
+            pass
+    if alias != name:
+        source=sudo_stamp_path(alias)
+        if not source.parent.is_symlink():
+            try: source.unlink(missing_ok=True)
+            except OSError: pass
+
+
 def edit_ui(ui):
     old,_,hosts=load()
     alias=select_host(ui,'Wybierz serwer do edycji',hosts)
     rec=hosts[alias]
+    attrs=dict(rec['attrs'])
+    local=attrs.get('ansible_connection')=='local'
     name=valid_name(ui.input('Edycja '+alias,'Nazwa w inventory',alias))
-    require(name == alias or not (ROOT/'host_vars'/alias).exists(), 'Host posiada host_vars. Zmien nazwe wraz z katalogiem host_vars recznie, po wykonaniu kopii.')
+    if not local:
+        ip=ui.input('Edycja '+alias,'Adres IPv4 SSH',attrs.get('ansible_host',alias))
+        user=ui.input('Edycja '+alias,'Uzytkownik SSH',attrs.get('ansible_user',''))
+        port=valid_port(ui.input('Edycja '+alias,'Port SSH',attrs.get('ansible_port','22')))
+        attrs['ansible_host']=valid_ip(ip)
+        attrs['ansible_user']=valid_user(user)
+        if port!=22 or 'ansible_port' in attrs:
+            attrs['ansible_port']=str(port)
     envs=[g for g in rec['groups'] if g in ENV_GROUPS]
     env=select_env(ui,envs[0] if len(envs)==1 else 'test')
     groups=[g for g in rec['groups'] if g not in ENV_GROUPS]
     require(groups,'Host nie ma grupy systemowej.')
-    if name==alias and envs==[env]:
+    if name==alias and attrs==rec['attrs'] and envs==[env]:
         ui.message('Edycja','Nie wprowadzono zmian.'); return
-    new=insert(remove(old,alias),name,rec['attrs'],groups+[env])
-    ui.message('Podgląd zmiany',f'{alias} → {name}\nŚrodowisko: {env}\n\nZmiana nazwy może wpłynąć na playbooki. Adres i użytkownik pozostają bez zmian.')
-    if ui.yes('Edycja','Zapisać zmianę?'):
-        unlock(ui)
-        ui.busy('Walidacja i zapis inventory...'); save(old,new); ui.message('Zapisano','Inventory zmienione. Kopia: backups/')
-
+    new=insert(remove(old,alias),name,attrs,groups+[env])
+    host_vars_moves(alias,name)
+    changed=connection_changed(rec['attrs'],attrs)
+    details=f'Nazwa: {alias} -> {name}\nSrodowisko: {env}'
+    if not local:
+        details+=f'\nAdres: {attrs["ansible_host"]}\nUzytkownik: {attrs["ansible_user"]}\nPort: {attrs.get("ansible_port","22")}'
+    if name!=alias:
+        details+='\n\nhost_vars zostanie przeniesiony. Sprawdz playbooki wskazujace stara nazwe.'
+    if changed:
+        details+='\n\nNowe polaczenie musi przejsc test SSH. Istniejacy klucz publiczny musi byc dostepny na koncie docelowym.'
+    ui.message('Podglad zmiany',details)
+    if not ui.yes('Edycja','Zapisac zmiane?'): return
+    unlock(ui)
+    encrypted=None
+    if changed:
+        verify_edit_target(ui,attrs)
+        if vault_path(alias).exists() or vault_path(alias).is_symlink():
+            saved_ciphertext(alias)
+            unlock(ui,create=True)
+            password=ui.input('Haslo sudo','Haslo sudo dla nowych danych polaczenia',secret=True)
+            require(password and not any(c in password for c in '\r\n\0'), 'Nieprawidlowe haslo sudo.')
+            encrypted=encrypt_password(password)
+            password=None
+    ui.busy('Test dostepu i zapis inventory...')
+    commit_host_edit(old,new,alias,name,changed,encrypted)
+    ui.message('Zapisano','Inventory zmienione. Kopia: backups/')
 
 def delete_ui(ui):
     old,_,hosts=load()
@@ -981,18 +1131,48 @@ def delete_ui(ui):
         ui.message('Usunięto',alias+' usunięty z inventory. Kopia: backups/')
 
 
+def test_host_access(alias, rec):
+    try:
+        check_ping(alias, INV)
+    except (ValueError,OSError,subprocess.SubprocessError):
+        return 'BLAD','POMIN'
+    vault,_,_=sudo_status(alias,rec)
+    if vault=='Brak':
+        return 'PASS','BRAK HASLA'
+    if vault!='Zapisane':
+        return 'PASS','BLAD PLIKU'
+    try:
+        encrypted=saved_ciphertext(alias)
+        check_sudo(alias,INV,encrypted)
+        sudo='PASS'
+    except (ValueError,OSError,subprocess.SubprocessError):
+        sudo='BLAD'
+    if 'encrypted' in locals() and not record_sudo_status(alias,rec,encrypted,sudo):
+        sudo+=' (brak zapisu)'
+    return 'PASS',sudo
+
+
 def test_ui(ui):
     _,_,hosts=load()
-    alias=select_host(ui,'Test połączenia',hosts,True)
-    ui.busy('Ansible ping: '+alias)
-    unlock(ui)
-    result=ansible_run(['ansible','-i',str(INV),alias,'-m','ansible.builtin.ping'],timeout=90,capture_output=True)
-    ui.message('Test połączenia: '+('PASS' if result.returncode==0 else 'BŁĄD'),result.stdout+'\n'+result.stderr)
-
+    if not hosts:
+        ui.message('Testy dostepu','Brak serwerow w inventory.')
+        return
+    alias=select_host(ui,'Test SSH i sudo',hosts,True)
+    names=sorted(hosts) if alias=='all' else [alias]
+    if alias=='all' and not ui.yes('Test SSH i sudo',f'Sprawdzic wszystkie serwery ({len(names)})?'):
+        return
+    rows=[]
+    for i,name in enumerate(names,1):
+        ui.busy(f'Test {i}/{len(names)}: {name} (SSH i sudo)')
+        ssh,sudo=test_host_access(name,hosts[name])
+        rows.append(f'{name}: SSH {ssh} | sudo {sudo}')
+    ui.message('Wyniki testow dostepu','\n'.join(rows)+'\n\n'
+               'PASS sudo: uzyskano uid=0. POMIN: nieudany SSH.\n'
+               'Testy nie instaluja pakietow ani nie zmieniaja konfiguracji serwerow.')
 
 def tui(screen):
     ui=UI(screen)
-    options=['Serwery','Dodaj serwer','Edytuj nazwę / środowisko','Usuń z inventory','Test połączenia','Haslo sudo / Vault','Wyjście']
+    options=['Serwery','Dodaj serwer','Edytuj serwer','Usuń z inventory','Test SSH i sudo','Haslo sudo / Vault','Wyjście']
     actions=[browse,add_ui,edit_ui,delete_ui,test_ui,sudo_ui]
     selected=0
     while True:
