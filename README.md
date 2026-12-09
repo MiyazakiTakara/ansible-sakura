@@ -49,6 +49,8 @@ Po uruchomieniu `sakura` przełączaj cztery zakładki strzałkami lewo/prawo. G
 
 Raporty obejmują wybrane pola diagnostyki i audytu, podsumowania per host i błędy wykonania. Nie wysyłamy surowego stdout/stderr ani treści zadań no_log. HTML jest alternatywą wiadomości tekstowej; błąd SMTP nie powoduje ponownego wykonania zadania. Raport z błędem pozostaje w historii do ręcznej ponownej wysyłki. Dane zapisują się w katalogu roboczym `.sakura-automation/` (700), pliki JSON mają prawa 600. Hasło SMTP jest obecnie przechowywane lokalnie w tym pliku, niezaszyfrowane, z dostępem ograniczonym do właściciela i administratora systemu. Nie kopiuj katalogu do repozytorium i zabezpiecz kopie zapasowe. SMTP wymaga poprawnie zweryfikowanego TLS (STARTTLS lub SSL); login można pozostawić pusty dla autoryzowanego relaya.
 
+Raporty mailowe mają układ HTML z podsumowaniem, ostrzeżeniami, tabelami dysków, usług i aktualizacji oraz wersję tekstową dla klientów bez HTML. Daty w wiadomościach i historii są wyświetlane w strefie Europe/Warsaw (przy braku danych strefy: UTC); zapis pozostaje w UTC. Audyt rozróżnia wszystkie HOLD od kandydatów APT rzeczywiście objętych blokadą. Symulacja `apt-get upgrade` nie jest liczbą wszystkich niezablokowanych kandydatów, ponieważ APT może odraczać pakiety. Przy ponownej wysyłce starszych raportów brak nowych pól jest jawnie oznaczany jako brak danych; nie wykonujemy ponownie audytu.
+
 ### Harmonogram bez aktywnej sesji
 
 Pierwsza wersja obsługuje jeden dzienny timer użytkownika systemd (domyślnie 06:30 czasu lokalnego), który kolejno uruchamia diagnostykę i audyt. Audyt odświeża indeksy APT, ale nie instaluje pakietów. Timer nie jest włączany przez instalator ani aktualizację kodu. Przed włączeniem:

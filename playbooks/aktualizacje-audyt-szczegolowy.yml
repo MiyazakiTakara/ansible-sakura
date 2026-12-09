@@ -68,6 +68,13 @@
                 raise RuntimeError("Nie rozpoznano podsumowania symulacji APT")
             upgraded, installed, removed, not_upgraded = map(int, match.groups())
             held = command("apt-mark", "showhold").splitlines()
+            native_arch = command("dpkg", "--print-architecture").strip()
+            held_names = set(held)
+            held_candidates = sum(
+                p["pakiet"] in held_names and p["architektura"] in (native_arch, "all")
+                or (p["pakiet"].split(":")[0] + ":" + p["architektura"]) in held_names
+                for p in packages
+            )
             reboot_packages = []
             if os.path.isfile("/var/run/reboot-required.pkgs"):
                 with open("/var/run/reboot-required.pkgs") as f:
@@ -82,6 +89,7 @@
                 "symulacja_usuniecia": removed,
                 "symulacja_nieaktualizowane": not_upgraded,
                 "apt_hold": held,
+                "held_candidates": held_candidates,
                 "restart": os.path.exists("/var/run/reboot-required"),
                 "restart_pakiety": reboot_packages,
                 "pakiety": packages,

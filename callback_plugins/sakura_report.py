@@ -47,6 +47,7 @@ class CallbackModule(CallbackBase):
                 self.record({"type": "audit", "host": host,
                              **{k: audit[k] for k in fields},
                              "hold": len(holds) if isinstance(holds, list) else None,
+                             "held_candidates": audit.get("held_candidates") if type(audit.get("held_candidates")) is int else None,
                              "restart": audit.get("restart") is True})
 
     def v2_runner_item_on_ok(self, result):
