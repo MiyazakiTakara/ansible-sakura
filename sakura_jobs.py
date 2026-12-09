@@ -58,7 +58,7 @@ def save_job(store, job):
 
 def inventory_command(store, *args):
     env = dict(os.environ, ANSIBLE_CONFIG=str(store.root / "ansible.cfg"),
-               ANSIBLE_LOG_PATH="/dev/null", ANSIBLE_DEBUG="False", LC_ALL="C")
+               ANSIBLE_LOG_PATH="/dev/null", ANSIBLE_DEBUG="False", LC_ALL="C.UTF-8")
     p = subprocess.run([*args], cwd=store.root, env=env, text=True,
                        capture_output=True, timeout=60)
     if p.returncode or p.stderr.strip():
