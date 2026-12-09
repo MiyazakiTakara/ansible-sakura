@@ -10,8 +10,8 @@ Wymagania: Python 3.9+, curses, OpenSSH (klient i ssh-keygen/ssh-keyscan), ansib
 git clone https://github.com/MiyazakiTakara/ansible-sakura.git ~/ansible-sakura
 cd ~/ansible-sakura
 bash install.sh ~/ansible-lab
-cd ~/ansible-lab
-python3 sakura-inventory.py
+export PATH="$HOME/.local/bin:$PATH"
+sakura
 ```
 
 Instalator zachowuje istniejące inventory, ustawienia ansible.cfg i playbooki, dopisując jedynie ustawienie klucza Vault, jeżeli nie było wcześniej skonfigurowane. Tworzy kopię zastępowanej aplikacji. Jeśli istnieją pliki Sakura Vault i nie ma lokalnego klucza, trzeba **jednorazowo** podać dotychczasowe hasło główne; nie zmienia ono istniejących zaszyfrowanych plików. Przy nowej instalacji powstaje losowy klucz automatycznie.
@@ -21,9 +21,10 @@ Klucz SSH przygotuj, jeśli go jeszcze nie masz: `ssh-keygen -t ed25519`. Klucz 
 ## Aktualizacja
 
 ```bash
-cd ~/ansible-sakura
-git pull --ff-only
+sakura-update
 ```
+
+Polecenia `sakura` i `sakura-update` działają z dowolnego katalogu. Instalator zapisuje je w `~/.local/bin` i nie nadpisuje obcych poleceń o tych nazwach. Jeśli masz już zainstalowaną aplikację, uruchom jednorazowo `git -C ~/ansible-sakura pull --ff-only`, a następnie `bash ~/ansible-sakura/install.sh ~/ansible-lab`. Jeżeli katalog `~/.local/bin` nie znajduje się w PATH, użyj powyższego `export` w bieżącej sesji i upewnij się, że jest dodawany przez konfigurację powłoki po zalogowaniu. `sakura-update` pobiera wyłącznie kod przez Git, bez wymuszania nadpisania lokalnych zmian.
 
 Aplikacja w katalogu roboczym jest dowiązaniem do repozytorium. Nowe lub brakujące playbooki instaluje ponowne `bash install.sh ~/ansible-lab`. Aby świadomie zastąpić istniejące playbooki wersjami z repozytorium, użyj `bash install.sh ~/ansible-lab --refresh-playbooks`. Instalator robi ich kopie w backups/.
 
