@@ -382,97 +382,97 @@ def enable_timer(store):
     systemctl("restart", UNIT + ".timer")
 
 
-def schedule_ui(ui, store):
-    while True:
-        cfg = store.config()
-        index = ui.menu("Harmonogram zadań", [
-            "Uruchom raport dzienny teraz", "Uruchom diagnostykę teraz", "Uruchom audyt teraz",
+def schedule_options(cfg):
+    return ["Uruchom raport dzienny teraz", "Uruchom diagnostykę teraz", "Uruchom audyt teraz",
             "Godzina raportu dziennego: " + cfg["time"],
-            "Stan timera systemd", "Włącz / zastosuj harmonogram", "Wyłącz harmonogram", "Wróć"],
-            hint="Automatycznie: diagnostyka i audyt, bez instalacji i restartów.")
-        if index < 3:
-            ui.busy("Wykonywanie zadania; wynik zostanie zapisany lokalnie.")
-            report = store.run(("daily", "health", "audit")[index])
-            ui.message(report["title"], render(report) + "\n\nPoczta: " + report["delivery"]["status"])
-        elif index == 3:
-            cfg["time"] = valid_time(ui.input("Harmonogram", "Godzina lokalna GG:MM", cfg["time"]))
-            store.save(cfg)
-            ui.message("Zapisano", "Godzina zapisana. Wybierz Włącz / zastosuj harmonogram, aby zastosować w systemd.")
-        elif index == 4:
-            ui.message("Stan harmonogramu", timer_status())
-        elif index == 5:
-            ui.busy("Test dostępu bez agenta SSH i konfiguracja timera...")
-            enable_timer(store)
-            ui.message("Harmonogram", timer_status())
-        elif index == 6:
-            systemctl("disable", "--now", UNIT + ".timer")
-            ui.message("Harmonogram", "Timer wyłączony. Trwające zadanie nie jest przerywane.")
-        else:
-            return
+            "Stan timera systemd", "Włącz / zastosuj harmonogram", "Wyłącz harmonogram"]
 
 
-def history_ui(ui, store):
-    while True:
-        paths = store.reports()
-        if not paths:
-            ui.message("Historia raportów", "Brak raportów. Uruchom diagnostykę lub audyt w Harmonogramie.")
-            return
-        reports = [store.load_report(p) for p in paths]
-        i = ui.menu("Historia raportów", [
-            r["started"][:16].replace("T", " ") + " UTC | " + r["title"] + " | " + r["status"]
-            for r in reports], hint="Wybierz zapisany raport.")
-        report, path = reports[i], paths[i]
-        action = ui.menu(report["title"], ["Pokaż raport", "Wyślij ponownie e-mailem", "Wróć"],
-                         hint=report["status"] + " | " + report["delivery"]["status"])
-        if action == 0:
-            ui.message(report["title"], render(report))
-        elif action == 1:
-            cfg = store.config()
-            validate_mail(cfg)
-            if ui.yes("Ponowna wysyłka", "Odbiorcy: " + cfg["recipients"]):
-                ui.busy("Wysyłanie zapisanego raportu...")
-                ui.message("Poczta", store.resend(path))
+def schedule_action(ui, store, index):
+    cfg = store.config()
+    if index < 3:
+        ui.busy("Wykonywanie zadania; wynik zostanie zapisany lokalnie.")
+        report = store.run(("daily", "health", "audit")[index])
+        ui.message(report["title"], render(report) + "\n\nPoczta: " + report["delivery"]["status"])
+    elif index == 3:
+        cfg["time"] = valid_time(ui.input("Harmonogram", "Godzina lokalna GG:MM", cfg["time"]))
+        store.save(cfg)
+        ui.message("Zapisano", "Godzina zapisana. Wybierz Włącz / zastosuj harmonogram, aby zastosować w systemd.")
+    elif index == 4:
+        ui.message("Stan harmonogramu", timer_status())
+    elif index == 5:
+        ui.busy("Test dostępu bez agenta SSH i konfiguracja timera...")
+        enable_timer(store)
+        ui.message("Harmonogram", timer_status())
+    elif index == 6:
+        systemctl("disable", "--now", UNIT + ".timer")
+        ui.message("Harmonogram", "Timer wyłączony. Trwające zadanie nie jest przerywane.")
 
 
-def settings_ui(ui, store):
-    while True:
+def report_label(report):
+    delivery = report.get("delivery", {}).get("status", "Nie wysłano")
+    return (report["started"][:16].replace("T", " ") + " UTC | " + report["title"]
+            + " | " + report["status"] + " | " + delivery)
+
+
+def history_action(ui, store, path):
+    report = store.load_report(path)
+    action = ui.menu(report["title"], ["Pokaż raport", "Wyślij ponownie e-mailem", "Wróć"],
+                     hint=report["status"] + " | " + report["delivery"]["status"])
+    if action == 0:
+        ui.message(report["title"], render(report))
+    elif action == 1:
         cfg = store.config()
-        i = ui.menu("Ustawienia", [
-            "Konto e-mail / SMTP", "Wyślij wiadomość testową",
+        validate_mail(cfg)
+        if ui.yes("Ponowna wysyłka", "Odbiorcy: " + cfg["recipients"]):
+            ui.busy("Wysyłanie zapisanego raportu...")
+            ui.message("Poczta", store.resend(path))
+
+
+def settings_options(cfg):
+    return ["Konto e-mail / SMTP: " + ("ustawione" if cfg["smtp_host"] else "brak"),
+            "Wyślij wiadomość testową",
             "Klucz SSH automatyzacji: " + ("ustawiony" if cfg["ssh_key"] else "brak"),
-            "Katalog raportów", "Wróć"])
-        if i == 0:
-            cfg["smtp_host"] = ui.input("SMTP", "Serwer SMTP", cfg["smtp_host"])
-            cfg["smtp_tls"] = ("starttls", "ssl")[ui.menu("SMTP", ["STARTTLS", "TLS (SSL)"],
-                                                           start=int(cfg["smtp_tls"] == "ssl"))]
-            cfg["smtp_port"] = int(ui.input("SMTP", "Port", str(cfg["smtp_port"])))
-            cfg["smtp_user"] = ui.input("SMTP", "Login (pusty: bez logowania)", cfg["smtp_user"])
-            pw = ui.input("SMTP", "Hasło (puste: zachowaj dotychczasowe)", secret=True)
-            cfg["smtp_password"] = (pw or cfg["smtp_password"]) if cfg["smtp_user"] else ""
-            cfg["sender"] = ui.input("SMTP", "Adres nadawcy", cfg["sender"])
-            cfg["recipients"] = ui.input("SMTP", "Odbiorcy, po przecinku", cfg["recipients"])
-            validate_mail(cfg)
-            store.save(cfg)
-            ui.message("SMTP", "Zapisano lokalnie. Sprawdź wysyłkę wiadomością testową.")
-        elif i == 1:
-            validate_mail(cfg)
-            ui.busy("Wysyłanie wiadomości testowej...")
-            try:
-                send_mail(cfg, "[Sakura Ansible] Test poczty", "Sakura Ansible: test połączenia SMTP.")
-                ui.message("SMTP", "Serwer SMTP przyjął wiadomość. Sprawdź skrzynkę.")
-            except (OSError, smtplib.SMTPException, ValueError) as exc:
-                ui.message("SMTP", "Błąd wysyłki: " + type(exc).__name__)
-        elif i == 2:
-            value = ui.input("Automatyzacja", "Ścieżka osobnego klucza SSH (pusta: usuń ustawienie)", cfg["ssh_key"])
-            cfg["ssh_key"] = str(Path(value).expanduser()) if value else ""
-            if value:
-                check_key(cfg)
-            store.save(cfg)
-            ui.message("Automatyzacja", "Zapisano. Istniejącego klucza SSH nie zmieniono.")
-        elif i == 3:
-            ui.message("Raporty", str(store.history) + "\nPliki JSON dostępne wyłącznie lokalnie.")
+            "Katalog raportów"]
+
+
+def settings_action(ui, store, i):
+    cfg = store.config()
+    if i == 0:
+        cfg["smtp_host"] = ui.input("SMTP", "Serwer SMTP", cfg["smtp_host"])
+        cfg["smtp_tls"] = ("starttls", "ssl")[ui.menu("SMTP", ["STARTTLS", "TLS (SSL)"],
+                                                       start=int(cfg["smtp_tls"] == "ssl"))]
+        cfg["smtp_port"] = int(ui.input("SMTP", "Port", str(cfg["smtp_port"])))
+        old_user = cfg["smtp_user"]
+        cfg["smtp_user"] = ui.input("SMTP", "Login (pusty: bez logowania)", old_user)
+        if cfg["smtp_user"]:
+            label = "Hasło (puste: zachowaj dotychczasowe)" if old_user == cfg["smtp_user"] else "Hasło nowego konta"
+            pw = ui.input("SMTP", label, secret=True)
+            cfg["smtp_password"] = pw or (cfg["smtp_password"] if old_user == cfg["smtp_user"] else "")
         else:
-            return
+            cfg["smtp_password"] = ""
+        cfg["sender"] = ui.input("SMTP", "Adres nadawcy", cfg["sender"])
+        cfg["recipients"] = ui.input("SMTP", "Odbiorcy, po przecinku", cfg["recipients"])
+        validate_mail(cfg)
+        store.save(cfg)
+        ui.message("SMTP", "Zapisano lokalnie. Sprawdź wysyłkę wiadomością testową.")
+    elif i == 1:
+        validate_mail(cfg)
+        ui.busy("Wysyłanie wiadomości testowej...")
+        try:
+            send_mail(cfg, "[Sakura Ansible] Test poczty", "Sakura Ansible: test połączenia SMTP.")
+            ui.message("SMTP", "Serwer SMTP przyjął wiadomość. Sprawdź skrzynkę.")
+        except (OSError, smtplib.SMTPException, ValueError) as exc:
+            ui.message("SMTP", "Błąd wysyłki: " + type(exc).__name__)
+    elif i == 2:
+        value = ui.input("Automatyzacja", "Ścieżka osobnego klucza SSH (pusta: usuń ustawienie)", cfg["ssh_key"])
+        cfg["ssh_key"] = str(Path(value).expanduser()) if value else ""
+        if value:
+            check_key(cfg)
+        store.save(cfg)
+        ui.message("Automatyzacja", "Zapisano. Istniejącego klucza SSH nie zmieniono.")
+    elif i == 3:
+        ui.message("Raporty", str(store.history) + "\nPliki JSON dostępne wyłącznie lokalnie.")
 
 
 def tab_menu(ui, active, selected, options, hint):
@@ -523,14 +523,26 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
     active = selected = 0
     while True:
         try:
+            paths = []
             if active == 0:
                 options = server_options
                 hint = f"Inventory: {count_hosts()} serwerów"
             else:
-                options = (["Zadania i harmonogram"] if active == 1 else
-                           ["Przeglądaj raporty"] if active == 2 else ["Konfiguracja"])
-                hint = ("Uruchamianie, godzina i timer" if active == 1 else
-                        "Wyniki i ponowna wysyłka" if active == 2 else "Poczta i dostęp automatyczny")
+                store = Store(root)
+                cfg = store.config()
+                if active == 1:
+                    options = schedule_options(cfg)
+                    hint = "Automatycznie: diagnostyka i audyt. Bez instalacji i restartów."
+                elif active == 2:
+                    paths = store.reports()
+                    options = [report_label(store.load_report(p)) for p in paths]
+                    if not options:
+                        options = ["Przejdź do harmonogramu"]
+                    hint = f"Zapisane raporty: {len(paths)}" if paths else "Brak raportów. Uruchom diagnostykę lub audyt."
+                else:
+                    options = settings_options(cfg)
+                    hint = "Konfiguracja lokalna, poza repozytorium."
+            selected = min(selected, len(options)-1)
             active, selected, enter = tab_menu(ui, active, selected, options, hint)
             if enter is False:
                 return
@@ -540,13 +552,22 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                 if selected == len(server_actions):
                     return
                 server_actions[selected](ui)
+            elif active == 1:
+                schedule_action(ui, store, selected)
+            elif active == 2:
+                if paths:
+                    history_action(ui, store, paths[selected])
+                else:
+                    active = 1
+                    selected = 0
             else:
-                store = Store(root)
-                (schedule_ui, history_ui, settings_ui)[active-1](ui, store)
+                settings_action(ui, store, selected)
         except (cancel, KeyboardInterrupt):
             pass
         except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
             ui.message("Błąd", str(exc))
+            # Return to the intact inventory tab if configuration cannot be read.
+            active = selected = 0
 
 
 def main():
