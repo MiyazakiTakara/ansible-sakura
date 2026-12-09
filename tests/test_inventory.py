@@ -61,6 +61,85 @@ class InventoryTests(unittest.TestCase):
             self.assertIn('Zapisane', row)
             self.assertLessEqual(len(row), width - 5)
 
+    def test_port_validation(self):
+        for port in ('1','22','2222','65535'):
+            self.assertEqual(m.valid_port(port), int(port))
+        for port in ('','0','65536','-1','22.0','abc','²','999999999'):
+            with self.assertRaises(ValueError):
+                m.valid_port(port)
+        self.assertEqual(m.known_host_name('192.0.2.10',2222),'[192.0.2.10]:2222')
+        self.assertEqual(m.known_host_name('192.0.2.10'),'192.0.2.10')
+
+    def test_rename_with_vault_and_rollback(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            attrs={'ansible_host':'192.0.2.10','ansible_user':'admin'}
+            old=m.insert(BASE,'example',attrs,['ubuntu','test'])
+            new=m.insert(BASE,'renamed',attrs,['ubuntu','test'])
+            encrypted='$ANSIBLE_VAULT;1.1;AES256\n123456\n'
+            with patch.object(m,'ROOT',root), patch.object(m,'INV',root/'inventory.ini'):
+                m.INV.write_text(old)
+                path=m.save_vault('example',encrypted)
+                (path.parent/'other.yml').write_text('setting: true\n')
+                rec=m.parse(old)[1]['example']
+                m.record_sudo_status('example',rec,encrypted,'PASS')
+                at=m.sudo_status('example',rec)[2]
+                with patch.object(m,'save',side_effect=ValueError('validation failed')):
+                    with self.assertRaises(ValueError):
+                        m.commit_host_edit(old,new,'example','renamed')
+                self.assertEqual(path.read_text(),encrypted)
+                self.assertFalse(m.vault_path('renamed').exists())
+                self.assertEqual(m.INV.read_text(),old)
+                with patch.object(m,'save',side_effect=lambda old,new: m.INV.write_text(new)):
+                    m.commit_host_edit(old,new,'example','renamed')
+                self.assertFalse(path.exists())
+                self.assertEqual(m.saved_ciphertext('renamed'),encrypted)
+                self.assertTrue((m.vault_path('renamed').parent/'other.yml').exists())
+                self.assertEqual(m.sudo_status('renamed',m.parse(new)[1]['renamed']),('Zapisane','PASS',at))
+
+    def test_edit_connection_failed_sudo_preserves_original(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            old=m.insert(BASE,'example',{'ansible_host':'192.0.2.10','ansible_user':'admin'},['ubuntu','test'])
+            new=m.insert(BASE,'renamed',{'ansible_host':'192.0.2.11','ansible_user':'admin2','ansible_port':'2222'},['ubuntu','test'])
+            encrypted='$ANSIBLE_VAULT;1.1;AES256\n123456\n'
+            candidate='$ANSIBLE_VAULT;1.1;AES256\n789012\n'
+            with patch.object(m,'ROOT',root), patch.object(m,'INV',root/'inventory.ini'):
+                m.INV.write_text(old)
+                m.save_vault('example',encrypted)
+                with patch.object(m,'verify_effective_connection'), patch.object(m,'check_ping'), patch.object(m,'check_sudo',side_effect=ValueError('sudo failed')), patch.object(m,'save') as save:
+                    with self.assertRaises(ValueError):
+                        m.commit_host_edit(old,new,'example','renamed',True,candidate)
+                    save.assert_not_called()
+                self.assertEqual(m.saved_ciphertext('example'),encrypted)
+                self.assertEqual(m.INV.read_text(),old)
+                self.assertFalse(m.vault_path('renamed').exists())
+                with patch.object(m,'verify_effective_connection'), patch.object(m,'check_ping'), patch.object(m,'check_sudo') as sudo, patch.object(m,'save',side_effect=lambda old,new: m.INV.write_text(new)):
+                    m.commit_host_edit(old,new,'example','renamed',True,candidate)
+                    self.assertEqual(sudo.call_args.args[2],candidate)
+                self.assertEqual(m.saved_ciphertext('renamed'),candidate)
+                self.assertEqual(m.sudo_status('renamed',m.parse(new)[1]['renamed'])[:2],('Zapisane','PASS'))
+
+    def test_batch_access_results(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            rec={'attrs':{'ansible_host':'192.0.2.10','ansible_user':'admin'},'groups':['ubuntu','test']}
+            encrypted='$ANSIBLE_VAULT;1.1;AES256\n123456\n'
+            with patch.object(m,'ROOT',root), patch.object(m,'INV',root/'inventory.ini'):
+                with patch.object(m,'check_ping',side_effect=ValueError('offline')), patch.object(m,'check_sudo') as sudo:
+                    self.assertEqual(m.test_host_access('offline',rec),('BLAD','POMIN'))
+                    sudo.assert_not_called()
+                with patch.object(m,'check_ping'), patch.object(m,'check_sudo') as sudo:
+                    self.assertEqual(m.test_host_access('example',rec),('PASS','BRAK HASLA'))
+                    sudo.assert_not_called()
+                m.save_vault('example',encrypted)
+                with patch.object(m,'check_ping'), patch.object(m,'check_sudo',side_effect=ValueError('bad password')):
+                    self.assertEqual(m.test_host_access('example',rec),('PASS','BLAD'))
+                    self.assertEqual(m.sudo_status('example',rec)[1],'BLAD')
+                with patch.object(m,'check_ping'), patch.object(m,'check_sudo'):
+                    self.assertEqual(m.test_host_access('example',rec),('PASS','PASS'))
+                    self.assertEqual(m.sudo_status('example',rec)[1],'PASS')
+
     def test_vault_roundtrip(self):
         import shutil, json
         if not shutil.which('ansible-vault'):
