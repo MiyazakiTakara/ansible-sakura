@@ -776,7 +776,7 @@ def host_label(name, rec):
 def sudo_columns(width, name, address, env, vault, result):
     if width >= 77:
         return f'{name[:17]:<18} {address[:15]:<16} {env[:10]:<11} {vault:<10} {result}'
-    if width >= 53:
+    if width >= 56:
         return f'{name[:18]:<19} {vault:<10} {result:<9} {env[:10]}'
     return f'{name[:max(5,width-27)]:<{max(5,width-27)}} {vault:<10} {result}'
 
