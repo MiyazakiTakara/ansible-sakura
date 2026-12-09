@@ -132,6 +132,8 @@ def render(report):
     rows = ["Sakura Ansible | " + display_title(report["title"]),
             "Result: " + display_status(report["status"]),
             "Started: " + local_time(report["started"]), "Finished: " + local_time(report["finished"])]
+    if report.get("target"):
+        rows.append("Target: " + report["target"])
     for run in report["runs"]:
         rows += ["", TASKS[run["task"]][0] + " | exit code: " + str(run["rc"])]
         for event in run["events"]:
@@ -243,13 +245,30 @@ class Store:
             started = now()
             cfg = self.config()
             runs = []
-            for name in (("health", "audit") if task == "daily" else (task,)):
-                try:
-                    runs.append(self.run_one(name, cfg, unattended, target=target) if target else
-                                self.run_one(name, cfg, unattended))
-                except (ValueError, OSError, subprocess.SubprocessError) as exc:
-                    runs.append({"task": name, "rc": 1, "events": [],
-                                 "note": "Unable to run: " + type(exc).__name__})
+            names = ("health", "audit") if task == "daily" else (task,)
+            try:
+                expected = selected_hosts(self, task, target) if target else None
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                expected = None
+                runs = [{"task": name, "rc": 1, "events": [],
+                         "note": str(exc) if isinstance(exc, ValueError) else "Target validation failed: " + type(exc).__name__}
+                        for name in names]
+            if not runs:
+                for name in names:
+                    try:
+                        result = self.run_one(name, cfg, unattended, target=target) if target else self.run_one(name, cfg, unattended)
+                        if expected is not None:
+                            found = {host for event in result["events"] if event["type"] == "stats"
+                                     for host in event["hosts"]}
+                            if found != expected:
+                                result["rc"] = result["rc"] or 1
+                                result["note"] = "Execution did not cover exactly the selected hosts."
+                                for host in sorted(expected - found):
+                                    result["events"].append({"type": "failure", "host": host, "ignored": False})
+                        runs.append(result)
+                    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                        runs.append({"task": name, "rc": 1, "events": [],
+                                     "note": "Unable to run: " + type(exc).__name__})
             report = {"title": title or TASKS[task][0], "target": target, "started": started,
                       "finished": now(), "runs": runs, "status": run_status(runs),
                       "delivery": {"status": "Nie wysłano"}}
@@ -591,7 +610,6 @@ def main():
     store = Store(args.root)
     if args.scheduled_job:
         job = load_job(store, args.scheduled_job)
-        selected_hosts(store, job["task"], job["target"])
         report = store.run(job["task"], unattended=True, target=job["target"], title=job["name"])
     else:
         report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
