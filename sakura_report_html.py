@@ -233,6 +233,8 @@ def report_html(report):
         f'<p style="padding:6px 8px;background:{bg};color:{color};font-weight:bold;margin:0 0 8px">'
         + e(display_status(status)) + ' · ' + e(duration(report)) + '</p>'
     ]
+    if report.get("target"):
+        sections.append('<p style="margin:0 0 5px">Target: ' + e(report["target"]) + '</p>')
     completed = sum(run["rc"] == 0 and any(x["type"] == "stats" and x["hosts"] for x in run["events"])
                     for run in report["runs"])
     errors = sum(row_issues(row, tasks)[0] == 0 for row in hosts.values())
