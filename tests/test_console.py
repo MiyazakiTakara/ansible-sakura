@@ -1,0 +1,114 @@
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch, MagicMock
+
+import sakura_console as console
+
+
+class ConsoleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / "inventory.ini").write_text("[ubuntu]\n")
+        self.store = console.Store(self.root)
+
+    def test_config_private_and_roundtrip(self):
+        cfg = self.store.config()
+        cfg["smtp_password"] = "not-a-real-password"
+        self.store.save(cfg)
+        self.assertEqual(self.store.config(), cfg)
+        self.assertEqual((self.store.base / "settings.json").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.store.base.stat().st_mode & 0o777, 0o700)
+
+    def test_insecure_settings_rejected(self):
+        self.store.save(self.store.config())
+        (self.store.base / "settings.json").chmod(0o644)
+        with self.assertRaises(ValueError):
+            self.store.config()
+
+    def test_time_and_recipients(self):
+        self.assertEqual(console.valid_time("06:30"), "06:30")
+        for value in ("24:00", "6:30", "06:60", "06:30\nOnCalendar=hourly"):
+            with self.assertRaises(ValueError):
+                console.valid_time(value)
+        self.assertEqual(console.recipients("a@example.test,b@example.test"), ["a@example.test","b@example.test"])
+        with self.assertRaises(ValueError):
+            console.recipients("a@example.test\nBcc: other@example.test")
+
+    def test_lock(self):
+        with self.store.lock():
+            with self.assertRaises(ValueError):
+                with self.store.lock():
+                    self.fail("Concurrent lock acquired")
+
+    def health_run(self, warning=False):
+        return {"task": "health", "rc": 0, "events": [
+            {"type": "health", "host": "demo", "root": 80 if warning else 30, "warning": warning},
+            {"type": "stats", "hosts": {"demo": {"ok": 4, "failures": 0, "unreachable": 0}}}
+        ]}
+
+    def test_result_status(self):
+        self.assertEqual(console.run_status([self.health_run()]), "OK")
+        self.assertEqual(console.run_status([self.health_run(True)]), "OSTRZEŻENIE")
+        run = self.health_run()
+        run["events"].append({"type": "unreachable", "host": "other"})
+        self.assertEqual(console.run_status([run]), "BŁĄD")
+        run = self.health_run()
+        run["events"] = run["events"][:1]
+        self.assertEqual(console.run_status([run]), "BŁĄD")
+        run = self.health_run()
+        run["events"] = run["events"][1:]
+        self.assertEqual(console.run_status([run]), "BŁĄD")
+
+    def test_reports_saved_and_resend_does_not_run(self):
+        with patch.object(self.store, "run_one", return_value=self.health_run()) as execute:
+            report = self.store.run("health")
+            self.assertEqual(report["status"], "OK")
+            self.assertEqual(execute.call_count, 1)
+        path, = self.store.reports()
+        with patch.object(console, "send_mail") as mail, patch.object(self.store, "run_one") as execute:
+            self.assertEqual(self.store.resend(path), "Wysłano")
+            mail.assert_called_once()
+            execute.assert_not_called()
+        self.assertEqual(self.store.load_report(path)["delivery"]["status"], "Wysłano")
+
+    def test_mail_failure_preserves_report(self):
+        with patch.object(self.store, "run_one", return_value=self.health_run()):
+            self.store.run("health")
+        path, = self.store.reports()
+        with patch.object(console, "send_mail", side_effect=OSError("sensitive-example")):
+            self.assertTrue(self.store.resend(path).startswith("Błąd"))
+        self.assertNotIn("sensitive-example", path.read_text())
+
+    def test_tls_mail(self):
+        cfg = {**console.DEFAULTS, "smtp_host": "mail.example.test",
+               "sender": "reports@example.test", "recipients": "admin@example.test",
+               "smtp_user": "reports", "smtp_password": "example"}
+        with patch.object(console.smtplib, "SMTP") as smtp:
+            client = smtp.return_value.__enter__.return_value
+            client.starttls = smtp.return_value.starttls
+            smtp.return_value.send_message.return_value = {}
+            console.send_mail(cfg, "subject", "<secret-looking-tag>")
+            smtp.return_value.starttls.assert_called_once()
+            smtp.return_value.login.assert_called_once_with("reports", "example")
+            msg = smtp.return_value.send_message.call_args.args[0]
+            self.assertIn("&lt;secret-looking-tag&gt;", msg.get_body(("html",)).get_content())
+
+    def test_no_timer_activation_without_key(self):
+        with patch.object(console, "systemctl") as command:
+            with self.assertRaises(ValueError):
+                console.enable_timer(self.store)
+            command.assert_not_called()
+
+    def test_systemd_escaping(self):
+        self.assertEqual(console.unit_quote("/a b/%n/$x", True), '"/a b/%%n/$$x"')
+        with self.assertRaises(ValueError):
+            console.unit_quote("/a\nb", True)
+
+
+if __name__ == "__main__":
+    unittest.main()
