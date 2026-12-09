@@ -20,17 +20,17 @@ import sys
 import tempfile
 import uuid
 
-from sakura_report_html import local_time, report_html, collect, row_issues
+from sakura_report_html import local_time, report_html, collect, row_issues, display_status, display_title, display_delivery
 from sakura_report_tui import report_view
 from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
-    "health": ("Diagnostyka", "diagnostyka.yml"),
-    "audit": ("Audyt aktualizacji", "aktualizacje-audyt-szczegolowy.yml"),
-    "daily": ("Raport dzienny", None),
+    "health": ("Diagnostics", "diagnostyka.yml"),
+    "audit": ("Update audit", "aktualizacje-audyt-szczegolowy.yml"),
+    "daily": ("Daily report", None),
 }
-TABS = ("Serwery", "Harmonogram", "Historia raportów", "Ustawienia")
+TABS = ("Servers", "Schedules", "Report history", "Settings")
 UNIT = "sakura-ansible-daily"
 DEFAULTS = {"time": "06:30", "smtp_host": "", "smtp_port": 587,
             "smtp_tls": "starttls", "smtp_user": "", "smtp_password": "",
@@ -41,7 +41,7 @@ def private_dir(path):
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     s = path.lstat()
     if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
-        raise ValueError("Katalog musi należeć do użytkownika i mieć prawa 700: " + str(path))
+        raise ValueError("Directory must belong to the current user and have mode 700: " + str(path))
     return path
 
 
@@ -49,7 +49,7 @@ def private_read(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "r", encoding="utf-8") as f:
         s = os.fstat(f.fileno())
         if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
-            raise ValueError("Niebezpieczne prawa pliku: " + str(path))
+            raise ValueError("Unsafe file permissions: " + str(path))
         return json.load(f)
 
 
@@ -74,29 +74,29 @@ def now():
 
 def valid_time(value):
     if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
-        raise ValueError("Godzina musi mieć format GG:MM (00:00–23:59).")
+        raise ValueError("Time must use HH:MM (00:00–23:59).")
     return value
 
 
 def recipients(value):
     values = [part.strip() for part in value.split(",")]
     if not values or any(not re.fullmatch(r"[^@\s,<>;]+@[^@\s,<>;]+\.[^@\s,<>;]+", v) for v in values):
-        raise ValueError("Podaj poprawny adres e-mail; wielu odbiorców oddziel przecinkiem.")
+        raise ValueError("Enter valid email addresses, separated by commas.")
     return values
 
 
 def validate_mail(cfg):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", cfg["smtp_host"]):
-        raise ValueError("Podaj nazwę hosta SMTP.")
+        raise ValueError("Enter an SMTP hostname.")
     if not 1 <= int(cfg["smtp_port"]) <= 65535:
-        raise ValueError("Nieprawidłowy port SMTP.")
+        raise ValueError("Invalid SMTP port.")
     if cfg["smtp_tls"] not in ("starttls", "ssl"):
-        raise ValueError("Wymagane szyfrowanie TLS.")
+        raise ValueError("TLS encryption is required.")
     if len(recipients(cfg["sender"])) != 1:
-        raise ValueError("Podaj jeden adres nadawcy.")
+        raise ValueError("Enter one sender address.")
     recipients(cfg["recipients"])
     if cfg["smtp_user"] and not cfg["smtp_password"]:
-        raise ValueError("Brak hasła SMTP.")
+        raise ValueError("SMTP password is missing.")
 
 
 def send_mail(cfg, subject, body, html_body=None):
@@ -125,34 +125,34 @@ def send_mail(cfg, subject, body, html_body=None):
             client.login(cfg["smtp_user"], cfg["smtp_password"])
         refused = client.send_message(msg)
         if refused:
-            raise ValueError("Część odbiorców odrzuciła wiadomość.")
+            raise ValueError("Some recipients rejected the message.")
 
 
 def render(report):
-    rows = ["Sakura Ansible | " + report["title"],
-            "Wynik: " + report["status"],
-            "Start: " + local_time(report["started"]), "Koniec: " + local_time(report["finished"])]
+    rows = ["Sakura Ansible | " + display_title(report["title"]),
+            "Result: " + display_status(report["status"]),
+            "Started: " + local_time(report["started"]), "Finished: " + local_time(report["finished"])]
     for run in report["runs"]:
-        rows += ["", TASKS[run["task"]][0] + " | kod wyjścia: " + str(run["rc"])]
+        rows += ["", TASKS[run["task"]][0] + " | exit code: " + str(run["rc"])]
         for event in run["events"]:
             kind = event["type"]
             if kind == "health":
-                rows.append(f'{event["host"]}: dysk / {event["root"]}%'
-                            + (" (ostrzeżenie)" if event["warning"] else ""))
+                rows.append(f'{event["host"]}: disk / {event["root"]}%'
+                            + (" (warning)" if event["warning"] else ""))
             elif kind == "audit":
-                rows.append(f'{event["host"]}: kandydaci APT {event["kandydaci"]}, '
+                rows.append(f'{event["host"]}: APT candidates {event["kandydaci"]}, '
                             f'Ubuntu security {event["ubuntu_security"]}, '
                             f'upgrade -s {event["symulacja_upgrade"]}, '
-                            f'HOLD {event["hold"]}, HOLD wśród kandydatów '
-                            f'{event.get("held_candidates") if event.get("held_candidates") is not None else "brak danych"}, '
-                            f'restart {"TAK" if event["restart"] else "NIE"}')
+                            f'HOLD {event["hold"]}, held candidates '
+                            f'{event.get("held_candidates") if event.get("held_candidates") is not None else "no data"}, '
+                            f'reboot {"YES" if event["restart"] else "NO"}')
             elif kind == "service":
                 rows.append(f'{event["host"]}: {event["status"]}')
             elif kind == "failure":
-                rows.append(f'{event["host"]}: nieudane zadanie'
-                            + (" (ignorowane przez playbook)" if event["ignored"] else ""))
+                rows.append(f'{event["host"]}: task failed'
+                            + (" (ignored by playbook)" if event["ignored"] else ""))
             elif kind == "unreachable":
-                rows.append(f'{event["host"]}: niedostępny')
+                rows.append(f'{event["host"]}: unreachable')
             elif kind == "stats":
                 for host, s in event["hosts"].items():
                     rows.append(f'{host}: ok={s.get("ok",0)} changed={s.get("changed",0)} '
@@ -160,9 +160,9 @@ def render(report):
                                 f'ignored={s.get("ignored",0)}')
         if run.get("note"):
             rows.append(run["note"])
-    rows += ["", "Raport zawiera wybrane pola, nie surowe logi Ansible.",
-             "Stan usług systemd nie zastępuje testu gotowości aplikacji.",
-             "Ubuntu security: tylko kandydaci z oficjalnej kieszeni -security."]
+    rows += ["", "Report contains selected fields, not raw Ansible logs.",
+             "Systemd status does not establish application readiness.",
+             "Ubuntu security: candidates from the official -security pocket only."]
     return "\n".join(rows)
 
 
@@ -191,7 +191,7 @@ class Store:
     def __init__(self, root):
         self.root = Path(root).resolve()
         if self.root == REPO or not (self.root / "inventory.ini").is_file():
-            raise ValueError("Wymagany katalog roboczy Ansible z inventory.ini, poza repozytorium.")
+            raise ValueError("An Ansible working directory with inventory.ini outside the repository is required.")
         self.base = private_dir(self.root / ".sakura-automation")
         self.history = private_dir(self.base / "reports")
 
@@ -212,7 +212,7 @@ class Store:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise ValueError("Inne zadanie Sakura Ansible jest w toku.") from None
+                raise ValueError("Another Sakura Ansible job is running.") from None
             yield
         finally:
             os.close(fd)
@@ -225,7 +225,7 @@ class Store:
 
     def deliver(self, path, report, cfg):
         try:
-            send_mail(cfg, f'[Sakura Ansible] {report["status"]}: {report["title"]}', render(report), html_body=report_html(report))
+            send_mail(cfg, f'[Sakura Ansible] {display_status(report["status"])}: {display_title(report["title"])}', render(report), html_body=report_html(report))
             report["delivery"] = {"status": "Wysłano", "at": now()}
         except (ValueError, OSError, smtplib.SMTPException) as exc:
             report["delivery"] = {"status": "Błąd wysyłki: " + type(exc).__name__, "at": now()}
@@ -238,7 +238,7 @@ class Store:
 
     def run(self, task, unattended=False, target=None, title=None):
         if task not in TASKS:
-            raise ValueError("Nieznane zadanie.")
+            raise ValueError("Unknown task.")
         with self.lock():
             started = now()
             cfg = self.config()
@@ -249,7 +249,7 @@ class Store:
                                 self.run_one(name, cfg, unattended))
                 except (ValueError, OSError, subprocess.SubprocessError) as exc:
                     runs.append({"task": name, "rc": 1, "events": [],
-                                 "note": "Nie udało się uruchomić: " + type(exc).__name__})
+                                 "note": "Unable to run: " + type(exc).__name__})
             report = {"title": title or TASKS[task][0], "target": target, "started": started,
                       "finished": now(), "runs": runs, "status": run_status(runs),
                       "delivery": {"status": "Nie wysłano"}}
@@ -274,7 +274,7 @@ class Store:
                         "SAKURA_REPORT_EVENTS": str(events_file)})
             exe = shutil.which("ansible-playbook")
             if not exe:
-                raise ValueError("Brak ansible-playbook.")
+                raise ValueError("ansible-playbook not found.")
             args = [exe, "-i", str(self.root / "inventory.ini"),
                     str(REPO / "playbooks" / TASKS[name][1])]
             if target:
@@ -303,25 +303,25 @@ class Store:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
                 rc = 124
-                note = "Przekroczono limit czasu lub przerwano zadanie."
+                note = "Job timed out or was interrupted."
             events = [json.loads(line) for line in events_file.read_text().splitlines()]
             return {"task": name, "rc": rc, "events": events, "note": note}
 
 
 def check_key(cfg):
     if not cfg["ssh_key"]:
-        raise ValueError("Skonfiguruj dedykowany klucz SSH bez nadzoru.")
+        raise ValueError("Configure a dedicated unattended SSH key.")
     key = Path(cfg["ssh_key"]).expanduser()
     if not key.is_absolute():
-        raise ValueError("Ścieżka klucza musi być bezwzględna.")
+        raise ValueError("Key path must be absolute.")
     s = key.lstat()
     if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
-        raise ValueError("Klucz musi być zwykłym plikiem użytkownika z prawami 600.")
+        raise ValueError("Key must be a regular file owned by the user with mode 600.")
     p = subprocess.run(["ssh-keygen", "-y", "-P", "", "-f", str(key)],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=10)
     if p.returncode:
-        raise ValueError("Klucz wymaga hasła lub jest nieprawidłowy. Użyj osobnego klucza automatyzacji.")
+        raise ValueError("Key is encrypted or invalid. Use a separate automation key.")
     return key
 
 
@@ -329,8 +329,8 @@ def systemctl(*args, check=True):
     p = subprocess.run(["systemctl", "--user", *args], text=True,
                        capture_output=True, timeout=30, env=dict(os.environ, LC_ALL="C"))
     if check and p.returncode:
-        detail = (p.stderr.strip() or p.stdout.strip() or "brak komunikatu")[:1500]
-        raise ValueError("systemctl --user " + " ".join(args) + f" (kod {p.returncode}):\n" + detail)
+        detail = (p.stderr.strip() or p.stdout.strip() or "no error message")[:1500]
+        raise ValueError("systemctl --user " + " ".join(args) + f" (exit code {p.returncode}):\n" + detail)
     return p
 
 
@@ -341,7 +341,7 @@ def timer_status():
 def unit_quote(value, exec_arg=False):
     value = str(value)
     if any(ord(c) < 32 for c in value):
-        raise ValueError("Niedozwolony znak w ścieżce.")
+        raise ValueError("Invalid character in path.")
     value = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
     if exec_arg:
         value = value.replace("$", "$$")
@@ -357,7 +357,7 @@ def install_timer(store, cfg):
     marker = "# Managed by Sakura Ansible\n"
     for path in (service, timer):
         if path.is_symlink() or (path.exists() and not path.read_text().startswith(marker)):
-            raise ValueError("Nie nadpisuję obcego pliku systemd: " + str(path))
+            raise ValueError("Refusing to overwrite an unmanaged systemd unit: " + str(path))
     command = " ".join(unit_quote(v, True) for v in
                        [sys.executable, REPO / "sakura_console.py", "--root", store.root, "--scheduled"])
     atomic_text(service, marker + "[Unit]\nDescription=Sakura Ansible daily report\n"
@@ -376,124 +376,124 @@ def enable_timer(store):
     p = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
                        capture_output=True, text=True, timeout=10)
     if p.returncode or p.stdout.strip() != "yes":
-        raise ValueError("Brak linger. Administrator musi włączyć loginctl enable-linger dla tego konta.")
+        raise ValueError("User linger is disabled. Run loginctl enable-linger for this account.")
     report = store.run("daily", unattended=True)
     if report["status"] == "BŁĄD":
-        raise ValueError("Test bez sesji SSH nieudany. Szczegóły w historii. Nie włączono timera.")
+        raise ValueError("Unattended test failed. See Report history. Timer was not enabled.")
     install_timer(store, cfg)
     systemctl("enable", "--now", UNIT + ".timer")
     systemctl("restart", UNIT + ".timer")
 
 
 def schedule_options(cfg):
-    return ["Uruchom raport dzienny teraz", "Uruchom diagnostykę teraz", "Uruchom audyt teraz",
-            "Godzina raportu dziennego: " + cfg["time"],
-            "Stan timera systemd", "Włącz / zastosuj harmonogram", "Wyłącz harmonogram",
+    return ["Run daily report now", "Run diagnostics now", "Run update audit now",
+            "Daily report time: " + cfg["time"],
+            "Daily schedule status", "Enable / apply daily schedule", "Disable daily schedule",
             "Custom schedules"]
 
 
 def schedule_action(ui, store, index):
     cfg = store.config()
     if index < 3:
-        ui.busy("Wykonywanie zadania; wynik zostanie zapisany lokalnie.")
+        ui.busy("Running report. Results will be saved locally.")
         report = store.run(("daily", "health", "audit")[index])
-        report_view(ui, report, lambda r: render(r) + "\n\nPoczta: " + r["delivery"]["status"])
+        report_view(ui, report, lambda r: render(r) + "\n\nMail: " + display_delivery(r["delivery"]["status"]))
     elif index == 3:
-        cfg["time"] = valid_time(ui.input("Harmonogram", "Godzina Europe/Warsaw GG:MM", cfg["time"]))
+        cfg["time"] = valid_time(ui.input("Schedules", "Time (Europe/Warsaw, HH:MM)", cfg["time"]))
         store.save(cfg)
-        ui.message("Zapisano", "Godzina zapisana. Wybierz Włącz / zastosuj harmonogram, aby zastosować w systemd.")
+        ui.message("Saved", "Time saved. Select Enable / apply daily schedule to apply it.")
     elif index == 4:
-        ui.message("Stan harmonogramu", timer_status())
+        ui.message("Schedule status", timer_status())
     elif index == 5:
-        ui.busy("Test dostępu bez agenta SSH i konfiguracja timera...")
+        ui.busy("Testing unattended SSH and configuring timer...")
         enable_timer(store)
-        ui.message("Harmonogram", timer_status())
+        ui.message("Schedules", timer_status())
     elif index == 6:
         systemctl("disable", "--now", UNIT + ".timer")
-        ui.message("Harmonogram", "Timer wyłączony. Trwające zadanie nie jest przerywane.")
+        ui.message("Schedules", "Timer disabled. Running jobs are not interrupted.")
     elif index == 7:
         jobs_ui(ui, store, lambda screen, report: report_view(screen, report, render))
 
 
 def report_label(report):
     delivery = report.get("delivery", {}).get("status", "Nie wysłano")
-    return (local_time(report["started"]) + " | " + report["title"]
-            + " | " + report["status"] + " | " + delivery)
+    return (local_time(report["started"]) + " | " + display_title(report["title"])
+            + " | " + display_status(report["status"]) + " | " + display_delivery(delivery))
 
 
 def history_action(ui, store, path):
     report = store.load_report(path)
-    action = ui.menu(report["title"], ["Pokaż raport", "Wyślij ponownie e-mailem", "Pełne dane techniczne", "Wróć"],
-                     hint=report["status"] + " | " + report["delivery"]["status"])
+    action = ui.menu(display_title(report["title"]), ["View report", "Resend by email", "Technical details", "Back"],
+                     hint=display_status(report["status"]) + " | " + display_delivery(report["delivery"]["status"]))
     if action == 0:
         report_view(ui, report, render)
     elif action == 1:
         cfg = store.config()
         validate_mail(cfg)
-        if ui.yes("Ponowna wysyłka", "Odbiorcy: " + cfg["recipients"]):
-            ui.busy("Wysyłanie zapisanego raportu...")
-            ui.message("Poczta", store.resend(path))
+        if ui.yes("Resend report", "Recipients: " + cfg["recipients"]):
+            ui.busy("Sending saved report...")
+            ui.message("Mail", display_delivery(store.resend(path)))
     elif action == 2:
-        ui.message("Pełne dane techniczne", render(report))
+        ui.message("Technical details", render(report))
 
 
 def settings_options(cfg):
-    return ["Konto e-mail / SMTP: " + ("ustawione" if cfg["smtp_host"] else "brak"),
-            "Wyślij wiadomość testową",
-            "Klucz SSH automatyzacji: " + ("ustawiony" if cfg["ssh_key"] else "brak"),
-            "Katalog raportów"]
+    return ["Email / SMTP: " + ("configured" if cfg["smtp_host"] else "not configured"),
+            "Send test email",
+            "Automation SSH key: " + ("configured" if cfg["ssh_key"] else "not configured"),
+            "Report directory"]
 
 
 def settings_action(ui, store, i):
     cfg = store.config()
     if i == 0:
-        cfg["smtp_host"] = ui.input("SMTP", "Serwer SMTP", cfg["smtp_host"])
+        cfg["smtp_host"] = ui.input("SMTP", "SMTP server", cfg["smtp_host"])
         cfg["smtp_tls"] = ("starttls", "ssl")[ui.menu("SMTP", ["STARTTLS", "TLS (SSL)"],
                                                        start=int(cfg["smtp_tls"] == "ssl"))]
         cfg["smtp_port"] = int(ui.input("SMTP", "Port", str(cfg["smtp_port"])))
         old_user = cfg["smtp_user"]
-        cfg["smtp_user"] = ui.input("SMTP", "Login (pusty: bez logowania)", old_user)
+        cfg["smtp_user"] = ui.input("SMTP", "Username (blank: no authentication)", old_user)
         if cfg["smtp_user"]:
-            label = "Hasło (puste: zachowaj dotychczasowe)" if old_user == cfg["smtp_user"] else "Hasło nowego konta"
+            label = "Password (blank: keep current)" if old_user == cfg["smtp_user"] else "Password for new account"
             pw = ui.input("SMTP", label, secret=True)
             cfg["smtp_password"] = pw or (cfg["smtp_password"] if old_user == cfg["smtp_user"] else "")
         else:
             cfg["smtp_password"] = ""
-        cfg["sender"] = ui.input("SMTP", "Adres nadawcy", cfg["sender"])
-        cfg["recipients"] = ui.input("SMTP", "Odbiorcy, po przecinku", cfg["recipients"])
+        cfg["sender"] = ui.input("SMTP", "Sender address", cfg["sender"])
+        cfg["recipients"] = ui.input("SMTP", "Recipients, comma-separated", cfg["recipients"])
         validate_mail(cfg)
         store.save(cfg)
-        ui.message("SMTP", "Zapisano lokalnie. Sprawdź wysyłkę wiadomością testową.")
+        ui.message("SMTP", "Saved locally. Send a test email to verify.")
     elif i == 1:
         validate_mail(cfg)
-        ui.busy("Wysyłanie wiadomości testowej...")
+        ui.busy("Sending test email...")
         try:
-            send_mail(cfg, "[Sakura Ansible] Test poczty", "Sakura Ansible: test połączenia SMTP.")
-            ui.message("SMTP", "Serwer SMTP przyjął wiadomość. Sprawdź skrzynkę.")
+            send_mail(cfg, "[Sakura Ansible] Mail test", "Sakura Ansible: SMTP connection test.")
+            ui.message("SMTP", "SMTP server przyjął wiadomość. Sprawdź skrzynkę.")
         except (OSError, smtplib.SMTPException, ValueError) as exc:
-            ui.message("SMTP", "Błąd wysyłki: " + type(exc).__name__)
+            ui.message("SMTP", "Delivery failed: " + type(exc).__name__)
     elif i == 2:
-        value = ui.input("Automatyzacja", "Ścieżka osobnego klucza SSH (pusta: usuń ustawienie)", cfg["ssh_key"])
+        value = ui.input("Automation", "Dedicated SSH key path (blank: clear setting)", cfg["ssh_key"])
         cfg["ssh_key"] = str(Path(value).expanduser()) if value else ""
         if value:
             check_key(cfg)
         store.save(cfg)
-        ui.message("Automatyzacja", "Zapisano. Istniejącego klucza SSH nie zmieniono.")
+        ui.message("Automation", "Saved. Existing SSH key was not modified.")
     elif i == 3:
-        ui.message("Raporty", str(store.history) + "\nPliki JSON dostępne wyłącznie lokalnie.")
+        ui.message("Reports", str(store.history) + "\nJSON files are stored locally.")
 
 
 def tab_menu(ui, active, selected, options, hint):
     """Top-level navigation; submenus retain the existing keyboard controls."""
     while True:
-        h, w = ui.frame("", "←→: zakładki   ↑↓: wybór   Enter: otwórz   Esc: wyjście")
+        h, w = ui.frame("", "←→: tabs   ↑↓: select   Enter: open   Esc: exit")
         if h < 10 or w < 32:
-            ui.put(4, 2, "Powiększ okno terminala.")
+            ui.put(4, 2, "Enlarge the terminal.")
             ui.s.refresh()
             if ui.key() == "\x1b":
                 return active, selected, False
             continue
-        labels = TABS if w >= 67 else ("Serwery", "Plan", "Raporty", "Opcje")
+        labels = TABS if w >= 67 else ("Servers", "Jobs", "Reports", "Settings")
         if w >= 42:
             x = 2
             for i, label in enumerate(labels):
@@ -534,22 +534,22 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
             paths = []
             if active == 0:
                 options = server_options
-                hint = f"Inventory: {count_hosts()} serwerów"
+                hint = f"Inventory: {count_hosts()} hosts"
             else:
                 store = Store(root)
                 cfg = store.config()
                 if active == 1:
                     options = schedule_options(cfg)
-                    hint = "Automatycznie: diagnostyka i audyt. Bez instalacji i restartów."
+                    hint = "Scheduled diagnostics and audits. No installs or reboots."
                 elif active == 2:
                     paths = store.reports()
                     options = [report_label(store.load_report(p)) for p in paths]
                     if not options:
-                        options = ["Przejdź do harmonogramu"]
-                    hint = f"Zapisane raporty: {len(paths)}" if paths else "Brak raportów. Uruchom diagnostykę lub audyt."
+                        options = ["Go to schedules"]
+                    hint = f"Saved reports: {len(paths)}" if paths else "No reports. Run diagnostics or an audit."
                 else:
                     options = settings_options(cfg)
-                    hint = "Konfiguracja lokalna, poza repozytorium."
+                    hint = "Local configuration, outside the repository."
             selected = min(selected, len(options)-1)
             active, selected, enter = tab_menu(ui, active, selected, options, hint)
             if enter is False:
@@ -573,7 +573,7 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
         except (cancel, KeyboardInterrupt):
             pass
         except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
-            ui.message("Błąd", str(exc))
+            ui.message("Error", str(exc))
             # Return to the intact inventory tab if configuration cannot be read.
             active = selected = 0
 
@@ -587,7 +587,7 @@ def main():
     group.add_argument("--run", choices=TASKS)
     args = parser.parse_args()
     if os.geteuid() == 0:
-        parser.error("Uruchom jako użytkownik Ansible, bez sudo.")
+        parser.error("Run as the Ansible user, without sudo.")
     store = Store(args.root)
     if args.scheduled_job:
         job = load_job(store, args.scheduled_job)
@@ -595,8 +595,8 @@ def main():
         report = store.run(job["task"], unattended=True, target=job["target"], title=job["name"])
     else:
         report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
-    print(report["title"], report["status"], report["delivery"]["status"])
-    return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
+    print(display_title(report["title"]), display_status(report["status"]), display_delivery(report["delivery"]["status"]))
+    return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Error") else 0
 
 
 if __name__ == "__main__":
