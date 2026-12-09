@@ -1,6 +1,6 @@
 import unittest
 
-from sakura_report_html import local_time, duration, report_html
+from sakura_report_html import local_time, duration, report_html, disk_cell
 
 
 def sample():
@@ -33,6 +33,19 @@ class ReportTests(unittest.TestCase):
             self.assertIn(value, result)
         self.assertNotIn("<pre", result)
         self.assertNotIn("Brak pełnych danych", result)
+
+    def test_disk_meters_without_background(self):
+        for value, filled in ((0, 0), (1, 1), (23, 2), (65, 7), (68, 7),
+                              (78, 8), (99, 9), (100, 10)):
+            with self.subTest(value=value):
+                result = disk_cell({"root": value, "warning": value > 75})
+                self.assertIn(f"{value}%", result)
+                self.assertIn("■" * filled + "□" * (10 - filled), result)
+                self.assertNotIn("bgcolor", result)
+                self.assertNotIn("background", result)
+        self.assertIn("ostrzeżenie", disk_cell({"root": 78, "warning": True}))
+        for invalid in (None, {}, {"root": -1}, {"root": 101}, {"root": True}):
+            self.assertEqual(disk_cell(invalid), "Brak danych")
 
     def test_historical_report(self):
         report = sample()
