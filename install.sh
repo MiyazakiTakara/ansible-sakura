@@ -16,8 +16,20 @@ if [[ "$src" == "$target" ]]; then
     echo "Katalog roboczy musi byc inny niz repozytorium." >&2
     exit 1
 fi
-for cmd in python3 ansible ansible-inventory ansible-vault ssh ssh-keygen ssh-keyscan; do
+for cmd in python3 ansible ansible-inventory ansible-vault ssh ssh-keygen ssh-keyscan git; do
     command -v "$cmd" >/dev/null || { echo "Brak: $cmd" >&2; exit 1; }
+done
+bin="$HOME/.local/bin"
+marker='# managed by ansible-sakura installer'
+mkdir -p "$bin"
+for name in sakura sakura-update; do
+    path="$bin/$name"
+    if [[ -e "$path" || -L "$path" ]]; then
+        if [[ -L "$path" || ! -f "$path" ]] || ! grep -Fxq -- "$marker" "$path"; then
+            echo "Istnieje inne polecenie: $path. Nie nadpisuje go." >&2
+            exit 1
+        fi
+    fi
 done
 mkdir -p "$target" "$target/backups"
 stamp=$(date +%Y%m%d-%H%M%S-%N)
@@ -86,5 +98,24 @@ for source in "$src"/playbooks/*.yml; do
         cp -- "$source" "$destination"
     fi
 done
-echo "Gotowe. Uruchom:"
-printf 'cd %q && python3 sakura-inventory.py\n' "$target"
+write_launcher() {
+    local name=$1 temp
+    shift
+    temp=$(mktemp "$bin/.sakura-launcher-XXXXXX")
+    if ! { printf '#!/usr/bin/env bash\n%s\nset -euo pipefail\n' "$marker"; printf "$@"; } > "$temp" ||
+       ! chmod 700 "$temp" ||
+       ! mv -fT -- "$temp" "$bin/$name"; then
+        unlink "$temp" 2>/dev/null || true
+        return 1
+    fi
+}
+write_launcher sakura 'cd -- %q\nexec python3 ./sakura-inventory.py "$@"\n' "$target"
+write_launcher sakura-update 'exec git -C %q pull --ff-only\n' "$src"
+
+echo "Gotowe: sakura (aplikacja), sakura-update (aktualizacja kodu)."
+case ":$PATH:" in
+    *":$bin:"*) ;;
+    *) echo 'Dodaj do PATH w biezacej sesji:'
+       echo 'export PATH="$HOME/.local/bin:$PATH"' ;;
+esac
+echo "Dane pozostaja w: $target"
