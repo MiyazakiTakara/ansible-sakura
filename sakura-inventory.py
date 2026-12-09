@@ -288,6 +288,8 @@ def status_note(saved):
 
 
 def access_label(value):
+    if value.endswith(' (not saved)'):
+        return access_label(value[:-12]) + ' (not saved)'
     return {'Brak': 'Missing', 'Blad pliku': 'File error', 'Zapisane': 'Stored',
             'Nie test.': 'Untested', 'BLAD': 'FAIL', 'POMIN': 'SKIP',
             'BRAK HASLA': 'NO PASSWORD', 'BLAD PLIKU': 'FILE ERROR'}.get(value, value)
@@ -325,7 +327,7 @@ def ask(label, default=None):
 
 
 def confirm(label):
-    return ask(label + ' (t/N)').lower() == 't'
+    return ask(label + ' (y/N)').lower() == 'y'
 
 
 def valid_name(value):
@@ -848,7 +850,7 @@ def add_ui(ui):
     key = public_key(KEY.read_text())
     nonce = secrets.token_urlsafe(18)
     password = None
-    method = ui.menu('Add server', ['Direct SSH', 'Ręcznie (exit code rejestracyjny)'],
+    method = ui.menu('Add server', ['Direct SSH', 'Manual (registration code)'],
                      hint='Direct SSH does not require copying a script or code.')
     if method == 0:
         ip = valid_ip(ui.input('SSH connection', 'Server IPv4 address'))
@@ -1154,7 +1156,7 @@ def test_host_access(alias, rec):
     except (ValueError,OSError,subprocess.SubprocessError):
         sudo='BLAD'
     if 'encrypted' in locals() and not record_sudo_status(alias,rec,encrypted,sudo):
-        sudo+=' (brak zapisu)'
+        sudo+=' (not saved)'
     return 'PASS',sudo
 
 
