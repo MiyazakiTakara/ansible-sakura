@@ -54,6 +54,22 @@ ansible-playbook aktualizacje-security.yml
 
 Repozytoryjne playbooki instalacyjne domyślnie obejmują testowe Ubuntu. Do symulacji na produkcji wskaż cel jawnie, np. `-e '{"target_hosts":"example","packages":["curl"]}' --check --diff`. Rzeczywista instalacja poza testem dodatkowo wymaga `-e allow_production=true`. Nie ma automatycznego restartu systemu, ale APT może restartować usługi i instalować potrzebne zależności. Wybranie konkretnego pakietu może ominąć phasing. Przed instalacją na produkcji sprawdź backup, plan zmian i okno serwisowe. Audyt odświeża indeksy APT i wymaga sudo; API Ubuntu Pro nie jest pełnym skanerem podatności. Playbook security pozostaje **wyłącznie symulacją** konfiguracji unattended-upgrades danego hosta. Playbooki aktualizacyjne Oracle Linux/DNF nie są jeszcze gotowe.
 
+## Codzienna obsluga aktualizacji
+
+Uruchamiaj wersje z repozytorium z katalogu roboczego (zachowuje lokalne inventory i Vault):
+
+```bash
+cd ~/ansible-lab
+ansible-playbook ~/ansible-sakura/playbooks/aktualizacje-audyt-szczegolowy.yml
+ansible-playbook ~/ansible-sakura/playbooks/aktualizacje-security-kontrolowane.yml -e target_hosts=ubuntu
+ansible-playbook ~/ansible-sakura/playbooks/aktualizacje-instalacja.yml -e target_hosts=ubuntu --check
+ansible-playbook ~/ansible-sakura/playbooks/restart-kontrolowany.yml -e target_hosts=ubuntu
+```
+
+Instalacje uruchamiaj po potwierdzeniu kopii zapasowych i okna serwisowego, na wybranym hoscie (dodaj `--limit NAZWA_HOSTA`). W security dodaj `-e security_install=true -e allow_production=true`; w pelnej aktualizacji usun `--check` i dodaj `-e allow_production=true`. Restart zdalnego hosta wymaga `-e reboot_now=true -e allow_production=true` i istniejacego znacznika reboot-required. Kontroler z lokalnym polaczeniem restartuj osobno.
+
+Pelna aktualizacja sprawdza blokady zainstalowanych pakietow o nazwach wazuh i zabbix (oraz wazuh-* i zabbix-*), stan dpkg, wybrane dzialajace uslugi infrastruktury i nowe bledy systemd. Brak HOLD zatrzymuje aktualizacje; blokad nie zmienia automatycznie. Wazuh i Zabbix aktualizuj recznie: zdejmij odpowiednie HOLD przed dedykowana aktualizacja i przywroc po niej. HOLD nie blokuje restartow uslug przez APT. Sprawdzaj dostepne poprawki tych produktow niezaleznie. Kontrole uslug nie zastepuja testow funkcjonalnych aplikacji ani sprawdzenia backupu. Raport jest wyswietlany dla kazdego poprawnie obsluzonego hosta, a bledy sa widoczne w PLAY RECAP.
+
 ## Testy
 
 ```bash
