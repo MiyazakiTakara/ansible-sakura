@@ -1,0 +1,108 @@
+---
+- name: Kontrolowany restart zdalnych serwerow Ubuntu
+  hosts: "{{ target_hosts | default('test:&ubuntu') }}"
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    reboot_now: false
+  tasks:
+    - name: Weryfikacja systemu
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+    - name: Sprawdz znacznik restartu
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_status
+    - name: Weryfikacja zgody i zdalnego celu
+      ansible.builtin.assert:
+        that:
+          - ('test' in group_names and 'production' not in group_names) or (allow_production | default(false) | bool)
+          - (ansible_connection | default('ssh')) in ['ssh', 'paramiko']
+          - (ansible_host | default(inventory_hostname)) not in ['localhost', '127.0.0.1', '::1']
+        fail_msg: "Restart wymaga zgody na produkcje i zdalnego polaczenia. Kontroler restartuj osobno."
+      when: reboot_status.stat.exists and (reboot_now | bool) and not ansible_check_mode
+
+    - name: Sprawdz stan dpkg
+      ansible.builtin.command: dpkg --audit
+      register: dpkg_before
+      changed_when: false
+      check_mode: false
+      failed_when: dpkg_before.rc != 0 or (dpkg_before.stdout | trim | length > 0)
+
+    - name: Zapisz istniejace bledy uslug
+      ansible.builtin.shell: |
+        set -o pipefail
+        systemctl --failed --type=service --no-legend --plain --no-pager | awk '{print $1}'
+      args:
+        executable: /bin/bash
+      register: failed_before
+      changed_when: false
+      check_mode: false
+
+    - name: Zapisz dzialajace uslugi infrastruktury
+      ansible.builtin.shell: |
+        set -o pipefail
+        systemctl list-units --type=service --state=running --no-legend --plain --no-pager | awk '{print $1}'
+      args:
+        executable: /bin/bash
+      register: services_before
+      changed_when: false
+      check_mode: false
+
+    - name: Wybierz uslugi do kontroli
+      ansible.builtin.set_fact:
+        monitored_services: "{{ services_before.stdout_lines | select('match', '^(ssh|sshd|apache2|nginx|mysql|mariadb|postgresql.*|php.*-fpm|wazuh-.*|zabbix-.*|filebeat|fail2ban|docker|cron|open-vm-tools|redis-server|semaphore)\\.service$') | list }}"
+
+    - name: Restart i kontrola po restarcie
+      when: reboot_status.stat.exists and (reboot_now | bool) and not ansible_check_mode
+      block:
+        - name: Restart serwera
+          ansible.builtin.reboot:
+            reboot_timeout: 600
+            post_reboot_delay: 15
+          register: reboot_result
+        - name: Sprawdz ponownie dzialajace uslugi
+          ansible.builtin.command:
+            argv: [systemctl, is-active, "{{ item }}"]
+          loop: "{{ monitored_services }}"
+          register: service_after
+          until: service_after.rc == 0
+          retries: 5
+          delay: 5
+          changed_when: false
+        - name: Sprawdz ponownie dpkg
+          ansible.builtin.command: dpkg --audit
+          register: dpkg_after
+          changed_when: false
+          failed_when: dpkg_after.rc != 0 or (dpkg_after.stdout | trim | length > 0)
+        - name: Sprawdz nowe bledy uslug
+          ansible.builtin.shell: |
+            set -o pipefail
+            systemctl --failed --type=service --no-legend --plain --no-pager | awk '{print $1}'
+          args:
+            executable: /bin/bash
+          register: failed_after
+          changed_when: false
+          failed_when: failed_after.rc != 0 or (failed_after.stdout_lines | difference(failed_before.stdout_lines) | length > 0)
+        - name: Potwierdz usuniecie znacznika restartu
+          ansible.builtin.stat:
+            path: /var/run/reboot-required
+          register: reboot_after
+        - name: Sprawdz wynik restartu
+          ansible.builtin.assert:
+            that:
+              - not reboot_after.stat.exists
+
+    - name: Podsumowanie
+      ansible.builtin.debug:
+        msg:
+          Serwer: "{{ inventory_hostname }}"
+          Restart_wymagany_przed: "{{ reboot_status.stat.exists }}"
+          Restart_wykonany: "{{ reboot_result.rebooted | default(false) }}"
+          Czas_restartu_s: "{{ reboot_result.elapsed | default(0) }}"
+          Uslugi_kontrolowane: "{{ monitored_services }}"
+          Bledy_uslug_przed: "{{ failed_before.stdout_lines }}"
+          Restart_wymagany_po: "{{ reboot_after.stat.exists | default(reboot_status.stat.exists) }}"
