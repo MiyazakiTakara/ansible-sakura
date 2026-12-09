@@ -283,7 +283,8 @@ class Store:
                 args += ["--private-key", str(key), "-e", json.dumps({
                     "ansible_ssh_private_key_file": str(key),
                     "ansible_ssh_args": ssh_options, "ansible_ssh_common_args": "",
-                    "ansible_ssh_extra_args": "", "ansible_become_ask_pass": False})]
+                    "ansible_ssh_extra_args": "", "ansible_ssh_use_tty": False,
+                    "ansible_become_ask_pass": False})]
             proc = subprocess.Popen(args, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                     start_new_session=True)
