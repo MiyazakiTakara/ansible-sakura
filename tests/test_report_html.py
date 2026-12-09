@@ -174,7 +174,9 @@ class ReportTests(unittest.TestCase):
         result = report_html(report)
         self.assertNotIn('>Dysk /</th>', result)
         self.assertNotIn('>Usługi</th>', result)
-        self.assertIn("3/4 · S0 · H1", result)
+        self.assertIn(">3/4</td>", result)
+        self.assertIn(">Security</th>", result)
+        self.assertIn(">HOLD</th>", result)
 
 
 if __name__ == "__main__":
