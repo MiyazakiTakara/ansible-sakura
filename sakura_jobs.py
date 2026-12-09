@@ -83,13 +83,13 @@ def inventory_targets(store):
 
 
 def selected_hosts(store, task, target):
-    if not re.fullmatch(TARGET, target):
-        raise ValueError("Invalid inventory target.")
+    if task not in KINDS or not re.fullmatch(TARGET, target):
+        raise ValueError("Invalid task or inventory target.")
     groups, hosts = inventory_targets(store)
     if target not in groups + hosts:
         raise ValueError("Target no longer exists or is ambiguous.")
-    results = []
-    for base in (("linux", "ubuntu") if task == "daily" else ("linux",) if task == "health" else ("ubuntu",)):
+
+    def list_hosts(base):
         result = inventory_command(store, "ansible", base, "-i", str(store.root / "inventory.ini"),
                                    "--limit", target, "--list-hosts")
         lines = result.splitlines()
@@ -97,10 +97,13 @@ def selected_hosts(store, task, target):
         names = {line.strip() for line in lines[1:] if line.strip()}
         if not match or not names or len(names) != int(match[1]):
             raise ValueError("No matching hosts for this task.")
-        results.append(names)
-    if len(results) == 2 and results[0] != results[1]:
-        raise ValueError("Daily report requires Ubuntu hosts for both checks. Select an Ubuntu group or host.")
-    return results[0]
+        return names
+
+    expected = list_hosts("all")
+    bases = ("linux", "ubuntu") if task == "daily" else ("linux",) if task == "health" else ("ubuntu",)
+    if any(list_hosts(base) != expected for base in bases):
+        raise ValueError("Not every selected host supports this task. Select a compatible host or group.")
+    return expected
 
 
 def unit_name(job):
@@ -112,9 +115,10 @@ def timer_properties(unit):
     p = systemctl("show", unit + ".timer",
                   "--property=LoadState,ActiveState,UnitFileState,NextElapseUSecRealtime",
                   check=False)
-    if p.returncode:
+    props = dict(line.split("=", 1) for line in p.stdout.splitlines() if "=" in line)
+    if p.returncode and props.get("LoadState") != "not-found":
         return {"error": (p.stderr.strip() or "systemd query failed")[:400]}
-    return dict(line.split("=", 1) for line in p.stdout.splitlines() if "=" in line)
+    return props
 
 
 def next_local(value):
@@ -135,14 +139,16 @@ def readable_status(unit):
     if props.get("LoadState") == "not-found":
         return "Not installed"
     service = systemctl("show", unit + ".service",
-                        "--property=ActiveState,Result,ExecMainStatus", check=False)
+                        "--property=ActiveState,Result,ExecMainStatus,ExecMainStartTimestamp", check=False)
     state = dict(line.split("=", 1) for line in service.stdout.splitlines() if "=" in line)
     return "\n".join([
         "Schedule: " + ("Active" if props.get("ActiveState") == "active" else "Inactive"),
         "Start at boot: " + ("Enabled" if props.get("UnitFileState") == "enabled" else "Disabled"),
         "Next run: " + next_local(props.get("NextElapseUSecRealtime")),
         "Service: " + state.get("ActiveState", "unknown"),
-        "Last service result: " + state.get("Result", "unknown") + " (exit " + state.get("ExecMainStatus", "?") + ")",
+        "Last start: " + next_local(state.get("ExecMainStartTimestamp")),
+        "Last service result: " + (state.get("Result", "unknown") + " (exit " + state.get("ExecMainStatus", "?") + ")"
+                                    if state.get("ExecMainStartTimestamp") not in (None, "", "n/a", "0") else "No recorded execution"),
     ])
 
 
@@ -174,6 +180,7 @@ def install_job(store, job):
 
 def enable_job(store, job):
     from sakura_console import check_key, systemctl
+    assert_disabled(job)
     check_key(store.config())
     p = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
                        text=True, capture_output=True, timeout=10)
@@ -218,9 +225,9 @@ def edit_job(ui, store, old=None):
     when = ui.input("Schedule", "Time (Europe/Warsaw, HH:MM)", old.get("time", "07:00"))
     job = validate({"id": old.get("id", uuid.uuid4().hex[:12]), "name": name, "task": task,
                     "target": target, "frequency": frequency, "time": when})
-    selected_hosts(store, task, target)
+    expected = selected_hosts(store, task, target)
     save_job(store, job)
-    ui.message("Saved", "Job saved. Enable it when ready; no schedule was started.")
+    ui.message("Saved", f"Job saved for {len(expected)} host(s). Enable it when ready; no schedule was started.")
 
 
 def jobs_ui(ui, store, show_report):
