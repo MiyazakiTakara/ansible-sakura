@@ -42,9 +42,9 @@ def table_columns(tasks, width):
     # At narrow widths retain host selection and show metrics in its detail view.
     if width < 68:
         return [("State", 5), ("Host", width - 6)]
-    columns = [("State", 5), ("Host", 14)]
+    columns = [("State", 5), ("Host", 13)]
     if "health" in tasks:
-        columns += [("Disk /", 16 if width >= 92 else 6), ("Services", 7)]
+        columns += [("Disk /", 16 if width >= 92 else 6), ("Services", 8)]
     if "audit" in tasks:
         columns += [("APT", 9), ("Security", 8), ("HOLD", 5), ("Reboot", 7)]
     used = sum(n for _, n in columns) + len(columns) - 1
