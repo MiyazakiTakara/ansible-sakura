@@ -1,0 +1,143 @@
+---
+- name: Kontrolowane aktualizacje bezpieczenstwa Ubuntu
+  hosts: "{{ target_hosts | default('test:&ubuntu') }}"
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    security_install: false
+    allow_production: false
+  tasks:
+    - name: Weryfikacja systemu i zgody na instalacje
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_check_mode or not (security_install | bool) or ('test' in group_names and 'production' not in group_names) or (allow_production | bool)
+        fail_msg: "Instalacja poza grupa test wymaga jawnej zgody allow_production=true."
+
+    - name: Odswiezenie indeksow APT
+      ansible.builtin.command:
+        argv: [apt-get, update, --error-on=any]
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Symulacja lub instalacja z jednorazowa polityka security
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json
+            import os
+            import pathlib
+            import re
+            import subprocess
+            import sys
+            import tempfile
+            import apt_pkg
+
+            install = sys.argv[1] == "install"
+            apt_pkg.init()
+            codename = sys.argv[2]
+            if not re.fullmatch(r"[a-z][a-z0-9-]*", codename):
+                sys.exit("Nieprawidlowa nazwa wydania Ubuntu.")
+            if not pathlib.Path("/usr/bin/unattended-upgrade").is_file():
+                sys.exit("Brak unattended-upgrades; nic nie zainstalowano.")
+            if os.environ.get("APT_CONFIG"):
+                sys.exit("Niestandardowe APT_CONFIG: wymagana reczna weryfikacja.")
+
+            prefix = "Unattended-Upgrade::"
+            origins = [
+                "Ubuntu:" + codename + "-security",
+                "UbuntuESM:" + codename + "-infra-security",
+                "UbuntuESMApps:" + codename + "-apps-security",
+            ]
+            disabled = [
+                "Automatic-Reboot",
+                "Remove-Unused-Dependencies",
+                "Remove-New-Unused-Dependencies",
+                "Remove-Unused-Kernel-Packages",
+            ]
+            main = pathlib.Path(apt_pkg.config.find_file("Dir::Etc::main"))
+            if not main.is_absolute() or any(c in str(main) for c in '"\\\n'):
+                sys.exit("Nieobslugiwana lokalizacja glownej konfiguracji APT.")
+
+            with tempfile.TemporaryDirectory(prefix="sakura-security-") as directory:
+                root = pathlib.Path(directory)
+                root.chmod(0o755)
+                bootstrap = root / "bootstrap.conf"
+                override = root / "policy.conf"
+                bootstrap.write_text('Dir::Etc::main "' + str(override) + '";\n')
+                lines = []
+                if main.is_file():
+                    lines.append('#include "' + str(main) + '";')
+                lines += [
+                    "#clear " + prefix + "Allowed-Origins;",
+                    "#clear " + prefix + "Origins-Pattern;",
+                    prefix + 'Allowed-Origins { ' +
+                    " ".join('"' + o + '";' for o in origins) + ' };',
+                ]
+                lines += [prefix + k + ' "false";' for k in disabled]
+                override.write_text("\n".join(lines) + "\n")
+                env = dict(os.environ, APT_CONFIG=str(bootstrap), LC_ALL="C",
+                           DEBIAN_FRONTEND="noninteractive", NEEDRESTART_MODE="l")
+                verifier = """
+            import apt_pkg, json, sys
+            apt_pkg.init()
+            c = apt_pkg.config
+            p = "Unattended-Upgrade::"
+            expected = json.loads(sys.argv[1])
+            disabled = json.loads(sys.argv[2])
+            if sorted(c.value_list(p+"Allowed-Origins")) != sorted(expected):
+                sys.exit("Polityka dozwolonych repozytoriow nie jest zgodna.")
+            if c.value_list(p+"Origins-Pattern"):
+                sys.exit("Wykryto dodatkowe Origins-Pattern.")
+            if any(c.find_b(p+k, True) for k in disabled):
+                sys.exit("Nie udalo sie wymusic blokady autoremove lub reboot.")
+            if any(k.lower().startswith("binary::unattended-upgrade::")
+                   or k.lower().startswith("binary::unattended-upgrades::")
+                   for k in c.keys()):
+                sys.exit("Niestandardowa konfiguracja binary unattended-upgrade.")
+            """
+                subprocess.run([sys.executable, "-c", verifier, json.dumps(origins),
+                                json.dumps(disabled)], env=env, check=True)
+                print("PASS: polityka security, autoremove i reboot wylaczone.", flush=True)
+                def package_state():
+                    fields = ["binary:Package", "db:Status-Status", "Version"]
+                    fmt = "\t".join("$" + "{" + f + "}" for f in fields) + "\n"
+                    return subprocess.check_output(
+                        ["dpkg-query", "-W", "-f", fmt], text=True
+                    )
+                before = package_state()
+                command = ["/usr/bin/unattended-upgrade", "--verbose"]
+                if not install:
+                    command.append("--dry-run")
+                result = subprocess.run(command, env=env)
+                after = package_state()
+                print("SAKURA_PACKAGE_STATE_CHANGED=" + ("yes" if before != after else "no"))
+                if not install and before != after:
+                    sys.exit("UWAGA: wykryto zmiane stanu pakietow podczas symulacji.")
+                sys.exit(result.returncode)
+          - "{{ 'install' if (security_install | bool) and not ansible_check_mode else 'simulate' }}"
+          - "{{ ansible_facts.distribution_release }}"
+      register: security_run
+      changed_when: "'SAKURA_PACKAGE_STATE_CHANGED=yes' in security_run.stdout_lines"
+      check_mode: false
+
+    - name: Raport aktualizacji
+      ansible.builtin.debug:
+        var: security_run.stdout_lines
+
+    - name: Sprawdz wymagany restart
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_status
+
+    - name: Podsumowanie
+      ansible.builtin.debug:
+        msg:
+          Serwer: "{{ inventory_hostname }}"
+          Tryb: "{{ 'INSTALACJA' if (security_install | bool) and not ansible_check_mode else 'SYMULACJA' }}"
+          Zmiany_pakietow: "{{ security_run.changed }}"
+          Wymagany_restart: "{{ reboot_status.stat.exists }}"
