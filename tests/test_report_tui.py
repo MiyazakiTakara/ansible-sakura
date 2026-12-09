@@ -14,7 +14,7 @@ class ConsoleReportTests(unittest.TestCase):
             columns = table_columns(tasks, width)
             result = host_line("very-long-example-hostname" * 4, hosts["demo"], tasks, columns)
             self.assertLessEqual(len(result), width)
-            self.assertIn("UWAGA", result)
+            self.assertIn("WARN", result)
             if width >= 68:
                 self.assertIn("3/4", result)
                 self.assertIn("Security", dict(columns))
@@ -25,8 +25,8 @@ class ConsoleReportTests(unittest.TestCase):
         hosts, tasks = collect(sample())
         detail = host_detail("demo", hosts["demo"], tasks)
         self.assertIn("ssh: active", detail)
-        self.assertIn("Wszystkie blokady HOLD: 2", detail)
-        self.assertIn("Kandydaci objęci HOLD: 1", detail)
+        self.assertIn("All held packages: 2", detail)
+        self.assertIn("Held candidates: 1", detail)
 
     def test_enter_and_full_details(self):
         ui = MagicMock()
@@ -34,7 +34,7 @@ class ConsoleReportTests(unittest.TestCase):
         ui.key.side_effect = ["\n", "d", "\x1b"]
         report_view(ui, sample(), lambda r: "technical details")
         self.assertEqual(ui.message.call_count, 2)
-        self.assertIn("Kandydaci APT: 4", ui.message.call_args_list[0].args[1])
+        self.assertIn("APT candidates: 4", ui.message.call_args_list[0].args[1])
         self.assertEqual(ui.message.call_args_list[1].args[1], "technical details")
 
     def test_scroll_to_last_host(self):
@@ -62,7 +62,7 @@ class ConsoleReportTests(unittest.TestCase):
         ui.frame.side_effect = [(8, 20), (20, 40), (20, 40)]
         ui.key.side_effect = [curses.KEY_RESIZE, "\n", "\x1b"]
         report_view(ui, report, lambda r: "")
-        self.assertTrue(any("Brak wyników" in str(call.args) for call in ui.put.call_args_list))
+        self.assertTrue(any("No results" in str(call.args) for call in ui.put.call_args_list))
         ui.message.assert_not_called()
 
 
