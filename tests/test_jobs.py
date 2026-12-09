@@ -45,7 +45,8 @@ class JobsTests(unittest.TestCase):
         # Synthetic inventory contains no credentials; expose CLI diagnostics in CI.
         p = subprocess.run(['ansible-inventory', '-i', str(self.root / 'inventory.ini'), '--graph'],
                            cwd=self.root, env=dict(os.environ, ANSIBLE_CONFIG=str(self.root / 'ansible.cfg'),
-                           ANSIBLE_LOG_PATH='/dev/null', ANSIBLE_DEBUG='False', LC_ALL='C.UTF-8'),
+                           ANSIBLE_LOG_PATH='/dev/null', ANSIBLE_DEBUG='False', LC_ALL='C.UTF-8',
+                           PYTHONWARNINGS="ignore:DSA is deprecated and support will be removed in a future release"),
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertFalse(p.stderr.strip(), p.stderr)
