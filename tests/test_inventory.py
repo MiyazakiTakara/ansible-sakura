@@ -140,6 +140,52 @@ class InventoryTests(unittest.TestCase):
                     self.assertEqual(m.test_host_access('example',rec),('PASS','PASS'))
                     self.assertEqual(m.sudo_status('example',rec)[1],'PASS')
 
+    def test_install_launchers(self):
+        import os, shutil, subprocess
+        if os.geteuid() == 0 or not all(shutil.which(c) for c in ('ansible', 'ansible-vault', 'git', 'ssh-keyscan')):
+            self.skipTest('requires unprivileged user and Ansible/OpenSSH/Git')
+        source = pathlib.Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            home = root/'home'
+            home.mkdir()
+            target = home/'work directory'
+            target.mkdir()
+            inv = target/'inventory.ini'
+            inv.write_text(BASE)
+            env = dict(os.environ, HOME=str(home))
+            env.pop('ANSIBLE_CONFIG', None)
+            def run(args):
+                return subprocess.run(args, cwd=root, env=env, text=True, capture_output=True)
+            result = run(['bash', str(source/'install.sh'), str(target)])
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            bin_dir = home/'.local/bin'
+            key = home/'.config/sakura-inventory/vault.key'
+            original_key = key.read_bytes()
+            self.assertEqual(inv.read_text(), BASE)
+            result = run([str(bin_dir/'sakura'), '--check-vault'])
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertIn('PASS:', result.stdout)
+            result = run(['bash', str(source/'install.sh'), str(target)])
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertEqual(key.read_bytes(), original_key)
+            self.assertEqual(inv.read_text(), BASE)
+            fake_bin = root/'fake-bin'
+            fake_bin.mkdir()
+            git = fake_bin/'git'
+            git.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            git.chmod(0o700)
+            env['PATH'] = str(fake_bin)+':'+env['PATH']
+            result = run([str(bin_dir/'sakura-update')])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ['-C', str(source), 'pull', '--ff-only'])
+            collision = bin_dir/'sakura'
+            collision.write_text('#!/bin/sh\nexit 42\n')
+            result = run(['bash', str(source/'install.sh'), str(target)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(collision.read_text(), '#!/bin/sh\nexit 42\n')
+            self.assertEqual(key.read_bytes(), original_key)
+
     def test_vault_roundtrip(self):
         import shutil, json
         if not shutil.which('ansible-vault'):
