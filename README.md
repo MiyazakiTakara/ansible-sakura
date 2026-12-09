@@ -38,6 +38,30 @@ Edycja serwera: zmień nazwę, adres IPv4, użytkownika, port SSH lub środowisk
 
 Menu „Test SSH i sudo” umożliwia sprawdzenie pojedynczego hosta lub wszystkich hostów. Test nie zmienia konfiguracji zdalnych maszyn. Przy błędzie SSH test sudo jest pomijany; brak hasła jest raportowany osobno. Wynik ostatniego wykonanego testu sudo jest zapamiętywany.
 
+## Zakładki Sakura Ansible
+
+Po uruchomieniu `sakura` przełączaj cztery zakładki strzałkami lewo/prawo. Góra/dół wybiera operację, Enter ją otwiera, Esc wraca z podmenu lub kończy aplikację na ekranie głównym. Wszystkie istniejące operacje na serwerach są w pierwszej zakładce.
+
+- Serwery: inventory, edycja, dodawanie, testy SSH i sudo, Vault.
+- Harmonogram: ręczne uruchomienie diagnostyki, audytu lub raportu dziennego (oba playbooki), edycja godziny, stan, włączenie i wyłączenie timera.
+- Historia raportów: lokalne wyniki z datą, statusem i ostatnim wynikiem wysyłki, podgląd i ponowna wysyłka bez wykonywania playbooka.
+- Ustawienia: SMTP, adres nadawcy, odbiorcy, test poczty, ścieżka osobnego klucza SSH automatyzacji.
+
+Raporty obejmują wybrane pola diagnostyki i audytu, podsumowania per host i błędy wykonania. Nie wysyłamy surowego stdout/stderr ani treści zadań no_log. HTML jest alternatywą wiadomości tekstowej; błąd SMTP nie powoduje ponownego wykonania zadania. Raport z błędem pozostaje w historii do ręcznej ponownej wysyłki. Dane zapisują się w katalogu roboczym `.sakura-automation/` (700), pliki JSON mają prawa 600. Hasło SMTP jest obecnie przechowywane lokalnie w tym pliku, niezaszyfrowane, z dostępem ograniczonym do właściciela i administratora systemu. Nie kopiuj katalogu do repozytorium i zabezpiecz kopie zapasowe. SMTP wymaga poprawnie zweryfikowanego TLS (STARTTLS lub SSL); login można pozostawić pusty dla autoryzowanego relaya.
+
+### Harmonogram bez aktywnej sesji
+
+Pierwsza wersja obsługuje jeden dzienny timer użytkownika systemd (domyślnie 06:30 czasu lokalnego), który kolejno uruchamia diagnostykę i audyt. Audyt odświeża indeksy APT, ale nie instaluje pakietów. Timer nie jest włączany przez instalator ani aktualizację kodu. Przed włączeniem:
+
+1. Przygotuj osobny, zabezpieczony klucz automatyzacji dostępny bez odblokowywania agenta. Nie usuwaj hasła z istniejącego klucza administracyjnego. Dedykowany klucz bez hasła jest dodatkowym ryzykiem: ogranicz jego dostęp po stronie SSH, przechowuj plik wyłącznie na kontrolerze, nadaj mu prawa 600 i zabezpiecz konto kontrolera.
+2. Dodaj jego publiczną część na właściwych hostach i skonfiguruj ścieżkę w Ustawieniach. Zachowaj istniejący Vault. Używaj zweryfikowanych kluczy hostów.
+3. Administrator kontrolera włącza `sudo loginctl enable-linger NAZWA_UZYTKOWNIKA` dla konta Ansible. Pozwala to uruchamiać timery użytkownika po wylogowaniu i restarcie.
+4. Wybierz godzinę, następnie Włącz / zastosuj harmonogram. Aplikacja najpierw wykonuje rzeczywisty raport dzienny bez agenta SSH. Jeśli test zakończy się błędem, nie instaluje ani nie włącza nowego timera. Zapisany testowy raport można przeczytać w historii.
+
+Stan timera sprawdzisz z aplikacji lub `systemctl --user status sakura-ansible-daily.timer`. Logi jednostki: `journalctl --user -u sakura-ansible-daily.service`. Wyłączenie timera nie przerywa już rozpoczętego zadania. Jeden harmonogram na konto systemowe; używaj jednego katalogu roboczego dla tej instalacji. Wspólna blokada chroni operacje uruchamiane przez nowy runner, ale nie bezpośrednie polecenia ansible-playbook poza nim.
+
+Na tym etapie pełne aktualizacje, security, restarty, dodatkowe harmonogramy, retencja, automatyczna kolejka ponowień i kontrole gotowości aplikacji pozostają do rozbudowy. Raporty są zachowywane do ręcznego usunięcia. Poczta i timer wymagają lokalnej konfiguracji i testu produkcyjnego.
+
 ## Vault
 
 Klucz: `~/.config/sakura-inventory/vault.key` (600). Hasła hostów: `host_vars/<host>/sakura-vault.yml`. Ansible korzysta z klucza automatycznie, bez -J ani -K. Nie ustawiamy NOPASSWD. Przejęcie konta kontrolera lub roota umożliwia odszyfrowanie haseł; klucz i zaszyfrowane pliki należy zabezpieczyć i osobno archiwizować. Nie publikować kluczy, haseł ani rzeczywistego inventory. Klucz nie jest przechowywany w repozytorium. Nie uruchamiaj ansible-inventory --list w logowanym terminalu, ponieważ może wypisać odszyfrowane zmienne.
