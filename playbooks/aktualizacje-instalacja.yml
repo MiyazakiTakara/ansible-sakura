@@ -1,5 +1,5 @@
 ---
-- name: Aktualizacja pakietow Ubuntu
+- name: Aktualizacja pakietow Ubuntu z kontrola stanu
   hosts: "{{ target_hosts | default('test:&ubuntu') }}"
   gather_facts: true
   become: true
@@ -12,29 +12,115 @@
           - ansible_facts.distribution == 'Ubuntu'
           - ansible_check_mode or ('test' in group_names and 'production' not in group_names) or (allow_production | default(false) | bool)
         fail_msg: "Rzeczywista aktualizacja poza testem wymaga jawnej zgody."
+
+    - name: Zweryfikuj blokady pakietow Wazuh i Zabbix
+      ansible.builtin.shell: |
+        set -eu
+        /usr/bin/python3 - <<'PY'
+        import re
+        import subprocess
+        fmt = r"${db:Status-Status} ${binary:Package}\n"
+        rows = subprocess.check_output(["dpkg-query", "-W", "-f=" + fmt], text=True)
+        holds = set(subprocess.check_output(["apt-mark", "showhold"], text=True).splitlines())
+        installed = {line.split()[1] for line in rows.splitlines()
+                     if line.startswith("installed ") and
+                     re.match(r"^(wazuh|zabbix)(-|:|$)", line.split()[1])}
+        missing = sorted(installed - holds)
+        print("HOLD: " + (", ".join(sorted(installed & holds)) or "brak pakietow"))
+        if missing:
+            raise SystemExit("Brak HOLD: " + ", ".join(missing))
+        PY
+      register: manual_holds
+      changed_when: false
+      check_mode: false
+
+    - name: Sprawdz stan dpkg
+      ansible.builtin.command: dpkg --audit
+      register: dpkg_before
+      changed_when: false
+      check_mode: false
+      failed_when: dpkg_before.rc != 0 or (dpkg_before.stdout | trim | length > 0)
+
+    - name: Zapisz istniejace bledy uslug
+      ansible.builtin.shell: |
+        set -o pipefail
+        systemctl --failed --type=service --no-legend --plain --no-pager | awk '{print $1}'
+      args:
+        executable: /bin/bash
+      register: failed_before
+      changed_when: false
+      check_mode: false
+
+    - name: Zapisz dzialajace uslugi infrastruktury
+      ansible.builtin.shell: |
+        set -o pipefail
+        systemctl list-units --type=service --state=running --no-legend --plain --no-pager | awk '{print $1}'
+      args:
+        executable: /bin/bash
+      register: services_before
+      changed_when: false
+      check_mode: false
+
+    - name: Wybierz uslugi do kontroli
+      ansible.builtin.set_fact:
+        monitored_services: "{{ services_before.stdout_lines | select('match', '^(ssh|sshd|apache2|nginx|mysql|mariadb|postgresql.*|php.*-fpm|wazuh-.*|zabbix-.*|filebeat|fail2ban|docker|cron|open-vm-tools|redis-server|semaphore)\\.service$') | list }}"
+
     - name: Odswiezenie indeksow APT
       ansible.builtin.apt:
         update_cache: true
         cache_valid_time: 3600
         auto_install_module_deps: false
+
     - name: Instalacja aktualizacji
       ansible.builtin.apt:
         upgrade: safe
         force_apt_get: true
         fail_on_autoremove: true
+        allow_change_held_packages: false
         auto_install_module_deps: false
       register: upgrade_result
-    - name: Wynik
-      ansible.builtin.debug:
-        msg: "{{ upgrade_result.stdout_lines | default(['APT nie zwrocil dodatkowych informacji.']) }}"
+
+    - name: Kontrola po instalacji
+      when: not ansible_check_mode
+      block:
+        - name: Sprawdz ponownie dzialajace uslugi
+          ansible.builtin.command:
+            argv: [systemctl, is-active, "{{ item }}"]
+          loop: "{{ monitored_services }}"
+          register: service_after
+          until: service_after.rc == 0
+          retries: 5
+          delay: 5
+          changed_when: false
+        - name: Sprawdz ponownie dpkg
+          ansible.builtin.command: dpkg --audit
+          register: dpkg_after
+          changed_when: false
+          failed_when: dpkg_after.rc != 0 or (dpkg_after.stdout | trim | length > 0)
+        - name: Sprawdz nowe bledy uslug
+          ansible.builtin.shell: |
+            set -o pipefail
+            systemctl --failed --type=service --no-legend --plain --no-pager | awk '{print $1}'
+          args:
+            executable: /bin/bash
+          register: failed_after
+          changed_when: false
+          failed_when: failed_after.rc != 0 or (failed_after.stdout_lines | difference(failed_before.stdout_lines) | length > 0)
+
     - name: Restart wymagany
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: reboot_status
+
     - name: Podsumowanie
       ansible.builtin.debug:
         msg:
           Serwer: "{{ inventory_hostname }}"
           Symulacja: "{{ ansible_check_mode }}"
           Zmiany: "{{ upgrade_result.changed }}"
+          APT: "{{ upgrade_result.stdout_lines | default([]) | select('search', 'upgraded,|Need to get|After this operation|Fetched|restart') | list }}"
+          Blokady: "{{ manual_holds.stdout }}"
+          Uslugi_kontrolowane: "{{ monitored_services }}"
+          Bledy_uslug_przed: "{{ failed_before.stdout_lines }}"
+          Bledy_uslug_po: "{{ failed_after.stdout_lines | default([]) if not ansible_check_mode else 'NIE DOTYCZY' }}"
           Wymagany_restart: "{{ reboot_status.stat.exists }}"
