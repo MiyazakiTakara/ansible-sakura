@@ -61,7 +61,7 @@ def ansible_run(args, **kw):
     env.update(ANSIBLE_HOST_KEY_CHECKING='True', ANSIBLE_LOG_PATH='/dev/null', ANSIBLE_DEBUG='False', ANSIBLE_VERBOSITY='0')
     if VAULT_KEY.exists():
         read_vault_key()
-        return run(args + ['--vault-password-file', str(VAULT_KEY)], env=env, **kw)
+        env['ANSIBLE_VAULT_PASSWORD_FILE'] = str(VAULT_KEY)
     return run(args, env=env, **kw)
 
 
@@ -74,9 +74,42 @@ def vault_files():
 
 
 def vault_command(action, master, *args, **kw):
-    with password_helper(master) as helper:
-        return run(['ansible-vault', action, '--vault-password-file', helper, *args],
+    env = dict(os.environ)
+    env.update(ANSIBLE_VAULT_IDENTITY_LIST='', ANSIBLE_VAULT_ENCRYPT_IDENTITY='default',
+               ANSIBLE_FORCE_COLOR='False', ANSIBLE_NOCOLOR='True',
+               ANSIBLE_LOG_PATH='/dev/null', ANSIBLE_DEBUG='False', ANSIBLE_VERBOSITY='0')
+
+    def invoke(source):
+        # Override the configured password file instead of adding another source.
+        env['ANSIBLE_VAULT_PASSWORD_FILE'] = str(source)
+        return run(['ansible-vault', action, *args], env=env,
                    capture_output=True, timeout=60, **kw)
+
+    if VAULT_KEY.exists() or VAULT_KEY.is_symlink():
+        require(secrets.compare_digest(read_vault_key().encode(), master.encode()),
+                'Klucz Vault nie odpowiada odblokowanemu sejfowi.')
+        return invoke(VAULT_KEY)
+    with password_helper(master) as helper:
+        return invoke(helper)
+
+
+def vault_failure(result):
+    error = result.stderr.lower()
+    if 'more than one' in error or 'multiple vault' in error or 'encrypt-vault-id' in error:
+        reason = 'Konflikt zrodel hasla lub identyfikatorow Vault.'
+    elif 'permission denied' in error or 'permissionerror' in error:
+        reason = 'Brak uprawnien do odczytu klucza Vault.'
+    elif 'cryptography' in error or 'no module named' in error:
+        reason = 'Brak zaleznosci kryptograficznych Ansible.'
+    elif 'vault password' in error or 'vault secret' in error:
+        reason = 'Ansible nie mogl odczytac klucza Vault.'
+    elif 'decrypt' in error:
+        reason = 'Nie mozna odszyfrowac danych.'
+    elif result.returncode == 0:
+        reason = 'Nieoczekiwany format odpowiedzi Ansible.'
+    else:
+        reason = 'Ansible Vault zakonczyl sie bledem.'
+    return f'{reason} (kod {result.returncode}). Uruchom: python3 sakura-inventory.py --check-vault'
 
 
 def read_vault_key():
@@ -95,7 +128,7 @@ def verify_vault(master):
     for path in vault_files():
         require(not path.is_symlink() and path.is_file(), 'Nieprawidlowy plik Vault.')
         result = vault_command('decrypt', master, '--output', '-', str(path))
-        require(result.returncode == 0, 'Nie mozna odszyfrowac istniejacego Vault. Klucz nie zostal zmieniony.')
+        require(result.returncode == 0, 'Nie mozna odszyfrowac istniejacego Vault. Klucz nie zostal zmieniony. ' + vault_failure(result))
         require(isinstance(json.loads(result.stdout).get('ansible_become_password'), str),
                 'Nieprawidlowa zawartosc Sakura Vault.')
 
@@ -147,8 +180,25 @@ def encrypt_password(password):
     require(MASTER is not None, 'Vault nie jest odblokowany.')
     result = vault_command('encrypt', MASTER, '--output', '-', '-',
                            input=json.dumps({'ansible_become_password': password}) + '\n')
-    require(result.returncode == 0 and result.stdout.startswith('$ANSIBLE_VAULT;'), 'Szyfrowanie Ansible Vault nie powiodlo sie.')
+    require(result.returncode == 0 and result.stdout.startswith('$ANSIBLE_VAULT;'),
+            'Szyfrowanie Ansible Vault nie powiodlo sie. ' + vault_failure(result))
     return result.stdout
+
+
+def check_vault():
+    global MASTER
+    MASTER = read_vault_key()
+    value = secrets.token_urlsafe(24)
+    encrypted = encrypt_password(value)
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yml') as stream:
+        stream.write(encrypted)
+        stream.flush()
+        result = vault_command('decrypt', MASTER, '--output', '-', stream.name)
+        require(result.returncode == 0, vault_failure(result))
+        require(json.loads(result.stdout).get('ansible_become_password') == value,
+                'Niezgodnosc testowych danych Vault.')
+    verify_vault(MASTER)
+    print('PASS: szyfrowanie i odszyfrowanie Vault; istniejace sejfy poprawne.')
 
 
 def save_vault(alias, encrypted):
@@ -826,7 +876,10 @@ def main():
     if sys.argv[1:] == ['--setup-vault']:
         setup_vault()
         return
-    require(not sys.argv[1:], 'Uzycie: sakura-inventory.py [--setup-vault]')
+    if sys.argv[1:] == ['--check-vault']:
+        check_vault()
+        return
+    require(not sys.argv[1:], 'Uzycie: sakura-inventory.py [--setup-vault | --check-vault]')
     curses.wrapper(tui)
 
 
