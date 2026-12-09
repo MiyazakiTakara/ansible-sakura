@@ -1,0 +1,24 @@
+name: Check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ansible-core==2.20.1
+      - run: python -m py_compile sakura-inventory.py
+      - run: python -m unittest discover -s tests -v
+      - run: bash -n install.sh
+      - name: Playbook syntax
+        run: |
+          cp inventory.example.ini /tmp/sakura-example.ini
+          for playbook in playbooks/*.yml; do
+            ansible-playbook -i /tmp/sakura-example.ini "$playbook" --syntax-check
+          done

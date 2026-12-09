@@ -1,0 +1,56 @@
+---
+- name: Aktualizacja wybranych pakietow Ubuntu
+  hosts: "{{ target_hosts | default('test:&ubuntu') }}"
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    packages: []
+  tasks:
+    - name: Weryfikacja celu
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_check_mode or ('test' in group_names and 'production' not in group_names) or (allow_production | default(false) | bool)
+          - packages is sequence
+          - packages is not string
+          - packages is not mapping
+          - packages | length > 0
+        fail_msg: "Wymagany Ubuntu, lista pakietow i jawna zgoda dla rzeczywistej aktualizacji poza testem."
+    - name: Walidacja nazw
+      ansible.builtin.assert:
+        that:
+          - item is string
+          - item is match('^[a-z0-9][a-z0-9+.-]+$')
+      loop: "{{ packages }}"
+    - name: Odswiezenie indeksow APT
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+        auto_install_module_deps: false
+    - name: Aktualizacja wybranych pakietow
+      ansible.builtin.apt:
+        name: "{{ packages }}"
+        state: latest
+        only_upgrade: true
+        force_apt_get: true
+        fail_on_autoremove: true
+        install_recommends: false
+        auto_install_module_deps: false
+      register: upgrade_result
+    - name: Wynik
+      ansible.builtin.debug:
+        msg: "{{ upgrade_result.stdout_lines | default(['APT nie zwrocil dodatkowych informacji.']) }}"
+    - name: Restart wymagany
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_status
+    - name: Podsumowanie
+      ansible.builtin.debug:
+        msg:
+          Serwer: "{{ inventory_hostname }}"
+          Symulacja: "{{ ansible_check_mode }}"
+          Pakiety: "{{ packages }}"
+          Zmiany: "{{ upgrade_result.changed }}"
+          Wymagany_restart: "{{ reboot_status.stat.exists }}"
