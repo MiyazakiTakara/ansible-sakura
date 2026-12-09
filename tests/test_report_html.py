@@ -3,7 +3,7 @@ import re
 import unittest
 from html.parser import HTMLParser
 
-from sakura_report_html import local_time, duration, report_html, disk_cell
+from sakura_report_html import local_time, duration, report_html, disk_cell, audit_warning
 
 
 def sample():
@@ -55,7 +55,7 @@ class ReportTests(unittest.TestCase):
 
     def test_html_structure(self):
         result = report_html(sample())
-        for value in ('id="fleet"', "78%", "3/3", "3/4 · S0 · H1",
+        for value in ('id="fleet"', "78%", "3/3", "3/4",
                       "14:21:46 CET", "47 s", "Historia raportów"):
             self.assertIn(value, result)
         self.assertNotIn("<pre", result)
@@ -76,11 +76,27 @@ class ReportTests(unittest.TestCase):
         for invalid in (None, {}, {"root": -1}, {"root": 101}, {"root": True}):
             self.assertEqual(disk_cell(invalid), "Brak danych")
 
+    def test_separate_columns(self):
+        result = report_html(sample())
+        self.assertIn(">Security</th>", result)
+        self.assertIn(">HOLD</th>", result)
+        self.assertNotIn("· S0 · H1", result)
+
+    def test_held_candidates_policy(self):
+        held = {"kandydaci": 6, "held_candidates": 6, "ubuntu_security": 0,
+                "symulacja_upgrade": 0, "restart": False}
+        self.assertFalse(audit_warning(held))
+        self.assertTrue(audit_warning(dict(held, held_candidates=None)))
+        self.assertTrue(audit_warning(dict(held, held_candidates=5)))
+        self.assertTrue(audit_warning(dict(held, ubuntu_security=1)))
+        self.assertTrue(audit_warning(dict(held, restart=True)))
+        self.assertTrue(audit_warning(dict(held, symulacja_upgrade=1)))
+
     def test_historical_report(self):
         report = sample()
         del report["runs"][1]["events"][0]["held_candidates"]
         result = report_html(report)
-        self.assertIn("3/4 · S0 · H?", result)
+        self.assertIn("3/4", result)
         self.assertIn("HOLD kandydatów: ?", result)
 
     def test_unavailable_host_and_partial_run(self):
