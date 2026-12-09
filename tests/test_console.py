@@ -48,6 +48,9 @@ class ConsoleTests(unittest.TestCase):
     def health_run(self, warning=False):
         return {"task": "health", "rc": 0, "events": [
             {"type": "health", "host": "demo", "root": 80 if warning else 30, "warning": warning},
+            {"type": "service", "host": "demo", "status": "ssh: active"},
+            {"type": "service", "host": "demo", "status": "cron: active"},
+            {"type": "service", "host": "demo", "status": "systemd-journald: active"},
             {"type": "stats", "hosts": {"demo": {"ok": 4, "failures": 0, "unreachable": 0}}}
         ]}
 
@@ -63,6 +66,18 @@ class ConsoleTests(unittest.TestCase):
         run = self.health_run()
         run["events"] = run["events"][1:]
         self.assertEqual(console.run_status([run]), "BŁĄD")
+
+    def test_hold_only_does_not_warn(self):
+        run = {"task": "audit", "rc": 0, "events": [
+            {"type": "audit", "host": "demo", "kandydaci": 6, "held_candidates": 6,
+             "ubuntu_security": 0, "symulacja_upgrade": 0, "hold": 6, "restart": False},
+            {"type": "stats", "hosts": {"demo": {"ok": 4, "failures": 0}}}]}
+        self.assertEqual(console.run_status([run]), "OK")
+        run["events"][0]["ubuntu_security"] = 1
+        self.assertEqual(console.run_status([run]), "OSTRZEŻENIE")
+        run["events"][0]["ubuntu_security"] = 0
+        run["events"][0]["held_candidates"] = None
+        self.assertEqual(console.run_status([run]), "OSTRZEŻENIE")
 
     def test_reports_saved_and_resend_does_not_run(self):
         with patch.object(self.store, "run_one", return_value=self.health_run()) as execute:

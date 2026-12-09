@@ -20,7 +20,8 @@ import sys
 import tempfile
 import uuid
 
-from sakura_report_html import local_time, report_html
+from sakura_report_html import local_time, report_html, collect, row_issues
+from sakura_report_tui import report_view
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
@@ -165,30 +166,24 @@ def render(report):
 
 
 def run_status(runs):
-    warning = False
     if not runs:
         return "BŁĄD"
     for run in runs:
         summaries = [event["hosts"] for event in run["events"] if event["type"] == "stats"]
         if run["rc"] != 0 or len(summaries) != 1 or not summaries[0]:
             return "BŁĄD"
-        for event in run["events"]:
-            if event["type"] in ("failure", "unreachable"):
-                return "BŁĄD"
-            if event["type"] == "health" and event["warning"]:
-                warning = True
-            if event["type"] == "audit" and (event["restart"] or event["kandydaci"]):
-                warning = True
-            if event["type"] == "service" and not event["status"].endswith(": active"):
-                warning = True
+        if any(event["type"] in ("failure", "unreachable") for event in run["events"]):
+            return "BŁĄD"
         field = "health" if run["task"] == "health" else "audit"
         measured = {e["host"] for e in run["events"] if e["type"] == field}
         if not set(summaries[0]).issubset(measured):
             return "BŁĄD"
         for row in summaries[0].values():
-            if row.get("failures") or row.get("unreachable") or row.get("ignored"):
+            if any(row.get(key) for key in ("failures", "unreachable", "ignored", "rescued")):
                 return "BŁĄD"
-    return "OSTRZEŻENIE" if warning else "OK"
+    hosts, tasks = collect({"runs": runs})
+    ranks = [row_issues(row, tasks)[0] for row in hosts.values()]
+    return "BŁĄD" if 0 in ranks else "OSTRZEŻENIE" if 1 in ranks else "OK"
 
 
 class Store:
@@ -397,7 +392,7 @@ def schedule_action(ui, store, index):
     if index < 3:
         ui.busy("Wykonywanie zadania; wynik zostanie zapisany lokalnie.")
         report = store.run(("daily", "health", "audit")[index])
-        ui.message(report["title"], render(report) + "\n\nPoczta: " + report["delivery"]["status"])
+        report_view(ui, report, lambda r: render(r) + "\n\nPoczta: " + r["delivery"]["status"])
     elif index == 3:
         cfg["time"] = valid_time(ui.input("Harmonogram", "Godzina lokalna GG:MM", cfg["time"]))
         store.save(cfg)
@@ -421,16 +416,18 @@ def report_label(report):
 
 def history_action(ui, store, path):
     report = store.load_report(path)
-    action = ui.menu(report["title"], ["Pokaż raport", "Wyślij ponownie e-mailem", "Wróć"],
+    action = ui.menu(report["title"], ["Pokaż raport", "Wyślij ponownie e-mailem", "Pełne dane techniczne", "Wróć"],
                      hint=report["status"] + " | " + report["delivery"]["status"])
     if action == 0:
-        ui.message(report["title"], render(report))
+        report_view(ui, report, render)
     elif action == 1:
         cfg = store.config()
         validate_mail(cfg)
         if ui.yes("Ponowna wysyłka", "Odbiorcy: " + cfg["recipients"]):
             ui.busy("Wysyłanie zapisanego raportu...")
             ui.message("Poczta", store.resend(path))
+    elif action == 2:
+        ui.message("Pełne dane techniczne", render(report))
 
 
 def settings_options(cfg):

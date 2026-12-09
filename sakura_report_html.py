@@ -108,6 +108,15 @@ def service_cell(row):
     return detail + ("<br>" + "<br>".join(e(value) for value in bad) if bad else "")
 
 
+def audit_warning(audit):
+    candidates = audit.get("kandydaci", 0)
+    held = audit.get("held_candidates")
+    # Unknown historical HOLD counts cannot prove that all candidates are held.
+    all_held = type(held) is int and held == candidates
+    return bool(audit.get("restart") or audit.get("ubuntu_security") or
+                audit.get("symulacja_upgrade") or (candidates and not all_held))
+
+
 def row_issues(row, tasks):
     errors = set(row.get("errors", []))
     for task, stats in row.get("stats", {}).items():
@@ -124,19 +133,19 @@ def row_issues(row, tasks):
     service_warning = ("health" in tasks and
                        (len({s.partition(": ")[0] for s in row.get("services", [])}) != 3 or
                         any(not s.endswith(": active") for s in row.get("services", []))))
-    warning = bool(missing or health.get("warning") or service_warning or
-                   audit.get("restart") or audit.get("ubuntu_security") or
-                   audit.get("symulacja_upgrade") or audit.get("kandydaci"))
+    warning = bool(missing or health.get("warning") or service_warning or audit_warning(audit))
     rank = 0 if errors else 1 if warning else 2
     return rank, sorted(errors) + missing
+
+
+def ordered_hosts(hosts, tasks):
+    return sorted(hosts.items(), key=lambda item: (row_issues(item[1], tasks)[0], item[0].casefold()))
 
 
 def apt_cell(audit):
     if not audit:
         return "?"
-    return (number(audit.get("symulacja_upgrade")) + "/" + number(audit.get("kandydaci")) +
-            " · S" + number(audit.get("ubuntu_security")) +
-            " · H" + number(audit.get("held_candidates")))
+    return number(audit.get("symulacja_upgrade")) + "/" + number(audit.get("kandydaci"))
 
 
 def restart_cell(audit):
@@ -145,11 +154,11 @@ def restart_cell(audit):
 
 
 def fleet_table(hosts, tasks):
-    columns = [("Serwer", 28)]
+    columns = [("Serwer", 25)]
     if "health" in tasks:
-        columns += [("Dysk /", 23), ("Usługi", 13)]
+        columns += [("Dysk /", 20), ("Usługi", 10)]
     if "audit" in tasks:
-        columns += [("APT", 25), ("Restart", 11)]
+        columns += [("APT", 12), ("Security", 12), ("HOLD", 10), ("Restart", 11)]
     total = sum(width for _, width in columns)
     parts = ['<table id="fleet" width="100%" cellpadding="0" cellspacing="0" '
              'style="border-collapse:collapse;table-layout:fixed;font-size:0.9em;line-height:1.35">'
@@ -160,7 +169,7 @@ def fleet_table(hosts, tasks):
                      'padding:5px 4px;border-bottom:1px solid #d5bdca;overflow-wrap:anywhere">'
                      + e(label) + '</th>')
     parts.append('</tr></thead><tbody>')
-    ordered = sorted(hosts.items(), key=lambda item: (row_issues(item[1], tasks)[0], item[0].casefold()))
+    ordered = ordered_hosts(hosts, tasks)
     for host, row in ordered:
         rank, issues = row_issues(row, tasks)
         label = e(host)
@@ -175,7 +184,8 @@ def fleet_table(hosts, tasks):
             cells += [disk_cell(row.get("health")), service_cell(row)]
         if "audit" in tasks:
             audit = row.get("audit", {})
-            cells += [apt_cell(audit), restart_cell(audit)]
+            cells += [apt_cell(audit), number(audit.get("ubuntu_security")),
+                      number(audit.get("held_candidates")), restart_cell(audit)]
         parts.append('<tr style="break-inside:avoid;page-break-inside:avoid">')
         for index, cell in enumerate(cells):
             tag = "th" if index == 0 else "td"
@@ -237,13 +247,11 @@ def report_html(report):
                             '</p>')
     sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Serwery</h2>')
     sections.append(fleet_table(hosts, tasks) if hosts else '<p>Brak pomiarów.</p>')
-    legend = ["! oznacza ostrzeżenie; ? = brak danych lub pomiaru.",
-              "Najpierw błędy, potem ostrzeżenia."]
+    legend = ["! = ostrzeżenie; ? = brak danych."]
     if "health" in tasks:
-        legend.append("Usługi: aktywne / sprawdzane podstawowe (SSH, cron, journald). Nie jest to test aplikacji.")
+        legend.append("Usługi: aktywne/sprawdzane (SSH, cron, journald), nie test aplikacji.")
     if "audit" in tasks:
-        legend.append("APT: plan/kandydaci · S = Ubuntu security · H = kandydaci objęci HOLD (nie wszystkie blokady).")
-        legend.append("Plan to apt-get upgrade w symulacji; może uwzględniać odroczenia. Security nie obejmuje wszystkich źródeł poprawek. Audyt nie instaluje pakietów.")
+        legend.append("APT: plan symulacji/kandydaci. Security: Ubuntu -security. HOLD: zablokowani kandydaci.")
     sections.append('<p style="font-size:0.82em;color:#625661;margin:9px 0 0">' +
                     e(" ".join(legend)) + '</p>'
                     '<p style="font-size:0.82em;color:#625661;margin:5px 0 0">'
