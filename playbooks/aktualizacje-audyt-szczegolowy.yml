@@ -1,0 +1,140 @@
+---
+- name: Szczegolowy audyt aktualizacji Ubuntu
+  hosts: ubuntu
+  gather_facts: false
+  become: true
+  ignore_unreachable: true
+  environment:
+    LC_ALL: C
+  tasks:
+    - name: Odswiezenie indeksow APT (bez instalacji pakietow)
+      ansible.builtin.command:
+        argv: [apt-get, update, --error-on=any]
+      register: audit_refresh
+      changed_when: false
+      ignore_errors: true
+      when: not ansible_check_mode
+
+    - name: Odczyt kandydatow APT i symulacja upgrade
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json
+            import os
+            import platform
+            import re
+            import subprocess
+            import apt
+
+            def command(*args):
+                return subprocess.run(args, check=True, text=True,
+                                      capture_output=True).stdout
+
+            cache = apt.Cache()
+            packages = []
+            for pkg in cache:
+                if not pkg.is_installed or not pkg.is_upgradable:
+                    continue
+                candidate = pkg.candidate
+                origins = sorted({
+                    (o.origin, o.archive, o.site, o.component)
+                    for o in candidate.origins
+                    if o.site or o.origin
+                })
+                packages.append({
+                    "pakiet": pkg.name,
+                    "architektura": candidate.architecture,
+                    "zainstalowany": pkg.installed.version,
+                    "dostepny": candidate.version,
+                    "zrodla": [
+                        {"origin": o, "suite": a, "host": s, "component": c}
+                        for o, a, s, c in origins
+                    ],
+                    "ubuntu_security": any(
+                        o == "Ubuntu" and a.endswith("-security")
+                        for o, a, s, c in origins
+                    ),
+                })
+            packages.sort(key=lambda p: (p["pakiet"], p["architektura"]))
+            plan = command("apt-get", "-s", "upgrade")
+            match = re.search(
+                r"^(\d+) upgraded, (\d+) newly installed, "
+                r"(\d+) to remove and (\d+) not upgraded\.$",
+                plan, re.M
+            )
+            if not match:
+                raise RuntimeError("Nie rozpoznano podsumowania symulacji APT")
+            upgraded, installed, removed, not_upgraded = map(int, match.groups())
+            held = command("apt-mark", "showhold").splitlines()
+            reboot_packages = []
+            if os.path.isfile("/var/run/reboot-required.pkgs"):
+                with open("/var/run/reboot-required.pkgs") as f:
+                    reboot_packages = sorted(set(f.read().splitlines()))
+            print(json.dumps({
+                "system": platform.freedesktop_os_release().get("PRETTY_NAME", ""),
+                "kernel": platform.release(),
+                "kandydaci": len(packages),
+                "ubuntu_security": sum(p["ubuntu_security"] for p in packages),
+                "symulacja_upgrade": upgraded,
+                "symulacja_nowe": installed,
+                "symulacja_usuniecia": removed,
+                "symulacja_nieaktualizowane": not_upgraded,
+                "apt_hold": held,
+                "restart": os.path.exists("/var/run/reboot-required"),
+                "restart_pakiety": reboot_packages,
+                "pakiety": packages,
+            }, ensure_ascii=False))
+      register: audit_read
+      changed_when: false
+      check_mode: false
+      ignore_errors: true
+      when: >-
+        ansible_check_mode or
+        (audit_refresh is succeeded and not (audit_refresh.unreachable | default(false)))
+
+    - name: Zapis wyniku w pamieci Ansible
+      ansible.builtin.set_fact:
+        sakura_apt_audit: "{{ audit_read.stdout | from_json }}"
+      when:
+        - audit_read is not skipped
+        - audit_read is succeeded
+        - not (audit_read.unreachable | default(false))
+        - audit_read.stdout is defined
+
+    - name: Szczegoly pakietow (opcjonalnie)
+      ansible.builtin.debug:
+        var: sakura_apt_audit
+      when:
+        - audit_details | default(false) | bool
+        - sakura_apt_audit is defined
+
+    - name: Zbiorcze podsumowanie wszystkich wybranych serwerow
+      ansible.builtin.debug:
+        msg: |
+          SERWER | KANDYDACI APT | UPGRADE -s | NIEAKT. W SYM. | UBUNTU SECURITY | HOLD | RESTART
+          {% for h in ansible_play_hosts_all | sort %}
+          {% set r = hostvars[h].sakura_apt_audit | default(none) %}
+          {% if r is not none %}
+          {{ h }} | {{ r.kandydaci }} | {{ r.symulacja_upgrade }} | {{ r.symulacja_nieaktualizowane }} | {{ r.ubuntu_security }} | {{ r.apt_hold | length }} | {{ 'TAK' if r.restart else 'NIE' }}
+          {% else %}
+          {{ h }} | BLAD AUDYTU (brak wiarygodnych danych)
+          {% endif %}
+          {% endfor %}
+          Kandydaci APT uwzgledniaja aktywne repozytoria, nie tylko Ubuntu.
+          Ubuntu Security oznacza kandydatow z oficjalnej kieszeni Ubuntu -security,
+          nie pelny wykaz poprawek bezpieczenstwa ani ESM.
+          HOLD oznacza jawne blokady apt-mark; nieaktualizowane w symulacji to osobny licznik.
+          {% if ansible_check_mode %}
+          UWAGA: tryb check, indeksy APT nie byly odswiezane.
+          {% endif %}
+      run_once: true
+      delegate_to: localhost
+      become: false
+
+    - name: Oznacz nieudane audyty jako blad
+      ansible.builtin.assert:
+        that:
+          - sakura_apt_audit is defined
+        fail_msg: "Nie uzyskano aktualnego raportu APT."
