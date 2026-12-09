@@ -97,14 +97,16 @@ def disk_cell(health):
     if type(value) is not int or not 0 <= value <= 100:
         return "Brak danych"
     warn = health.get("warning") is True
-    color = "#9a5700" if warn else "#8b3457"
-    return (f'<strong style="color:{color}">{value}%'
-            + (" · ostrzeżenie" if warn else "") + '</strong>'
-            + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-              'style="margin-top:5px;background:#eee6eb"><tr>'
-            + (f'<td width="{value}%" height="6" bgcolor="{color}" style="font-size:1px">&nbsp;</td>' if value else "")
-            + (f'<td width="{100-value}%" height="6" style="font-size:1px">&nbsp;</td>' if value < 100 else "")
-            + '</tr></table>')
+    # Keep the meter visible even when the mail client overrides all colors.
+    filled = (value + 5) // 10
+    if 0 < value < 100:
+        filled = max(1, min(9, filled))
+    meter = "■" * filled + "□" * (10 - filled)
+    return (f'<strong>{value}%'
+            + (" · ostrzeżenie" if warn else "") + '</strong><br>'
+            + '<span aria-hidden="true" style="font-family:monospace;font-size:12px;'
+              'letter-spacing:0;line-height:1.6">'
+            + meter + '</span>')
 
 
 def report_html(report):
