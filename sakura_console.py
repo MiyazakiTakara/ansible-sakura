@@ -469,7 +469,7 @@ def settings_action(ui, store, i):
         ui.busy("Sending test email...")
         try:
             send_mail(cfg, "[Sakura Ansible] Mail test", "Sakura Ansible: SMTP connection test.")
-            ui.message("SMTP", "SMTP server przyjął wiadomość. Sprawdź skrzynkę.")
+            ui.message("SMTP", "SMTP server accepted the message. Check your inbox.")
         except (OSError, smtplib.SMTPException, ValueError) as exc:
             ui.message("SMTP", "Delivery failed: " + type(exc).__name__)
     elif i == 2:
@@ -596,7 +596,7 @@ def main():
     else:
         report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
     print(display_title(report["title"]), display_status(report["status"]), display_delivery(report["delivery"]["status"]))
-    return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Error") else 0
+    return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
 
 
 if __name__ == "__main__":
