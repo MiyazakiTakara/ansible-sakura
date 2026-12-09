@@ -1,0 +1,16 @@
+# Konfiguracja i dane lokalne
+inventory.ini
+ansible.cfg
+host_vars/
+group_vars/
+backups/
+*.bak
+*.retry
+*.key
+*.pem
+.vault*
+.env
+__pycache__/
+*.pyc
+.venv/
+.sakura-*
