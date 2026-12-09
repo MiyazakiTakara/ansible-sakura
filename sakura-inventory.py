@@ -1171,18 +1171,14 @@ def test_ui(ui):
                'Testy nie instaluja pakietow ani nie zmieniaja konfiguracji serwerow.')
 
 def tui(screen):
-    ui=UI(screen)
-    options=['Serwery','Dodaj serwer','Edytuj serwer','Usuń z inventory','Test SSH i sudo','Haslo sudo / Vault','Wyjście']
-    actions=[browse,add_ui,edit_ui,delete_ui,test_ui,sudo_ui]
-    selected=0
-    while True:
-        try:
-            selected=ui.menu('Menu główne',options,start=selected,hint=f'Inventory: {len(load()[2])} serwerów')
-            if selected==len(actions): return
-        except Cancel: return
-        try: actions[selected](ui)
-        except (Cancel,KeyboardInterrupt): pass
-        except (ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError) as e: ui.message('Błąd',str(e))
+    # Resolve the source directory even when the launcher is a symlink.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from sakura_console import console
+    ui = UI(screen)
+    options = ['Serwery', 'Dodaj serwer', 'Edytuj serwer', 'Usuń z inventory',
+               'Test SSH i sudo', 'Haslo sudo / Vault', 'Wyjście']
+    actions = [browse, add_ui, edit_ui, delete_ui, test_ui, sudo_ui]
+    console(ui, ROOT, actions, options, lambda: len(load()[2]), Cancel)
 
 
 def main():
