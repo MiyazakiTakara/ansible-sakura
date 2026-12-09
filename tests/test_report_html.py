@@ -56,7 +56,7 @@ class ReportTests(unittest.TestCase):
     def test_html_structure(self):
         result = report_html(sample())
         for value in ('id="fleet"', "78%", "3/3", "3/4",
-                      "14:21:46 CET", "47 s", "Historia raportów"):
+                      "14:21:46 CET", "47 s", "Report history"):
             self.assertIn(value, result)
         self.assertNotIn("<pre", result)
         self.assertNotIn("ssh: active", result)
@@ -74,7 +74,7 @@ class ReportTests(unittest.TestCase):
                 self.assertNotIn("background", result)
         self.assertIn("78% !", disk_cell({"root": 78, "warning": True}))
         for invalid in (None, {}, {"root": -1}, {"root": 101}, {"root": True}):
-            self.assertEqual(disk_cell(invalid), "Brak danych")
+            self.assertEqual(disk_cell(invalid), "No data")
 
     def test_separate_columns(self):
         result = report_html(sample())
@@ -97,17 +97,17 @@ class ReportTests(unittest.TestCase):
         del report["runs"][1]["events"][0]["held_candidates"]
         result = report_html(report)
         self.assertIn("3/4", result)
-        self.assertIn("HOLD kandydatów: ?", result)
+        self.assertIn("Held candidates: ?", result)
 
     def test_unavailable_host_and_partial_run(self):
         report = sample()
         report["status"] = "BŁĄD"
         report["runs"][1]["events"].append({"type": "unreachable", "host": "offline"})
         result = report_html(report)
-        self.assertIn("Raport może być niepełny", result)
+        self.assertIn("Report may be incomplete", result)
         self.assertIn("offline", result)
-        self.assertIn("HOLD kandydatów: ?", result)
-        self.assertIn("brak pomiaru", result)
+        self.assertIn("Held candidates: ?", result)
+        self.assertIn("missing measurement", result)
         parser = FleetParser()
         parser.feed(result)
         self.assertEqual(len(parser.rows), 2)
@@ -128,9 +128,9 @@ class ReportTests(unittest.TestCase):
         report["status"] = "BŁĄD"
         report["runs"] = [{"task": "audit", "rc": 1, "events": []}]
         result = report_html(report)
-        self.assertIn("Brak podsumowania", result)
-        self.assertIn("HOLD kandydatów: ?", result)
-        self.assertIn("Brak pomiarów", result)
+        self.assertIn("No execution summary", result)
+        self.assertIn("Held candidates: ?", result)
+        self.assertIn("No measurements", result)
 
     def test_only_abnormal_service_details(self):
         report = sample()
@@ -166,14 +166,14 @@ class ReportTests(unittest.TestCase):
         self.assertIn("host-59", parser.rows[0])
         self.assertEqual(len(re.findall(r"host-\d{2}", result)), 60)
         self.assertLess(len(result.encode("utf-8")), 90000)
-        self.assertIn("Hosty w wynikach: 60", result)
+        self.assertIn("Hosts reported: 60", result)
 
     def test_audit_only(self):
         report = sample()
         report["runs"] = report["runs"][1:]
         result = report_html(report)
-        self.assertNotIn('>Dysk /</th>', result)
-        self.assertNotIn('>Usługi</th>', result)
+        self.assertNotIn('>Disk /</th>', result)
+        self.assertNotIn('>Services</th>', result)
         self.assertIn(">3/4</td>", result)
         self.assertIn(">Security</th>", result)
         self.assertIn(">HOLD</th>", result)
