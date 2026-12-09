@@ -126,6 +126,26 @@ class ConsoleTests(unittest.TestCase):
             console.unit_quote("/a\nb", True)
 
 
+    def test_generated_timer_uses_absolute_root_and_warsaw_time(self):
+        with patch.object(console.Path, "home", return_value=self.root), \
+                patch.object(console, "systemctl") as command:
+            console.install_timer(self.store, {**console.DEFAULTS, "time": "06:30"})
+        directory = self.root / ".config/systemd/user"
+        service = (directory / (console.UNIT + ".service")).read_text()
+        timer = (directory / (console.UNIT + ".timer")).read_text()
+        self.assertNotIn("WorkingDirectory=", service)
+        self.assertIn('"--root" "' + str(self.store.root) + '" "--scheduled"', service)
+        self.assertIn("OnCalendar=*-*-* 06:30:00 Europe/Warsaw", timer)
+        self.assertIn("Persistent=true", timer)
+        command.assert_called_once_with("daemon-reload")
+
+    def test_systemctl_error_is_explained(self):
+        with patch.object(console.subprocess, "run") as run:
+            run.return_value.returncode = 1
+            run.return_value.stderr = "Unit configuration has fatal error"
+            with self.assertRaisesRegex(ValueError, "Unit configuration has fatal error"):
+                console.systemctl("start", console.UNIT + ".timer")
+
     def test_tab_navigation(self):
         ui = MagicMock()
         ui.frame.return_value = (24, 80)
