@@ -104,8 +104,11 @@ def report_view(ui, report, render_details):
     errors = sum(row_issues(row, tasks)[0] == 0 for row in hosts.values())
     warnings = sum(row_issues(row, tasks)[0] == 1 for row in hosts.values())
     selected = 0
+    title = display_title(report["title"])
+    if report.get("target"):
+        title += " | Target: " + report["target"]
     while True:
-        h, w = ui.frame(display_title(report["title"]), "↑↓ PgUp/PgDn: select  Enter: host  D: details  Esc: back")
+        h, w = ui.frame(title, "↑↓ PgUp/PgDn: select  Enter: host  D: details  Esc: back")
         if h < 13 or w < 32:
             ui.put(4, 2, "Enlarge the terminal.")
             ui.s.refresh()
