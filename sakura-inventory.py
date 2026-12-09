@@ -2,6 +2,7 @@
 import base64
 import datetime
 import getpass
+import hashlib
 import ipaddress
 import json
 import os
@@ -217,6 +218,79 @@ def save_vault(alias, encrypted):
     finally:
         if os.path.exists(temp): os.unlink(temp)
     return path
+
+
+def sudo_stamp_path(alias):
+    return ROOT / '.sakura-sudo-status' / (valid_name(alias) + '.json')
+
+
+def saved_ciphertext(alias):
+    path = vault_path(alias)
+    require(not path.is_symlink() and not path.parent.is_symlink()
+            and not path.parent.parent.is_symlink() and path.is_file(),
+            'Brak prawidlowego pliku Sakura Vault.')
+    encrypted = path.read_text()
+    require(encrypted.startswith('$ANSIBLE_VAULT;'), 'Plik Sakura Vault nie jest zaszyfrowany.')
+    return encrypted
+
+
+def sudo_signature(encrypted, rec):
+    identity = json.dumps(rec['attrs'], sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256((encrypted + '\0' + identity).encode()).hexdigest()
+
+
+def sudo_status(alias, rec):
+    path = vault_path(alias)
+    if not path.exists() and not path.is_symlink():
+        return 'Brak', '-', None
+    try:
+        encrypted = saved_ciphertext(alias)
+    except (ValueError, OSError, UnicodeError):
+        return 'Blad pliku', '-', None
+    try:
+        stamp = sudo_stamp_path(alias)
+        if stamp.is_symlink() or stamp.parent.is_symlink():
+            return 'Zapisane', 'Nie test.', None
+        info = json.loads(stamp.read_text())
+        if (info.get('signature') == sudo_signature(encrypted, rec)
+                and info.get('result') in ('PASS', 'BLAD')
+                and isinstance(info.get('at'), str)):
+            return 'Zapisane', info['result'], info['at']
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return 'Zapisane', 'Nie test.', None
+
+
+def record_sudo_status(alias, rec, encrypted, result):
+    path = sudo_stamp_path(alias)
+    try:
+        require(result in ('PASS', 'BLAD'), 'Nieprawidlowy wynik sudo.')
+        require(not path.is_symlink() and not path.parent.is_symlink(),
+                'Nie zapisuje statusu przez dowiazanie.')
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        data = {'signature': sudo_signature(encrypted, rec), 'result': result,
+                'at': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}
+        fd, tmp = tempfile.mkstemp(prefix='.status-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'w') as stream:
+                json.dump(data, stream)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def status_note(saved):
+    return '' if saved else '\nUwaga: nie udalo sie zapisac statusu testu.'
+
+
+def sudo_description(alias, rec):
+    vault, result, at = sudo_status(alias, rec)
+    return 'Haslo sudo: ' + vault + '\nOstatni test sudo: ' + result + (
+        '\nData testu: ' + at if at else '') + '\nPASS oznacza uzyskanie uid=0 w chwili testu.'
 
 
 def check_sudo(alias, inventory, encrypted):
@@ -595,12 +669,12 @@ class UI:
                     raise Cancel()
                 continue
             if hint:
-                self.put(3, 2, hint)
+                self.put(3, 2, hint(w) if callable(hint) else hint)
             first = 5 if hint else 4
             count = max(1, h - first - 3)
             offset = min(max(0, idx - count + 1), max(0, len(options)-count))
             for i in range(offset, min(len(options), offset+count)):
-                label = options[i]
+                label = options[i](w) if callable(options[i]) else options[i]
                 row = ('> ' if i == idx else '  ') + label
                 self.put(first+i-offset, 2, row.ljust(max(0, w-5)), self.focus if i == idx else 0)
             self.put(h-3, 2, f'{idx+1} / {len(options)}')
@@ -699,12 +773,33 @@ def host_label(name, rec):
     return f'{name:<18} {address:<16} {env}'
 
 
-def select_host(ui, title, hosts, all_hosts=False):
+def sudo_columns(width, name, address, env, vault, result):
+    if width >= 77:
+        return f'{name[:17]:<18} {address[:15]:<16} {env[:10]:<11} {vault:<10} {result}'
+    if width >= 53:
+        return f'{name[:18]:<19} {vault:<10} {result:<9} {env[:10]}'
+    return f'{name[:max(5,width-27)]:<{max(5,width-27)}} {vault:<10} {result}'
+
+
+def sudo_host_label(name, rec, width, status):
+    attrs = rec['attrs']
+    address = attrs.get('ansible_host','lokalny' if attrs.get('ansible_connection')=='local' else name)
+    env = ', '.join(g for g in rec['groups'] if g in ENV_GROUPS) or '-'
+    return sudo_columns(width,name,address,env,status[0],status[1])
+
+
+def select_host(ui, title, hosts, all_hosts=False, show_sudo=False):
     names = sorted(hosts)
-    options = [host_label(n,hosts[n]) for n in names]
+    if show_sudo:
+        options = [lambda w, n=n, st=sudo_status(n,hosts[n]): sudo_host_label(n,hosts[n],w,st)
+                   for n in names]
+        hint = lambda w: '  ' + sudo_columns(w,'HOST','ADRES','SRODOWISKO','HASLO','SUDO')
+    else:
+        options = [host_label(n,hosts[n]) for n in names]
+        hint = '  HOST               ADRES            ŚRODOWISKO'
     if all_hosts:
         names.insert(0,'all'); options.insert(0,'Wszystkie serwery')
-    return names[ui.menu(title,options,hint='HOST               ADRES            ŚRODOWISKO')]
+    return names[ui.menu(title,options,hint=hint)]
 
 
 def select_env(ui, default='test'):
@@ -719,7 +814,7 @@ def browse(ui):
         try: alias = select_host(ui,'Serwery',hosts)
         except Cancel: return
         rec = hosts[alias]
-        ui.message(alias,'Grupy: '+', '.join(rec['groups'])+'\nVault sudo: '+('zapisany' if vault_path(alias).is_file() else 'brak')+'\n\n'+'\n'.join(f'{k}: {v}' for k,v in rec['attrs'].items() if k in ('ansible_host','ansible_user','ansible_connection','ansible_become_exe','ansible_port','ansible_python_interpreter')))
+        ui.message(alias,'Grupy: '+', '.join(rec['groups'])+'\n'+sudo_description(alias,rec)+'\n\n'+'\n'.join(f'{k}: {v}' for k,v in rec['attrs'].items() if k in ('ansible_host','ansible_user','ansible_connection','ansible_become_exe','ansible_port','ansible_python_interpreter')))
 
 
 def add_ui(ui):
@@ -794,21 +889,62 @@ def add_ui(ui):
     except BaseException:
         path.unlink()
         raise
-    ui.message('Dodano serwer',alias+' został zapisany.\nAnsible ping: PASS.\nSudo: PASS (uid=0).\nHaslo sudo zaszyfrowane w host_vars/'+alias+'/sakura-vault.yml.\nKopia inventory: backups/')
+    recorded = record_sudo_status(alias,parse(new)[1][alias],encrypted,'PASS')
+    ui.message('Dodano serwer',alias+' został zapisany.\nAnsible ping: PASS.\nSudo: PASS (uid=0).\nHaslo sudo zaszyfrowane w host_vars/'+alias+'/sakura-vault.yml.\nKopia inventory: backups/'+status_note(recorded))
+
+
+def retest_sudo(ui, alias, rec):
+    unlock(ui, create=True)
+    encrypted = saved_ciphertext(alias)
+    ui.busy('Sprawdzanie zapisanego sudo (id -u)...')
+    try:
+        check_sudo(alias, INV, encrypted)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        recorded = record_sudo_status(alias,rec,encrypted,'BLAD')
+        ui.message('Test sudo: BLAD', alias+'\nNie uzyskano potwierdzenia uid=0. Sprawdz SSH, sudo i haslo. Zapisane haslo pozostaje bez zmian.'+status_note(recorded))
+        return
+    recorded = record_sudo_status(alias,rec,encrypted,'PASS')
+    ui.message('Test sudo: PASS', alias+'\nUzyskano uid=0. Zapisane haslo pozostaje bez zmian.'+status_note(recorded))
 
 
 def sudo_ui(ui):
-    _,_,hosts=load()
-    alias=select_host(ui,'Haslo sudo / Vault',hosts)
-    unlock(ui, create=True)
-    password=ui.input('Haslo sudo', 'Haslo konta administracyjnego na '+alias, secret=True)
-    require(password and not any(c in password for c in '\r\n\0'), 'Nieprawidlowe haslo sudo.')
-    encrypted=encrypt_password(password)
-    password=None
-    ui.busy('Sprawdzanie sudo przez Ansible (id -u)...')
-    check_sudo(alias, INV, encrypted)
-    save_vault(alias, encrypted)
-    ui.message('Zapisano haslo sudo', alias+'\nSudo: PASS (uid=0).\nZaszyfrowany plik: host_vars/'+alias+'/sakura-vault.yml')
+    while True:
+        _,_,hosts=load()
+        try:
+            alias=select_host(ui,'Haslo sudo / Vault',hosts,show_sudo=True)
+        except Cancel:
+            return
+        rec=hosts[alias]
+        vault,_,_=sudo_status(alias,rec)
+        try:
+            if vault == 'Zapisane':
+                action=ui.menu(alias,['Przetestuj zapisane haslo','Zmien haslo sudo','Szczegoly testu','Wroc'],
+                               hint='Ostatni wynik: '+sudo_status(alias,rec)[1])
+                if action==0:
+                    retest_sudo(ui,alias,rec)
+                    continue
+                if action==2:
+                    ui.message(alias,sudo_description(alias,rec))
+                    continue
+                if action==3:
+                    continue
+            elif vault != 'Brak':
+                ui.message(alias,'Nieprawidlowy plik Vault. Nie zostanie nadpisany.')
+                continue
+            unlock(ui, create=True)
+            password=ui.input('Haslo sudo', 'Haslo konta administracyjnego na '+alias, secret=True)
+            require(password and not any(c in password for c in '\r\n\0'), 'Nieprawidlowe haslo sudo.')
+            encrypted=encrypt_password(password)
+            password=None
+            ui.busy('Sprawdzanie sudo przez Ansible (id -u)...')
+            check_sudo(alias, INV, encrypted)
+            save_vault(alias, encrypted)
+            recorded=record_sudo_status(alias,rec,encrypted,'PASS')
+            ui.message('Zapisano haslo sudo', alias+'\nSudo: PASS (uid=0).\nZaszyfrowany plik: host_vars/'+alias+'/sakura-vault.yml'+status_note(recorded))
+        except Cancel:
+            continue
+        except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as e:
+            ui.message('Blad',str(e))
 
 
 def edit_ui(ui):
@@ -841,6 +977,7 @@ def delete_ui(ui):
         path=vault_path(alias)
         if path.exists():
             path.unlink()
+        sudo_stamp_path(alias).unlink(missing_ok=True)
         ui.message('Usunięto',alias+' usunięty z inventory. Kopia: backups/')
 
 
