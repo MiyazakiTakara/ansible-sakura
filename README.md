@@ -31,6 +31,10 @@ Aplikacja w katalogu roboczym jest dowiązaniem do repozytorium. Nowe lub brakuj
 
 Menu obsługiwane jest strzałkami, Enter i Esc. Dodawanie przez SSH: podaj IP i użytkownika, zweryfikuj odcisk klucza SSH na zaufanej konsoli, podaj wspólne hasło SSH i sudo, wybierz nazwę i środowisko. Aplikacja dodaje klucz publiczny do authorized_keys, sprawdza Ansible ping i sudo (id -u), szyfruje hasło i zapisuje inventory. Możliwa jest również rejestracja ręczna. Dla istniejących maszyn użyj „Haslo sudo / Vault”. Usunięcie hosta usuwa również jego plik Sakura Vault, lecz nie usuwa klucza SSH z serwera. Anulowanie po przygotowaniu SSH może pozostawić klucz na hoście.
 
+Edycja serwera: zmień nazwę, adres IPv4, użytkownika, port SSH lub środowisko. Zmiana nazwy przenosi `host_vars` i zachowuje zaszyfrowane hasło. Zmiana danych połączenia wymaga poprawnego klucza hosta, działającego dostępu kluczem SSH, a dla hosta z zapisanym hasłem również ponownego podania hasła sudo. Wpis inventory jest zapisywany po pozytywnych testach. Dla kontrolera lokalnego pola SSH nie są edytowane.
+
+Menu „Test SSH i sudo” umożliwia sprawdzenie pojedynczego hosta lub wszystkich hostów. Test nie zmienia konfiguracji zdalnych maszyn. Przy błędzie SSH test sudo jest pomijany; brak hasła jest raportowany osobno. Wynik ostatniego wykonanego testu sudo jest zapamiętywany.
+
 ## Vault
 
 Klucz: `~/.config/sakura-inventory/vault.key` (600). Hasła hostów: `host_vars/<host>/sakura-vault.yml`. Ansible korzysta z klucza automatycznie, bez -J ani -K. Nie ustawiamy NOPASSWD. Przejęcie konta kontrolera lub roota umożliwia odszyfrowanie haseł; klucz i zaszyfrowane pliki należy zabezpieczyć i osobno archiwizować. Nie publikować kluczy, haseł ani rzeczywistego inventory. Klucz nie jest przechowywany w repozytorium. Nie uruchamiaj ansible-inventory --list w logowanym terminalu, ponieważ może wypisać odszyfrowane zmienne.
