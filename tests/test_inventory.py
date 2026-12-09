@@ -40,6 +40,7 @@ class InventoryTests(unittest.TestCase):
             root = pathlib.Path(d)
             with patch.object(m, 'ROOT', root), patch.object(m, 'VAULT_KEY', root/'config'/'vault.key'), patch.object(m, 'MASTER', None):
                 m.setup_vault()
+                (root/'ansible.cfg').write_text('[defaults]\nvault_password_file = '+str(m.VAULT_KEY)+'\n')
                 ciphertext = m.encrypt_password('synthetic-test-value')
                 self.assertNotIn('synthetic-test-value', ciphertext)
                 path = m.save_vault('example', ciphertext)
@@ -47,6 +48,7 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(json.loads(result.stdout)['ansible_become_password'], 'synthetic-test-value')
                 m.verify_vault(m.read_vault_key())
+                m.check_vault()
                 with self.assertRaises(ValueError):
                     m.verify_vault('wrong-test-key')
 
