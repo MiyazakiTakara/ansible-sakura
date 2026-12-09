@@ -73,6 +73,7 @@ class ConsoleTests(unittest.TestCase):
         with patch.object(console, "send_mail") as mail, patch.object(self.store, "run_one") as execute:
             self.assertEqual(self.store.resend(path), "Wysłano")
             mail.assert_called_once()
+            self.assertIn('<table', mail.call_args.kwargs['html_body'])
             execute.assert_not_called()
         self.assertEqual(self.store.load_report(path)["delivery"]["status"], "Wysłano")
 
@@ -156,6 +157,7 @@ class ConsoleTests(unittest.TestCase):
           symulacja_upgrade: 4
           symulacja_nieaktualizowane: 3
           apt_hold: [example]
+          held_candidates: 1
           restart: true
           pakiety: [never-export-this]
 """)
@@ -171,6 +173,7 @@ class ConsoleTests(unittest.TestCase):
         events = [json.loads(line) for line in raw.splitlines()]
         self.assertEqual([e["root"] for e in events if e["type"] == "health"], [80])
         self.assertEqual([e["kandydaci"] for e in events if e["type"] == "audit"], [7])
+        self.assertEqual([e["held_candidates"] for e in events if e["type"] == "audit"], [1])
         self.assertEqual(len([e for e in events if e["type"] == "service"]), 2)
         self.assertTrue(any(e["type"] == "stats" for e in events))
 
