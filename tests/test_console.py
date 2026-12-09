@@ -110,5 +110,70 @@ class ConsoleTests(unittest.TestCase):
             console.unit_quote("/a\nb", True)
 
 
+    def test_tab_navigation(self):
+        ui = MagicMock()
+        ui.frame.return_value = (24, 80)
+        ui.key.return_value = console.curses.KEY_RIGHT
+        self.assertEqual(console.tab_menu(ui, 0, 0, ["Servers"], ""), (1, 0, None))
+        ui.key.return_value = console.curses.KEY_LEFT
+        self.assertEqual(console.tab_menu(ui, 0, 0, ["Servers"], ""), (3, 0, None))
+        ui.frame.return_value = (12, 35)
+        ui.key.side_effect = [console.curses.KEY_DOWN, "\n"]
+        self.assertEqual(console.tab_menu(ui, 2, 0, ["A", "B"], ""), (2, 1, True))
+
+    def test_actual_callback(self):
+        import shutil
+        import subprocess
+        if not shutil.which("ansible-playbook"):
+            self.skipTest("ansible-playbook not installed")
+        play = self.root / "sample.yml"
+        play.write_text("""---
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Raport
+      ansible.builtin.debug:
+        msg:
+          Zajetosc_root: "80%"
+          Ostrzezenie: true
+          unrelated: never-export-this
+    - name: Raport
+      ansible.builtin.debug:
+        msg:
+          Zajetosc_root: "91%"
+          Ostrzezenie: true
+      no_log: true
+    - name: Raport uslug
+      ansible.builtin.debug:
+        msg: "{{ item }}"
+      loop: ["ssh: active", "cron: active"]
+    - name: Zapis wyniku w pamieci Ansible
+      ansible.builtin.set_fact:
+        sakura_apt_audit:
+          kandydaci: 7
+          ubuntu_security: 1
+          symulacja_upgrade: 4
+          symulacja_nieaktualizowane: 3
+          apt_hold: [example]
+          restart: true
+          pakiety: [never-export-this]
+""")
+        eventfile = self.root / "events.jsonl"
+        env = dict(os.environ, ANSIBLE_CALLBACK_PLUGINS=str(console.REPO / "callback_plugins"),
+                   ANSIBLE_CALLBACKS_ENABLED="sakura_report",
+                   SAKURA_REPORT_EVENTS=str(eventfile), ANSIBLE_STDOUT_CALLBACK="default")
+        p = subprocess.run(["ansible-playbook", "-i", "localhost,", str(play)],
+                           env=env, cwd=self.root, capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        raw = eventfile.read_text()
+        self.assertNotIn("never-export-this", raw)
+        events = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual([e["root"] for e in events if e["type"] == "health"], [80])
+        self.assertEqual([e["kandydaci"] for e in events if e["type"] == "audit"], [7])
+        self.assertEqual(len([e for e in events if e["type"] == "service"]), 2)
+        self.assertTrue(any(e["type"] == "stats" for e in events))
+
+
 if __name__ == "__main__":
     unittest.main()
