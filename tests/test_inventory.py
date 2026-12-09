@@ -58,7 +58,7 @@ class InventoryTests(unittest.TestCase):
         for width in (32, 45, 53, 76, 77, 120):
             row = m.sudo_host_label('long-example-host-name', rec, width, ('Zapisane', 'PASS', None))
             self.assertIn('PASS', row)
-            self.assertIn('Zapisane', row)
+            self.assertIn('Stored', row)
             self.assertLessEqual(len(row), width - 5)
 
     def test_port_validation(self):

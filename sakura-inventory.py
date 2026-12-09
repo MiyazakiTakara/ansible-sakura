@@ -42,7 +42,7 @@ def run(args, **kw):
 @contextmanager
 def password_helper(password):
     # The helper contains only a reference to an anonymous Linux memory file.
-    require(password and not any(c in password for c in '\r\n\0'), 'Haslo nie moze byc puste ani wielowierszowe.')
+    require(password and not any(c in password for c in '\r\n\0'), 'Password cannot be empty or contain line breaks.')
     fd = os.memfd_create('sakura-secret', os.MFD_CLOEXEC)
     try:
         os.fchmod(fd, 0o600)
@@ -88,7 +88,7 @@ def vault_command(action, master, *args, **kw):
 
     if VAULT_KEY.exists() or VAULT_KEY.is_symlink():
         require(secrets.compare_digest(read_vault_key().encode(), master.encode()),
-                'Klucz Vault nie odpowiada odblokowanemu sejfowi.')
+                'Vault key does not match the unlocked vault.')
         return invoke(VAULT_KEY)
     with password_helper(master) as helper:
         return invoke(helper)
@@ -97,41 +97,41 @@ def vault_command(action, master, *args, **kw):
 def vault_failure(result):
     error = result.stderr.lower()
     if 'more than one' in error or 'multiple vault' in error or 'encrypt-vault-id' in error:
-        reason = 'Konflikt zrodel hasla lub identyfikatorow Vault.'
+        reason = 'Conflicting Vault password sources or identities.'
     elif 'permission denied' in error or 'permissionerror' in error:
-        reason = 'Brak uprawnien do odczytu klucza Vault.'
+        reason = 'Permission denied while reading the Vault key.'
     elif 'cryptography' in error or 'no module named' in error:
-        reason = 'Brak zaleznosci kryptograficznych Ansible.'
+        reason = 'Ansible cryptography dependencies are missing.'
     elif 'vault password' in error or 'vault secret' in error:
-        reason = 'Ansible nie mogl odczytac klucza Vault.'
+        reason = 'Ansible could not read the Vault key.'
     elif 'decrypt' in error:
-        reason = 'Nie mozna odszyfrowac danych.'
+        reason = 'Could not decrypt data.'
     elif result.returncode == 0:
-        reason = 'Nieoczekiwany format odpowiedzi Ansible.'
+        reason = 'Unexpected Ansible response format.'
     else:
-        reason = 'Ansible Vault zakonczyl sie bledem.'
-    return f'{reason} (kod {result.returncode}). Uruchom: python3 sakura-inventory.py --check-vault'
+        reason = 'Ansible Vault failed.'
+    return f'{reason} (exit code {result.returncode}). Run: python3 sakura-inventory.py --check-vault'
 
 
 def read_vault_key():
     require(not VAULT_KEY.is_symlink() and VAULT_KEY.is_file(),
-            'Brak prawidlowego klucza Vault. Uruchom instalator.')
+            'Missing valid Vault key. Run the installer.')
     info = VAULT_KEY.stat()
     require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o600,
-            'Klucz Vault musi nalezec do biezacego uzytkownika i miec prawa 600.')
+            'Vault key must be owned by the current user with mode 600.')
     password = VAULT_KEY.read_text().rstrip('\n')
     require(password and not any(c in password for c in '\r\n\0'),
-            'Nieprawidlowy klucz Vault.')
+            'Invalid Vault key.')
     return password
 
 
 def verify_vault(master):
     for path in vault_files():
-        require(not path.is_symlink() and path.is_file(), 'Nieprawidlowy plik Vault.')
+        require(not path.is_symlink() and path.is_file(), 'Invalid Vault file.')
         result = vault_command('decrypt', master, '--output', '-', str(path))
-        require(result.returncode == 0, 'Nie mozna odszyfrowac istniejacego Vault. Klucz nie zostal zmieniony. ' + vault_failure(result))
+        require(result.returncode == 0, 'Could not decrypt the existing Vault. Key unchanged. ' + vault_failure(result))
         require(isinstance(json.loads(result.stdout).get('ansible_become_password'), str),
-                'Nieprawidlowa zawartosc Sakura Vault.')
+                'Invalid Sakura Vault contents.')
 
 
 def setup_vault():
@@ -141,8 +141,8 @@ def setup_vault():
         verify_vault(master)
     else:
         if vault_files():
-            master = getpass.getpass('Migracja: podaj dotychczasowe haslo Vault (tylko raz): ')
-            require(master and not any(c in master for c in '\r\n\0'), 'Nieprawidlowe haslo Vault.')
+            master = getpass.getpass('Migration: enter the existing Vault password (once): ')
+            require(master and not any(c in master for c in '\r\n\0'), 'Invalid Vault password.')
             verify_vault(master)
         else:
             master = secrets.token_urlsafe(48)
@@ -150,7 +150,7 @@ def setup_vault():
         info = VAULT_KEY.parent.stat()
         require(not VAULT_KEY.parent.is_symlink() and info.st_uid == os.getuid()
                 and stat.S_IMODE(info.st_mode) & 0o077 == 0,
-                'Katalog klucza Vault musi nalezec do uzytkownika i miec prawa 700.')
+                'Vault key directory must be user-owned with mode 700.')
         fd = os.open(VAULT_KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(fd, 'w') as stream:
@@ -161,7 +161,7 @@ def setup_vault():
             VAULT_KEY.unlink()
             raise
     MASTER = master
-    print('Vault: gotowy. Klucz: ' + str(VAULT_KEY))
+    print('Vault: ready. Key: ' + str(VAULT_KEY))
 
 
 def unlock(ui, create=False):
@@ -171,18 +171,18 @@ def unlock(ui, create=False):
     if not VAULT_KEY.exists() and not vault_files() and not create:
         return None
     master = read_vault_key()
-    ui.busy('Sprawdzanie sejfu...')
+    ui.busy('Checking Vault...')
     verify_vault(master)
     MASTER = master
     return master
 
 
 def encrypt_password(password):
-    require(MASTER is not None, 'Vault nie jest odblokowany.')
+    require(MASTER is not None, 'Vault is locked.')
     result = vault_command('encrypt', MASTER, '--output', '-', '-',
                            input=json.dumps({'ansible_become_password': password}) + '\n')
     require(result.returncode == 0 and result.stdout.startswith('$ANSIBLE_VAULT;'),
-            'Szyfrowanie Ansible Vault nie powiodlo sie. ' + vault_failure(result))
+            'Ansible Vault encryption failed. ' + vault_failure(result))
     return result.stdout
 
 
@@ -197,17 +197,17 @@ def check_vault():
         result = vault_command('decrypt', MASTER, '--output', '-', stream.name)
         require(result.returncode == 0, vault_failure(result))
         require(json.loads(result.stdout).get('ansible_become_password') == value,
-                'Niezgodnosc testowych danych Vault.')
+                'Vault test data mismatch.')
     verify_vault(MASTER)
-    print('PASS: szyfrowanie i odszyfrowanie Vault; istniejace sejfy poprawne.')
+    print('PASS: Vault encryption/decryption; existing vaults valid.')
 
 
 def save_vault(alias, encrypted):
     path = vault_path(alias)
-    require(not path.parent.parent.is_symlink() and not path.parent.is_symlink() and not path.is_symlink(), 'Nie zapisuje Vault przez dowiazanie symboliczne.')
+    require(not path.parent.parent.is_symlink() and not path.parent.is_symlink() and not path.is_symlink(), 'Refusing to write Vault through a symbolic link.')
     path.parent.parent.mkdir(mode=0o700, exist_ok=True)
     path.parent.mkdir(mode=0o700, exist_ok=True)
-    require(not path.exists() or path.read_text().startswith('$ANSIBLE_VAULT;'), 'Istniejacy plik nie jest zaszyfrowany. Nie nadpisuje go.')
+    require(not path.exists() or path.read_text().startswith('$ANSIBLE_VAULT;'), 'Existing file is not encrypted. Refusing to overwrite.')
     fd, temp = tempfile.mkstemp(prefix='.sakura-', dir=path.parent)
     try:
         with os.fdopen(fd, 'w') as f:
@@ -228,9 +228,9 @@ def saved_ciphertext(alias):
     path = vault_path(alias)
     require(not path.is_symlink() and not path.parent.is_symlink()
             and not path.parent.parent.is_symlink() and path.is_file(),
-            'Brak prawidlowego pliku Sakura Vault.')
+            'Missing valid Sakura Vault file.')
     encrypted = path.read_text()
-    require(encrypted.startswith('$ANSIBLE_VAULT;'), 'Plik Sakura Vault nie jest zaszyfrowany.')
+    require(encrypted.startswith('$ANSIBLE_VAULT;'), 'Sakura Vault file is not encrypted.')
     return encrypted
 
 
@@ -264,9 +264,9 @@ def sudo_status(alias, rec):
 def record_sudo_status(alias, rec, encrypted, result):
     path = sudo_stamp_path(alias)
     try:
-        require(result in ('PASS', 'BLAD'), 'Nieprawidlowy wynik sudo.')
+        require(result in ('PASS', 'BLAD'), 'Invalid sudo result.')
         require(not path.is_symlink() and not path.parent.is_symlink(),
-                'Nie zapisuje statusu przez dowiazanie.')
+                'Refusing to write status through a symbolic link.')
         path.parent.mkdir(mode=0o700, exist_ok=True)
         data = {'signature': sudo_signature(encrypted, rec), 'result': result,
                 'at': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}
@@ -284,13 +284,21 @@ def record_sudo_status(alias, rec, encrypted, result):
 
 
 def status_note(saved):
-    return '' if saved else '\nUwaga: nie udalo sie zapisac statusu testu.'
+    return '' if saved else '\nWarning: could not save test status.'
+
+
+def access_label(value):
+    if value.endswith(' (not saved)'):
+        return access_label(value[:-12]) + ' (not saved)'
+    return {'Brak': 'Missing', 'Blad pliku': 'File error', 'Zapisane': 'Stored',
+            'Nie test.': 'Untested', 'BLAD': 'FAIL', 'POMIN': 'SKIP',
+            'BRAK HASLA': 'NO PASSWORD', 'BLAD PLIKU': 'FILE ERROR'}.get(value, value)
 
 
 def sudo_description(alias, rec):
     vault, result, at = sudo_status(alias, rec)
-    return 'Haslo sudo: ' + vault + '\nOstatni test sudo: ' + result + (
-        '\nData testu: ' + at if at else '') + '\nPASS oznacza uzyskanie uid=0 w chwili testu.'
+    return 'Sudo password: ' + access_label(vault) + '\nLast sudo test: ' + access_label(result) + (
+        '\nTest date: ' + at if at else '') + '\nPASS means uid=0 was obtained at test time.'
 
 
 def check_ping(alias, inventory):
@@ -298,7 +306,7 @@ def check_ping(alias, inventory):
                           'ansible.builtin.ping', '-e', '{"ansible_become":false}'],
                          capture_output=True, timeout=45)
     require(result.returncode == 0 and re.search(r'"ping"\s*:\s*"pong"', result.stdout),
-            'Ansible ping nie przeszedl. Sprawdz SSH, klucz i Python.')
+            'Ansible ping failed. Check SSH, key and Python.')
 
 
 def check_sudo(alias, inventory, encrypted):
@@ -310,7 +318,7 @@ def check_sudo(alias, inventory, encrypted):
                               '-e', '{"ansible_become":true,"ansible_become_method":"sudo","ansible_become_flags":"-H -S -k"}'],
                              capture_output=True, timeout=60)
     require(result.returncode == 0 and re.search(r'^0\s*$', result.stdout, re.M),
-            'Test sudo nieudany. Sprawdz uprawnienia, haslo, ssh-agent i ansible_become_exe. Haslo nie zostalo zapisane.')
+            'Sudo test failed. Check permissions, password, ssh-agent and ansible_become_exe. Password was not saved.')
 
 
 def ask(label, default=None):
@@ -319,38 +327,38 @@ def ask(label, default=None):
 
 
 def confirm(label):
-    return ask(label + ' (t/N)').lower() == 't'
+    return ask(label + ' (y/N)').lower() == 'y'
 
 
 def valid_name(value):
-    require(isinstance(value, str) and re.fullmatch(NAME, value) and value not in ('all', 'ungrouped', 'localhost'), 'Nieprawidlowa nazwa hosta.')
+    require(isinstance(value, str) and re.fullmatch(NAME, value) and value not in ('all', 'ungrouped', 'localhost'), 'Invalid hostname.')
     return value
 
 
 def valid_user(value):
-    require(isinstance(value, str) and re.fullmatch(USER, value) and value != 'root', 'Wymagane zwykle konto SSH, inne niz root.')
+    require(isinstance(value, str) and re.fullmatch(USER, value) and value != 'root', 'A non-root SSH account is required.')
     return value
 
 
 def valid_ip(value):
     ip = ipaddress.ip_address(value)
-    require(ip.version == 4 and not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local), 'Wymagany adres IPv4 hosta.')
+    require(ip.version == 4 and not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local), 'An IPv4 host address is required.')
     return str(ip)
 
 
 def valid_port(value):
     require(isinstance(value, str) and value.isascii() and value.isdecimal()
             and len(value) <= 5 and 1 <= int(value) <= 65535,
-            'Port SSH musi byc liczba od 1 do 65535.')
+            'SSH port must be between 1 and 65535.')
     return int(value)
 
 
 def public_key(value):
-    require(isinstance(value, str), 'Nieprawidlowy klucz SSH.')
+    require(isinstance(value, str), 'Invalid SSH key.')
     parts = value.split()
-    require(len(parts) >= 2 and parts[0] == 'ssh-ed25519', 'Wymagany klucz SSH Ed25519.')
+    require(len(parts) >= 2 and parts[0] == 'ssh-ed25519', 'An Ed25519 SSH key is required.')
     raw = base64.b64decode(parts[1], validate=True)
-    require(len(raw) == 51 and raw[:19] == b'\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20', 'Nieprawidlowy klucz Ed25519.')
+    require(len(raw) == 51 and raw[:19] == b'\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20', 'Invalid Ed25519 key.')
     return ' '.join(parts[:2])
 
 
@@ -364,25 +372,25 @@ def parse(text):
         header = re.fullmatch(r'\[([a-zA-Z0-9_]+(?::(?:vars|children))?)\]', stripped)
         if header:
             group = header[1]
-            require(group not in sections, 'Powtorzona sekcja inventory: ' + group)
+            require(group not in sections, 'Duplicate inventory section: ' + group)
             sections[group] = i
             continue
         if group and ':' in group:
             continue
-        require(group is not None, 'Wpis hosta poza grupa. Ten format nie jest obslugiwany.')
+        require(group is not None, 'Host outside a group. Unsupported inventory format.')
         tokens = shlex.split(stripped, comments=True)
         if not tokens:
             continue
         alias = valid_name(tokens[0])
         attrs = {}
         for token in tokens[1:]:
-            require('=' in token, 'Nieobslugiwany wpis hosta: ' + alias)
+            require('=' in token, 'Unsupported host entry: ' + alias)
             k, v = token.split('=', 1)
             attrs[k] = v
         rec = hosts.setdefault(alias, {'groups': [], 'attrs': {}, 'rows': []})
-        require(group not in rec['groups'], 'Powtorzony host w grupie: ' + alias)
+        require(group not in rec['groups'], 'Duplicate host in group: ' + alias)
         for k, v in attrs.items():
-            require(k not in rec['attrs'] or rec['attrs'][k] == v, 'Sprzeczne zmienne hosta: ' + alias)
+            require(k not in rec['attrs'] or rec['attrs'][k] == v, 'Conflicting host variables: ' + alias)
         rec['attrs'].update(attrs)
         rec['groups'].append(group)
         rec['rows'].append(i)
@@ -390,7 +398,7 @@ def parse(text):
 
 
 def load():
-    require(INV.is_file() and not INV.is_symlink(), 'Brak zwyklego pliku inventory.ini obok aplikacji.')
+    require(INV.is_file() and not INV.is_symlink(), 'Missing regular inventory.ini file.')
     text = INV.read_text()
     sections, hosts = parse(text)
     return text, sections, hosts
@@ -398,10 +406,10 @@ def load():
 
 def insert(text, alias, attrs, groups):
     sections, hosts = parse(text)
-    require(alias not in hosts and alias not in sections, 'Nazwa hosta jest juz zajeta.')
+    require(alias not in hosts and alias not in sections, 'Hostname already in use.')
     addr = attrs.get('ansible_host')
-    require(not addr or all(h['attrs'].get('ansible_host', n) != addr for n, h in hosts.items()), 'Ten adres jest juz w inventory.')
-    require(groups and all(g in sections and ':' not in g for g in groups), 'Brak wymaganej grupy inventory.')
+    require(not addr or all(h['attrs'].get('ansible_host', n) != addr for n, h in hosts.items()), 'Address already in inventory.')
+    require(groups and all(g in sections and ':' not in g for g in groups), 'Required inventory group missing.')
     lines = text.splitlines()
     for group in sorted(groups, key=lambda g: sections[g], reverse=True):
         entry = alias
@@ -419,7 +427,7 @@ def remove(text, alias):
 
 def save(old, new):
     parse(new)
-    require(INV.read_text() == old, 'Inventory zmienilo sie w trakcie pracy. Sprobuj ponownie.')
+    require(INV.read_text() == old, 'Inventory changed during editing. Try again.')
     backups = ROOT / 'backups'
     backups.mkdir(mode=0o700, exist_ok=True)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
@@ -434,9 +442,9 @@ def save(old, new):
             f.flush()
             os.fsync(f.fileno())
         check = ansible_run(['ansible-inventory', '-i', temp, '--list'], capture_output=True, timeout=30)
-        require(check.returncode == 0 and not check.stderr.strip(), 'Ansible odrzucil nowe inventory. Sprawdz ansible-inventory --graph.')
+        require(check.returncode == 0 and not check.stderr.strip(), 'Ansible rejected the new inventory. Check ansible-inventory --graph.')
         json.loads(check.stdout)
-        require(INV.read_text() == old, 'Inventory zmienilo sie podczas walidacji.')
+        require(INV.read_text() == old, 'Inventory changed during validation.')
         os.replace(temp, INV)
     finally:
         if os.path.exists(temp):
@@ -448,12 +456,12 @@ REMOTE = r'''
 import os, sys, json, base64, socket, pwd, subprocess, shlex, stat
 from pathlib import Path
 if os.geteuid() == 0:
-    sys.exit('Uruchom jako docelowy zwykly uzytkownik SSH, bez sudo.')
+    sys.exit('Run as the target non-root SSH user, without sudo.')
 if sys.version_info < (3, 9):
-    sys.exit('Wymagany Python 3.9 lub nowszy dla Ansible 2.20.')
+    sys.exit('Ansible 2.20 requires Python 3.9 or later.')
 key, nonce = sys.argv[1:3]
 if not Path('/usr/bin/python3').is_file():
-    sys.exit('Brak /usr/bin/python3.')
+    sys.exit('Missing /usr/bin/python3.')
 osinfo = {}
 for line in Path('/etc/os-release').read_text().splitlines():
     if '=' in line and not line.startswith('#'):
@@ -461,28 +469,28 @@ for line in Path('/etc/os-release').read_text().splitlines():
         words = shlex.split(v)
         osinfo[k] = words[0] if words else ''
 if osinfo.get('ID') not in ('ubuntu', 'ol'):
-    sys.exit('Obslugiwane systemy: Ubuntu i Oracle Linux.')
+    sys.exit('Supported systems: Ubuntu and Oracle Linux.')
 addresses = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr', 'show'], universal_newlines=True))
 ips = sorted(set(a['local'] for iface in addresses for a in iface.get('addr_info', []) if a.get('scope') == 'global'))
 if not ips:
-    sys.exit('Brak adresu IPv4 o zasiegu global.')
+    sys.exit('No globally scoped IPv4 address.')
 hostkey = Path('/etc/ssh/ssh_host_ed25519_key.pub').read_text().split()[:2]
 if len(hostkey) != 2 or hostkey[0] != 'ssh-ed25519':
-    sys.exit('Brak klucza hosta Ed25519.')
+    sys.exit('Missing Ed25519 host key.')
 sudo = subprocess.run(['sudo', '--version'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
 sudo_rs = sudo.stdout.startswith('sudo-rs')
 if sudo_rs and not Path('/usr/bin/sudo.ws').is_file():
-    sys.exit('Wykryto sudo-rs bez sudo.ws. Najpierw przygotuj obsluge sudo.')
+    sys.exit('Detected sudo-rs without sudo.ws. Configure sudo first.')
 ssh = Path.home() / '.ssh'
 if ssh.is_symlink():
-    sys.exit('Katalog .ssh jest dowiazaniem symbolicznym.')
+    sys.exit('The .ssh directory is a symbolic link.')
 ssh.mkdir(mode=0o700, exist_ok=True)
 ssh.chmod(0o700)
 authorized = ssh / 'authorized_keys'
 fd = os.open(str(authorized), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
 with os.fdopen(fd, 'r+') as f:
     if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-        sys.exit('authorized_keys nie jest zwyklym plikiem.')
+        sys.exit('authorized_keys is not a regular file.')
     os.fchmod(f.fileno(), 0o600)
     previous = f.read()
     # Do not bypass restrictions on an already authorized key.
@@ -492,10 +500,10 @@ data = [nonce, socket.gethostname(), pwd.getpwuid(os.getuid()).pw_name,
         ips, osinfo['ID'], osinfo.get('VERSION_ID', ''), hostkey[1], sudo_rs]
 code = base64.urlsafe_b64encode(json.dumps(data, separators=(',', ':')).encode()).decode().rstrip('=')
 print('\n' + '=' * 52)
-print('SAKURA ANSIBLE | Przygotowanie zakonczone')
-print('Host: ' + data[1] + ' | Konto: ' + data[2])
+print('SAKURA ANSIBLE | Setup complete')
+print('Host: ' + data[1] + ' | Account: ' + data[2])
 print('IPv4: ' + ', '.join(ips))
-print('\nSkopiuj ponizszy kod do aplikacji:\n')
+print('\nCopy the following code into the application:\n')
 print('SAKURA2:' + code)
 print('\n' + '=' * 52)
 '''.strip()
@@ -510,7 +518,7 @@ def scanned_key(ip, port=22):
     result = run(['ssh-keyscan', '-T', '8', '-p', str(port), '-t', 'ed25519', ip], capture_output=True, timeout=15)
     keys = [public_key(' '.join(line.split()[1:3])) for line in result.stdout.splitlines()
             if line and not line.startswith('#') and len(line.split()) >= 3]
-    require(len(set(keys)) == 1, 'Nie mozna pobrac jednoznacznego klucza hosta Ed25519.')
+    require(len(set(keys)) == 1, 'Could not retrieve a unique Ed25519 host key.')
     return keys[0]
 
 
@@ -524,15 +532,15 @@ def known_host_name(ip, port=22):
 
 
 def known_key(ip, hostkey, port=22):
-    require(not KNOWN.is_symlink(), 'known_hosts nie może być dowiązaniem symbolicznym.')
+    require(not KNOWN.is_symlink(), 'known_hosts must not be a symbolic link.')
     if not KNOWN.exists():
         return False
     existing = run(['ssh-keygen', '-F', known_host_name(ip,port), '-f', str(KNOWN)], capture_output=True, timeout=10)
     if existing.returncode == 0:
         keys = [line.split()[1:3] for line in existing.stdout.splitlines() if not line.startswith('#')]
-        require(hostkey.split() in keys, 'Konflikt klucza w known_hosts. Nie usuwam istniejacego wpisu.')
+        require(hostkey.split() in keys, 'Host key conflict in known_hosts. Existing entry preserved.')
         return True
-    require(existing.returncode == 1 and not existing.stderr.strip(), 'Nie mozna sprawdzic known_hosts.')
+    require(existing.returncode == 1 and not existing.stderr.strip(), 'Could not check known_hosts.')
     return False
 
 
@@ -556,35 +564,35 @@ def register_ssh(ip, user, key, nonce, password, hostkey):
             '-o', 'NumberOfPasswordPrompts=1',
             user + '@' + ip, command,
         ], input=REMOTE + '\n', capture_output=True, timeout=90, env=env, start_new_session=True)
-    require(result.returncode == 0, 'Rejestracja SSH nie powiodła się. Sprawdź hasło i dostęp SSH. Przy wyłączonym logowaniu hasłem użyj trybu ręcznego.')
+    require(result.returncode == 0, 'SSH registration failed. Check credentials and access. Use manual registration if password login is disabled.')
     codes = [line.strip() for line in result.stdout.splitlines()
              if line.startswith(('SAKURA1:', 'SAKURA2:'))]
-    require(len(codes) == 1, 'Nie otrzymano jednoznacznego kodu rejestracyjnego.')
+    require(len(codes) == 1, 'No unique registration code received.')
     data = decode(codes[0], nonce)
     require(data['user'] == user and ip in data['ips'],
-            'Dane zwrócone przez serwer nie odpowiadają adresowi lub kontu SSH. Użyj trybu ręcznego.')
-    require(data['hostkey'] == hostkey, 'Klucz zwrócony przez serwer różni się od zweryfikowanego klucza SSH.')
+            'Server response does not match the address or SSH account. Use manual registration.')
+    require(data['hostkey'] == hostkey, 'Returned host key differs from the verified SSH key.')
     return data
 
 
 def decode(code, nonce):
     code = ''.join(code.split())
-    require(code.startswith(('SAKURA1:', 'SAKURA2:')) and len(code) < 16000, 'Nieprawidlowy kod rejestracyjny.')
+    require(code.startswith(('SAKURA1:', 'SAKURA2:')) and len(code) < 16000, 'Invalid registration code.')
     payload = code[8:]
     data = json.loads(base64.b64decode(payload + '=' * (-len(payload) % 4), altchars=b'-_', validate=True))
     if code.startswith('SAKURA2:'):
         fields = ('nonce', 'hostname', 'user', 'ips', 'os', 'version', 'hostkey', 'sudo_ws')
-        require(isinstance(data, list) and len(data) == len(fields), 'Nieprawidlowy format kodu.')
+        require(isinstance(data, list) and len(data) == len(fields), 'Invalid code format.')
         data = dict(zip(fields, data))
-        require(isinstance(data['hostkey'], str), 'Nieprawidlowy klucz hosta.')
+        require(isinstance(data['hostkey'], str), 'Invalid host key.')
         data['hostkey'] = 'ssh-ed25519 ' + data['hostkey']
-    require(isinstance(data, dict) and data.get('nonce') == nonce, 'Kod nie pochodzi z tej sesji dodawania.')
+    require(isinstance(data, dict) and data.get('nonce') == nonce, 'Code does not belong to this registration session.')
     valid_name(data['hostname'])
     valid_user(data['user'])
-    require(isinstance(data['ips'], list) and 0 < len(data['ips']) <= 64, 'Brak poprawnej listy IP.')
+    require(isinstance(data['ips'], list) and 0 < len(data['ips']) <= 64, 'Missing valid IP list.')
     data['ips'] = list(dict.fromkeys(valid_ip(ip) for ip in data['ips']))
-    require(data['os'] in OS_GROUPS and isinstance(data['sudo_ws'], bool), 'Nieobslugiwany system lub sudo.')
-    require(isinstance(data['version'], str) and re.fullmatch(r'[0-9.]{0,32}', data['version']), 'Nieprawidlowa wersja systemu.')
+    require(data['os'] in OS_GROUPS and isinstance(data['sudo_ws'], bool), 'Unsupported OS or sudo.')
+    require(isinstance(data['version'], str) and re.fullmatch(r'[0-9.]{0,32}', data['version']), 'Invalid OS version.')
     data['hostkey'] = public_key(data['hostkey'])
     return data
 
@@ -592,14 +600,14 @@ def decode(code, nonce):
 def choose_ip(ips):
     for i, ip in enumerate(ips, 1):
         print(f'  {i}. {ip}')
-    choice = ask('Numer adresu', '1' if len(ips) == 1 else None)
-    require(choice.isdecimal() and 1 <= int(choice) <= len(ips), 'Nieprawidlowy wybor adresu.')
+    choice = ask('Address number', '1' if len(ips) == 1 else None)
+    require(choice.isdecimal() and 1 <= int(choice) <= len(ips), 'Invalid address selection.')
     return ips[int(choice)-1]
 
 
 def environment(default='test'):
-    value = ask('Srodowisko (test/production)', default)
-    require(value in ENV_GROUPS, 'Wybierz test lub production.')
+    value = ask('Environment (test/production)', default)
+    require(value in ENV_GROUPS, 'Choose test or production.')
     return value
 
 
@@ -616,7 +624,7 @@ def ssh_verify(ip, user, hostkey, port=22):
                       '-o', 'IdentitiesOnly=yes', '-i', str(KEY), user + '@' + ip,
                       '/usr/bin/python3 -c ' + shlex.quote('import sys; assert sys.version_info >= (3,9); print("SAKURA_OK")')],
                      capture_output=True, timeout=25)
-        require(result.returncode == 0 and 'SAKURA_OK' in result.stdout.splitlines(), 'Test SSH/Python nieudany. Sprawdz ssh-agent, siec i klucz hosta.\n' + result.stderr.strip())
+        require(result.returncode == 0 and 'SAKURA_OK' in result.stdout.splitlines(), 'SSH/Python test failed. Check ssh-agent, network and host key.\n' + result.stderr.strip())
     if not existing:
         SSH.mkdir(mode=0o700, exist_ok=True)
         fd = os.open(KNOWN, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -677,13 +685,13 @@ class UI:
 
     def menu(self, title, options, start=0, hint='', columns=False):
         if not options:
-            self.message(title, 'Brak pozycji do wyboru.')
+            self.message(title, 'No items available.')
             raise Cancel()
         idx = min(start, len(options)-1)
         while True:
-            h, w = self.frame(title, '↑↓ / Tab: wybór   Enter: otwórz   Esc: wróć')
+            h, w = self.frame(title, '↑↓ / Tab: select   Enter: open   Esc: back')
             if h < 9 or w < 32:
-                self.put(4, 2, 'Powiększ okno terminala.')
+                self.put(4, 2, 'Enlarge the terminal.')
                 self.s.refresh()
                 if self.key() == '\x1b':
                     raise Cancel()
@@ -712,13 +720,13 @@ class UI:
     def message(self, title, body):
         offset = 0
         while True:
-            h, w = self.frame(title, '↑↓ / PgUp / PgDn: przewijaj   Enter / Esc: wróć')
+            h, w = self.frame(title, '↑↓ / PgUp / PgDn: scroll   Enter / Esc: back')
             lines = [part for line in str(body).splitlines() for part in (textwrap.wrap(line, max(1,w-5), replace_whitespace=False) or [''])]
             count = max(1, h-7)
             offset = min(offset, max(0,len(lines)-count))
             for i, line in enumerate(lines[offset:offset+count]):
                 self.put(4+i,2,line)
-            self.put(h-3,2,f'Wiersze {offset+1}–{min(len(lines),offset+count)} / {len(lines)}' if lines else '')
+            self.put(h-3,2,f'Lines {offset+1}–{min(len(lines),offset+count)} / {len(lines)}' if lines else '')
             self.s.refresh()
             key = self.key()
             if key in ('\n','\r',curses.KEY_ENTER,'\x1b'): return
@@ -735,9 +743,9 @@ class UI:
         self.cursor(True)
         try:
             while True:
-                h,w = self.frame(title, 'Enter: zatwierdź   Esc: anuluj   Ctrl+U: wyczyść')
+                h,w = self.frame(title, 'Enter: apply   Esc: cancel   Ctrl+U: clear')
                 if h < 9 or w < 32:
-                    self.put(4,2,'Powiększ okno terminala.')
+                    self.put(4,2,'Enlarge the terminal.')
                     self.s.refresh()
                     if self.key() == '\x1b': raise Cancel()
                     continue
@@ -765,10 +773,10 @@ class UI:
             self.cursor(False)
 
     def yes(self, title, question):
-        return self.menu(title, ['Anuluj', 'Zatwierdź'], hint=question) == 1
+        return self.menu(title, ['Cancel', 'Confirm'], hint=question) == 1
 
     def busy(self, text):
-        self.frame('Trwa operacja', 'Poczekaj na wynik polecenia.')
+        self.frame('Running', 'Waiting for command results.')
         self.put(4,2,text)
         self.s.refresh()
 
@@ -788,7 +796,7 @@ class UI:
 
 def host_label(name, rec):
     a = rec['attrs']
-    address = a.get('ansible_host','lokalny' if a.get('ansible_connection')=='local' else name)
+    address = a.get('ansible_host','local' if a.get('ansible_connection')=='local' else name)
     env = ', '.join(g for g in rec['groups'] if g in ENV_GROUPS) or '-'
     return f'{name:<18} {address:<16} {env}'
 
@@ -803,9 +811,9 @@ def sudo_columns(width, name, address, env, vault, result):
 
 def sudo_host_label(name, rec, width, status):
     attrs = rec['attrs']
-    address = attrs.get('ansible_host','lokalny' if attrs.get('ansible_connection')=='local' else name)
+    address = attrs.get('ansible_host','local' if attrs.get('ansible_connection')=='local' else name)
     env = ', '.join(g for g in rec['groups'] if g in ENV_GROUPS) or '-'
-    return sudo_columns(width,name,address,env,status[0],status[1])
+    return sudo_columns(width,name,address,env,access_label(status[0]),access_label(status[1]))
 
 
 def select_host(ui, title, hosts, all_hosts=False, show_sudo=False):
@@ -813,28 +821,28 @@ def select_host(ui, title, hosts, all_hosts=False, show_sudo=False):
     if show_sudo:
         options = [lambda w, n=n, st=sudo_status(n,hosts[n]): sudo_host_label(n,hosts[n],w,st)
                    for n in names]
-        hint = lambda w: '  ' + sudo_columns(w,'HOST','ADRES','SRODOWISKO','HASLO','SUDO')
+        hint = lambda w: '  ' + sudo_columns(w,'HOST','ADDRESS','ENVIRONMENT','PASSWORD','SUDO')
     else:
         options = [host_label(n,hosts[n]) for n in names]
-        hint = '  HOST               ADRES            ŚRODOWISKO'
+        hint = '  HOST               ADDRESS          ENVIRONMENT'
     if all_hosts:
-        names.insert(0,'all'); options.insert(0,'Wszystkie serwery')
+        names.insert(0,'all'); options.insert(0,'All servers')
     return names[ui.menu(title,options,hint=hint)]
 
 
 def select_env(ui, default='test'):
-    return ENV_GROUPS[ui.menu('Środowisko',['Testowe (test)','Produkcyjne (production)'],start=ENV_GROUPS.index(default))]
+    return ENV_GROUPS[ui.menu('Environment',['Test (test)','Production (production)'],start=ENV_GROUPS.index(default))]
 
 
 def browse(ui):
     _,_,hosts = load()
     if not hosts:
-        ui.message('Serwery','Inventory jest puste. Wybierz Dodaj serwer w menu.'); return
+        ui.message('Servers','Inventory is empty. Select Add server.'); return
     while True:
-        try: alias = select_host(ui,'Serwery',hosts)
+        try: alias = select_host(ui,'Servers',hosts)
         except Cancel: return
         rec = hosts[alias]
-        ui.message(alias,'Grupy: '+', '.join(rec['groups'])+'\n'+sudo_description(alias,rec)+'\n\n'+'\n'.join(f'{k}: {v}' for k,v in rec['attrs'].items() if k in ('ansible_host','ansible_user','ansible_connection','ansible_become_exe','ansible_port','ansible_python_interpreter')))
+        ui.message(alias,'Groups: '+', '.join(rec['groups'])+'\n'+sudo_description(alias,rec)+'\n\n'+'\n'.join(f'{k}: {v}' for k,v in rec['attrs'].items() if k in ('ansible_host','ansible_user','ansible_connection','ansible_become_exe','ansible_port','ansible_python_interpreter')))
 
 
 def add_ui(ui):
@@ -842,67 +850,67 @@ def add_ui(ui):
     key = public_key(KEY.read_text())
     nonce = secrets.token_urlsafe(18)
     password = None
-    method = ui.menu('Dodaj serwer', ['Bezpośrednio przez SSH', 'Ręcznie (kod rejestracyjny)'],
-                     hint='SSH nie wymaga kopiowania skryptu ani kodu.')
+    method = ui.menu('Add server', ['Direct SSH', 'Manual (registration code)'],
+                     hint='Direct SSH does not require copying a script or code.')
     if method == 0:
-        ip = valid_ip(ui.input('Połączenie SSH', 'Adres IPv4 serwera'))
+        ip = valid_ip(ui.input('SSH connection', 'Server IPv4 address'))
         require(all(h['attrs'].get('ansible_host', n) != ip for n,h in hosts.items()),
-                'Ten adres jest już w inventory.')
-        user = valid_user(ui.input('Połączenie SSH', 'Użytkownik SSH (nie root)'))
-        ui.busy('Pobieranie klucza hosta SSH...')
+                'Address already in inventory.')
+        user = valid_user(ui.input('SSH connection', 'SSH user (not root)'))
+        ui.busy('Retrieving SSH host key...')
         hostkey = scanned_key(ip)
         if not known_key(ip, hostkey):
-            ui.message('Weryfikacja tożsamości SSH',
-                       f'Cel: {user}@{ip}\n\nOdcisk klucza hosta:\n{fingerprint(hostkey)}\n\n'
-                       'Porównaj z wynikiem na zaufanej konsoli serwera:\n'
+            ui.message('Verify SSH identity',
+                       f'Target: {user}@{ip}\n\nHost key fingerprint:\n{fingerprint(hostkey)}\n\n'
+                       'Compare with the result on a trusted server console:\n'
                        'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\n'
-                       'Nie zatwierdzaj, jeśli odciski się różnią.')
-            require(ui.input('Potwierdzenie odcisku', 'Wpisz odcisk z zaufanej konsoli (SHA256:...)') == fingerprint(hostkey), 'Odcisk niezgodny. Nie przekazano hasla.')
-        ui.message('Przygotowanie SSH', f'Cel: {user}@{ip}\n\n'
-                   'Dodamy publiczny klucz Ansible i sprawdzimy sudo tym samym haslem. '
-                   'Nie zmieniamy konfiguracji sudo ani SSH.\n\n'
-                   'Klucz dostepu moze pozostac na hoscie po anulowaniu rejestracji.')
-        if not ui.yes('Połączenie SSH', f'Przygotować {user}@{ip}?'): raise Cancel()
+                       'Do not confirm if fingerprints differ.')
+            require(ui.input('Confirm fingerprint', 'Enter fingerprint from trusted console (SHA256:...)') == fingerprint(hostkey), 'Fingerprint mismatch. Password was not sent.')
+        ui.message('SSH setup', f'Target: {user}@{ip}\n\n'
+                   'We will add the Ansible public key and test sudo with the same password. '
+                   'Sudo and SSH configuration are not modified.\n\n'
+                   'The access key may remain on the host if registration is cancelled.')
+        if not ui.yes('SSH connection', f'Prepare {user}@{ip}?'): raise Cancel()
         unlock(ui, create=True)
-        password = ui.input('Uwierzytelnianie', 'Haslo SSH i sudo konta '+user, secret=True)
-        ui.busy('Przygotowanie konta przez SSH...')
+        password = ui.input('Authentication', 'SSH and sudo password for '+user, secret=True)
+        ui.busy('Setting up the account over SSH...')
         data = register_ssh(ip,user,key,nonce,password,hostkey)
     else:
         def exchange():
-            print('\nSakura Ansible / Dodawanie serwera\n')
-            print('Skopiuj cały blok od python3 do SAKURA_PY włącznie.')
-            print('Wklej go do terminala nowego serwera jako zwykły użytkownik SSH (bez sudo).\n')
+            print('\nSakura Ansible / Add server\n')
+            print('Copy the entire block from python3 through SAKURA_PY.')
+            print('Paste it into the new server terminal as a non-root SSH user (without sudo).\n')
             print(registration_command(key,nonce))
-            print('\nWklej jedną linię SAKURA2:... z wyniku. Pusty Enter anuluje operację.')
-            return input('Kod: ').strip()
+            print('\nPaste the SAKURA2:... line from the output. Empty Enter cancels.')
+            return input('Code: ').strip()
         code = ui.external(exchange)
         if not code: raise Cancel()
         data = decode(code,nonce)
-        ip = data['ips'][ui.menu('Adres serwera',data['ips'])]
-    alias = valid_name(ui.input('Nowy serwer', 'Nazwa w inventory', data['hostname']))
-    require(not vault_path(alias).exists(), 'Istnieje juz plik Vault dla tej nazwy. Wybierz inna nazwe lub uporzadkuj host_vars.')
+        ip = data['ips'][ui.menu('Server address',data['ips'])]
+    alias = valid_name(ui.input('New server', 'Inventory name', data['hostname']))
+    require(not vault_path(alias).exists(), 'A Vault file already exists for this name. Choose another name or clean up host_vars.')
     env = select_env(ui)
     attrs = {'ansible_host':ip,'ansible_user':data['user']}
     if data['sudo_ws']: attrs['ansible_become_exe']='/usr/bin/sudo.ws'
     new = insert(old,alias,attrs,[OS_GROUPS[data['os']],env])
-    ui.message('Dane rejestracji', f'Host: {alias}\nAdres: {ip}\nUżytkownik: {data["user"]}\nSystem: {data["os"]} {data["version"]}\nŚrodowisko: {env}\n\nKlucz hosta SSH:\n{data["hostkey"]}')
-    if not ui.yes('Dodawanie',f'Dodać {alias} do inventory?'): raise Cancel()
-    ui.busy('Weryfikacja klucza hosta i SSH...')
+    ui.message('Registration details', f'Host: {alias}\nAddress: {ip}\nUser: {data["user"]}\nOS: {data["os"]} {data["version"]}\nEnvironment: {env}\n\nSSH host key:\n{data["hostkey"]}')
+    if not ui.yes('Add',f'Add {alias} to inventory?'): raise Cancel()
+    ui.busy('Verifying host key and SSH...')
     ssh_verify(ip,data['user'],data['hostkey'])
     unlock(ui, create=True)
     if password is None:
-        password = ui.input('Uwierzytelnianie', 'Haslo sudo konta '+data['user'], secret=True)
-    require(password and not any(c in password for c in '\r\n\0'), 'Nieprawidlowe haslo sudo.')
+        password = ui.input('Authentication', 'Sudo password for '+data['user'], secret=True)
+    require(password and not any(c in password for c in '\r\n\0'), 'Invalid sudo password.')
     encrypted = encrypt_password(password)
     password = None
     ui.busy('Ansible ping...')
     with tempfile.NamedTemporaryFile(mode='w',suffix='.ini',dir=ROOT) as f:
         f.write(new); f.flush()
         result=ansible_run(['ansible','-i',f.name,alias,'-m','ansible.builtin.ping'],timeout=45,capture_output=True)
-        require(result.returncode==0,'Ansible ping nie przeszedł. Inventory bez zmian.')
-        ui.busy('Sprawdzanie sudo przez Ansible (id -u)...')
+        require(result.returncode==0,'Ansible ping failed. Inventory unchanged.')
+        ui.busy('Checking sudo via Ansible (id -u)...')
         check_sudo(alias, f.name, encrypted)
-    ui.busy('Walidacja i zapis inventory...')
+    ui.busy('Validating and saving inventory...')
     path = save_vault(alias, encrypted)
     try:
         save(old,new)
@@ -910,36 +918,36 @@ def add_ui(ui):
         path.unlink()
         raise
     recorded = record_sudo_status(alias,parse(new)[1][alias],encrypted,'PASS')
-    ui.message('Dodano serwer',alias+' został zapisany.\nAnsible ping: PASS.\nSudo: PASS (uid=0).\nHaslo sudo zaszyfrowane w host_vars/'+alias+'/sakura-vault.yml.\nKopia inventory: backups/'+status_note(recorded))
+    ui.message('Server added',alias+' saved.\nAnsible ping: PASS.\nSudo: PASS (uid=0).\nSudo password encrypted in host_vars/'+alias+'/sakura-vault.yml.\nInventory backup: backups/'+status_note(recorded))
 
 
 def retest_sudo(ui, alias, rec):
     unlock(ui, create=True)
     encrypted = saved_ciphertext(alias)
-    ui.busy('Sprawdzanie zapisanego sudo (id -u)...')
+    ui.busy('Checking stored sudo (id -u)...')
     try:
         check_sudo(alias, INV, encrypted)
     except (ValueError, OSError, subprocess.SubprocessError):
         recorded = record_sudo_status(alias,rec,encrypted,'BLAD')
-        ui.message('Test sudo: BLAD', alias+'\nNie uzyskano potwierdzenia uid=0. Sprawdz SSH, sudo i haslo. Zapisane haslo pozostaje bez zmian.'+status_note(recorded))
+        ui.message('Sudo test: FAIL', alias+'\nCould not confirm uid=0. Check SSH, sudo and password. Stored password unchanged.'+status_note(recorded))
         return
     recorded = record_sudo_status(alias,rec,encrypted,'PASS')
-    ui.message('Test sudo: PASS', alias+'\nUzyskano uid=0. Zapisane haslo pozostaje bez zmian.'+status_note(recorded))
+    ui.message('Sudo test: PASS', alias+'\nObtained uid=0. Stored password unchanged.'+status_note(recorded))
 
 
 def sudo_ui(ui):
     while True:
         _,_,hosts=load()
         try:
-            alias=select_host(ui,'Haslo sudo / Vault',hosts,show_sudo=True)
+            alias=select_host(ui,'Sudo password / Vault',hosts,show_sudo=True)
         except Cancel:
             return
         rec=hosts[alias]
         vault,_,_=sudo_status(alias,rec)
         try:
             if vault == 'Zapisane':
-                action=ui.menu(alias,['Przetestuj zapisane haslo','Zmien haslo sudo','Szczegoly testu','Wroc'],
-                               hint='Ostatni wynik: '+sudo_status(alias,rec)[1])
+                action=ui.menu(alias,['Test stored password','Change sudo password','Test details','Back'],
+                               hint='Last result: '+access_label(sudo_status(alias,rec)[1]))
                 if action==0:
                     retest_sudo(ui,alias,rec)
                     continue
@@ -949,22 +957,22 @@ def sudo_ui(ui):
                 if action==3:
                     continue
             elif vault != 'Brak':
-                ui.message(alias,'Nieprawidlowy plik Vault. Nie zostanie nadpisany.')
+                ui.message(alias,'Invalid Vault file. Will not be overwritten.')
                 continue
             unlock(ui, create=True)
-            password=ui.input('Haslo sudo', 'Haslo konta administracyjnego na '+alias, secret=True)
-            require(password and not any(c in password for c in '\r\n\0'), 'Nieprawidlowe haslo sudo.')
+            password=ui.input('Sudo password', 'Administrative account password on '+alias, secret=True)
+            require(password and not any(c in password for c in '\r\n\0'), 'Invalid sudo password.')
             encrypted=encrypt_password(password)
             password=None
-            ui.busy('Sprawdzanie sudo przez Ansible (id -u)...')
+            ui.busy('Checking sudo via Ansible (id -u)...')
             check_sudo(alias, INV, encrypted)
             save_vault(alias, encrypted)
             recorded=record_sudo_status(alias,rec,encrypted,'PASS')
-            ui.message('Zapisano haslo sudo', alias+'\nSudo: PASS (uid=0).\nZaszyfrowany plik: host_vars/'+alias+'/sakura-vault.yml'+status_note(recorded))
+            ui.message('Sudo password saved', alias+'\nSudo: PASS (uid=0).\nEncrypted file: host_vars/'+alias+'/sakura-vault.yml'+status_note(recorded))
         except Cancel:
             continue
         except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as e:
-            ui.message('Blad',str(e))
+            ui.message('Error',str(e))
 
 
 def connection_changed(old, new):
@@ -975,15 +983,15 @@ def host_vars_moves(alias, name):
     if alias == name:
         return []
     root = ROOT/'host_vars'
-    require(not root.is_symlink(), 'host_vars jest dowiazaniem symbolicznym.')
+    require(not root.is_symlink(), 'host_vars is a symbolic link.')
     moves=[]
     for suffix in ('', '.yml', '.yaml', '.json'):
         source, target = root/(alias+suffix), root/(name+suffix)
         require(not target.exists() and not target.is_symlink(),
-                'Istnieje juz host_vars dla nowej nazwy. Nie nadpisuje danych.')
+                'host_vars already exists for the new name. Refusing to overwrite.')
         if source.exists() or source.is_symlink():
             require(not source.is_symlink() and (source.is_file() or source.is_dir()),
-                    'Nieobslugiwany plik host_vars. Zmien nazwe recznie.')
+                    'Unsupported host_vars file. Rename manually.')
             moves.append((source,target))
     return moves
 
@@ -992,31 +1000,31 @@ def verify_edit_target(ui, attrs):
     ip=valid_ip(attrs['ansible_host'])
     user=valid_user(attrs['ansible_user'])
     port=valid_port(attrs.get('ansible_port','22'))
-    ui.busy('Weryfikacja nowego polaczenia SSH...')
+    ui.busy('Verifying new SSH connection...')
     hostkey=scanned_key(ip,port)
     if not known_key(ip,hostkey,port):
-        ui.message('Weryfikacja tozsamosci SSH',
-                   f'Cel: {user}@{ip}:{port}\nOdcisk: {fingerprint(hostkey)}\n\n'
-                   'Porownaj na zaufanej konsoli serwera:\n'
+        ui.message('Verify SSH identity',
+                   f'Target: {user}@{ip}:{port}\nFingerprint: {fingerprint(hostkey)}\n\n'
+                   'Compare on a trusted server console:\n'
                    'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')
-        require(ui.input('Potwierdzenie odcisku','Wpisz odcisk SHA256 z konsoli')==fingerprint(hostkey),
-                'Odcisk niezgodny. Nie zmieniono inventory.')
-    ui.busy('Test klucza SSH i Pythona...')
+        require(ui.input('Confirm fingerprint','Enter SHA256 fingerprint from console')==fingerprint(hostkey),
+                'Fingerprint mismatch. Inventory unchanged.')
+    ui.busy('Testing SSH key and Python...')
     ssh_verify(ip,user,hostkey,port)
 
 
 def verify_effective_connection(alias, inventory, attrs):
     result=ansible_run(['ansible-inventory','-i',str(inventory),'--host',alias],
                        capture_output=True,timeout=30)
-    require(result.returncode==0, 'Nie mozna sprawdzic wynikowych zmiennych hosta.')
+    require(result.returncode==0, 'Could not check effective host variables.')
     effective=json.loads(result.stdout)
     for k in ('ansible_host','ansible_user','ansible_port'):
         expected=attrs.get(k,'22' if k=='ansible_port' else '')
         actual=effective.get(k,22 if k=='ansible_port' else '')
         require(str(actual)==str(expected),
-                'Zmienne host_vars lub grup nadpisuja '+k+'. Nie zmieniono inventory.')
+                'Host or group variables override '+k+'. Inventory unchanged.')
     require(effective.get('ansible_connection','ssh') in ('ssh','smart'),
-            'Edycja polaczenia jest dostepna tylko dla SSH.')
+            'Connection editing is available only for SSH.')
 
 
 def commit_host_edit(old, new, alias, name, changed=False, encrypted=None):
@@ -1070,15 +1078,15 @@ def commit_host_edit(old, new, alias, name, changed=False, encrypted=None):
 
 def edit_ui(ui):
     old,_,hosts=load()
-    alias=select_host(ui,'Wybierz serwer do edycji',hosts)
+    alias=select_host(ui,'Select server to edit',hosts)
     rec=hosts[alias]
     attrs=dict(rec['attrs'])
     local=attrs.get('ansible_connection')=='local'
-    name=valid_name(ui.input('Edycja '+alias,'Nazwa w inventory',alias))
+    name=valid_name(ui.input('Edit '+alias,'Inventory name',alias))
     if not local:
-        ip=ui.input('Edycja '+alias,'Adres IPv4 SSH',attrs.get('ansible_host',alias))
-        user=ui.input('Edycja '+alias,'Uzytkownik SSH',attrs.get('ansible_user',''))
-        port=valid_port(ui.input('Edycja '+alias,'Port SSH',attrs.get('ansible_port','22')))
+        ip=ui.input('Edit '+alias,'SSH IPv4 address',attrs.get('ansible_host',alias))
+        user=ui.input('Edit '+alias,'SSH user',attrs.get('ansible_user',''))
+        port=valid_port(ui.input('Edit '+alias,'Port SSH',attrs.get('ansible_port','22')))
         attrs['ansible_host']=valid_ip(ip)
         attrs['ansible_user']=valid_user(user)
         if port!=22 or 'ansible_port' in attrs:
@@ -1086,21 +1094,21 @@ def edit_ui(ui):
     envs=[g for g in rec['groups'] if g in ENV_GROUPS]
     env=select_env(ui,envs[0] if len(envs)==1 else 'test')
     groups=[g for g in rec['groups'] if g not in ENV_GROUPS]
-    require(groups,'Host nie ma grupy systemowej.')
+    require(groups,'Host has no OS group.')
     if name==alias and attrs==rec['attrs'] and envs==[env]:
-        ui.message('Edycja','Nie wprowadzono zmian.'); return
+        ui.message('Edit','No changes made.'); return
     new=insert(remove(old,alias),name,attrs,groups+[env])
     host_vars_moves(alias,name)
     changed=connection_changed(rec['attrs'],attrs)
-    details=f'Nazwa: {alias} -> {name}\nSrodowisko: {env}'
+    details=f'Name: {alias} -> {name}\nEnvironment: {env}'
     if not local:
-        details+=f'\nAdres: {attrs["ansible_host"]}\nUzytkownik: {attrs["ansible_user"]}\nPort: {attrs.get("ansible_port","22")}'
+        details+=f'\nAddress: {attrs["ansible_host"]}\nUser: {attrs["ansible_user"]}\nPort: {attrs.get("ansible_port","22")}'
     if name!=alias:
-        details+='\n\nhost_vars zostanie przeniesiony. Sprawdz playbooki wskazujace stara nazwe.'
+        details+='\n\nhost_vars will be moved. Check playbooks referencing the old name.'
     if changed:
-        details+='\n\nNowe polaczenie musi przejsc test SSH. Istniejacy klucz publiczny musi byc dostepny na koncie docelowym.'
-    ui.message('Podglad zmiany',details)
-    if not ui.yes('Edycja','Zapisac zmiane?'): return
+        details+='\n\nThe new connection must pass SSH tests. Existing public key must be available on the target account.'
+    ui.message('Review changes',details)
+    if not ui.yes('Edit','Save changes?'): return
     unlock(ui)
     encrypted=None
     if changed:
@@ -1108,27 +1116,27 @@ def edit_ui(ui):
         if vault_path(alias).exists() or vault_path(alias).is_symlink():
             saved_ciphertext(alias)
             unlock(ui,create=True)
-            password=ui.input('Haslo sudo','Haslo sudo dla nowych danych polaczenia',secret=True)
-            require(password and not any(c in password for c in '\r\n\0'), 'Nieprawidlowe haslo sudo.')
+            password=ui.input('Sudo password','Sudo password for the new connection',secret=True)
+            require(password and not any(c in password for c in '\r\n\0'), 'Invalid sudo password.')
             encrypted=encrypt_password(password)
             password=None
-    ui.busy('Test dostepu i zapis inventory...')
+    ui.busy('Testing access and saving inventory...')
     commit_host_edit(old,new,alias,name,changed,encrypted)
-    ui.message('Zapisano','Inventory zmienione. Kopia: backups/')
+    ui.message('Saved','Inventory updated. Backup: backups/')
 
 def delete_ui(ui):
     old,_,hosts=load()
-    alias=select_host(ui,'Wybierz serwer do usunięcia',hosts)
-    ui.message('Usuwanie',f'{alias}\n\nUsunięty zostanie wpis inventory i zapisane haslo Sakura Vault. Dostęp SSH pozostanie aktywny.')
-    if ui.yes('Usuwanie',f'Usunąć {alias} z inventory?'):
+    alias=select_host(ui,'Select server to remove',hosts)
+    ui.message('Remove',f'{alias}\n\nInventory entry and stored Sakura Vault password will be removed. SSH access remains active.')
+    if ui.yes('Remove',f'Remove {alias} from inventory?'):
         unlock(ui)
-        ui.busy('Walidacja i zapis inventory...')
+        ui.busy('Validating and saving inventory...')
         save(old,remove(old,alias))
         path=vault_path(alias)
         if path.exists():
             path.unlink()
         sudo_stamp_path(alias).unlink(missing_ok=True)
-        ui.message('Usunięto',alias+' usunięty z inventory. Kopia: backups/')
+        ui.message('Removed',alias+' removed from inventory. Backup: backups/')
 
 
 def test_host_access(alias, rec):
@@ -1148,43 +1156,43 @@ def test_host_access(alias, rec):
     except (ValueError,OSError,subprocess.SubprocessError):
         sudo='BLAD'
     if 'encrypted' in locals() and not record_sudo_status(alias,rec,encrypted,sudo):
-        sudo+=' (brak zapisu)'
+        sudo+=' (not saved)'
     return 'PASS',sudo
 
 
 def test_ui(ui):
     _,_,hosts=load()
     if not hosts:
-        ui.message('Testy dostepu','Brak serwerow w inventory.')
+        ui.message('Access tests','No servers in inventory.')
         return
-    alias=select_host(ui,'Test SSH i sudo',hosts,True)
+    alias=select_host(ui,'Test SSH and sudo',hosts,True)
     names=sorted(hosts) if alias=='all' else [alias]
-    if alias=='all' and not ui.yes('Test SSH i sudo',f'Sprawdzic wszystkie serwery ({len(names)})?'):
+    if alias=='all' and not ui.yes('Test SSH and sudo',f'Test all servers ({len(names)})?'):
         return
     rows=[]
     for i,name in enumerate(names,1):
-        ui.busy(f'Test {i}/{len(names)}: {name} (SSH i sudo)')
+        ui.busy(f'Test {i}/{len(names)}: {name} (SSH and sudo)')
         ssh,sudo=test_host_access(name,hosts[name])
-        rows.append(f'{name}: SSH {ssh} | sudo {sudo}')
-    ui.message('Wyniki testow dostepu','\n'.join(rows)+'\n\n'
-               'PASS sudo: uzyskano uid=0. POMIN: nieudany SSH.\n'
-               'Testy nie instaluja pakietow ani nie zmieniaja konfiguracji serwerow.')
+        rows.append(f'{name}: SSH {access_label(ssh)} | sudo {access_label(sudo)}')
+    ui.message('Access test results','\n'.join(rows)+'\n\n'
+               'Sudo PASS: obtained uid=0. SKIP: SSH failed.\n'
+               'Tests do not install packages or modify server configuration.')
 
 def tui(screen):
     # Resolve the source directory even when the launcher is a symlink.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from sakura_console import console
     ui = UI(screen)
-    options = ['Serwery', 'Dodaj serwer', 'Edytuj serwer', 'Usuń z inventory',
-               'Test SSH i sudo', 'Haslo sudo / Vault', 'Wyjście']
+    options = ['Servers', 'Add server', 'Edit server', 'Remove from inventory',
+               'Test SSH and sudo', 'Sudo password / Vault', 'Exit']
     actions = [browse, add_ui, edit_ui, delete_ui, test_ui, sudo_ui]
     console(ui, ROOT, actions, options, lambda: len(load()[2]), Cancel)
 
 
 def main():
-    require(os.geteuid()!=0,'Uruchom jako zwykły użytkownik Ansible, bez sudo.')
+    require(os.geteuid()!=0,'Run as the non-root Ansible user, without sudo.')
     for cmd in ('ansible','ansible-inventory','ansible-vault','ssh','ssh-keygen','ssh-keyscan'):
-        require(shutil.which(cmd),'Brak polecenia: '+cmd)
+        require(shutil.which(cmd),'Command not found: '+cmd)
     load()
     if sys.argv[1:] == ['--setup-vault']:
         setup_vault()
@@ -1192,12 +1200,12 @@ def main():
     if sys.argv[1:] == ['--check-vault']:
         check_vault()
         return
-    require(not sys.argv[1:], 'Uzycie: sakura-inventory.py [--setup-vault | --check-vault]')
+    require(not sys.argv[1:], 'Usage: sakura-inventory.py [--setup-vault | --check-vault]')
     curses.wrapper(tui)
 
 
 if __name__=='__main__':
     try: main()
     except (ValueError,OSError,KeyboardInterrupt,EOFError,curses.error) as e:
-        print('Błąd lub przerwanie:',str(e))
+        print('Error or interruption:',str(e))
         raise SystemExit(1)

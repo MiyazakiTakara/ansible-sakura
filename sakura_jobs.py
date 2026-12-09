@@ -1,0 +1,274 @@
+"""Named, opt-in reporting schedules. Existing daily timer is independent."""
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import uuid
+
+from sakura_report_html import local_time
+
+PREFIX = "sakura-ansible-job-"
+KINDS = {"daily": "Daily report", "health": "Diagnostics", "audit": "Update audit"}
+DAYS = {"daily": "*-*-*", "weekdays": "Mon..Fri *-*-*", "weekly": "Mon *-*-*"}
+MARKER = "# Managed by Sakura Ansible\n"
+IDENT = r"[a-f0-9]{12}"
+TARGET = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}"
+
+
+def validate(job):
+    from sakura_console import valid_time
+    if not re.fullmatch(IDENT, job["id"]):
+        raise ValueError("Invalid job ID.")
+    if job["task"] not in KINDS or job["frequency"] not in DAYS:
+        raise ValueError("Invalid task or frequency.")
+    if not re.fullmatch(TARGET, job["target"]):
+        raise ValueError("Choose one inventory host or group.")
+    if not 1 <= len(job["name"]) <= 64 or not job["name"].isprintable():
+        raise ValueError("Job name must contain 1–64 printable characters.")
+    valid_time(job["time"])
+    return job
+
+
+def job_path(store, ident):
+    from sakura_console import private_dir
+    if not re.fullmatch(IDENT, ident):
+        raise ValueError("Invalid job ID.")
+    return private_dir(store.base / "jobs") / (ident + ".json")
+
+
+def load_job(store, ident):
+    from sakura_console import private_read
+    job = validate(private_read(job_path(store, ident)))
+    if job["id"] != ident:
+        raise ValueError("Job ID mismatch.")
+    return job
+
+
+def jobs(store):
+    return [load_job(store, p.stem) for p in sorted(job_path(store, "000000000000").parent.glob("*.json"))]
+
+
+def save_job(store, job):
+    from sakura_console import atomic_json
+    atomic_json(job_path(store, job["id"]), validate(job))
+
+
+def inventory_command(store, *args):
+    env = dict(os.environ, ANSIBLE_CONFIG=str(store.root / "ansible.cfg"),
+               ANSIBLE_LOG_PATH="/dev/null", ANSIBLE_DEBUG="False", LC_ALL="C.UTF-8",
+               PYTHONWARNINGS="ignore:DSA is deprecated and support will be removed in a future release")
+    p = subprocess.run([*args], cwd=store.root, env=env, text=True,
+                       capture_output=True, timeout=60)
+    if p.returncode or p.stderr.strip():
+        raise ValueError("Inventory validation failed. Check inventory and Vault.")
+    return p.stdout
+
+
+def inventory_targets(store):
+    # Graph output contains names only, never host variables or secrets.
+    output = inventory_command(store, "ansible-inventory", "-i", str(store.root / "inventory.ini"), "--graph")
+    groups, hosts = set(), set()
+    for line in output.splitlines():
+        value = line.strip().rsplit("|--", 1)[-1]
+        if value.startswith("@") and value.endswith(":"):
+            name = value[1:-1]
+            if re.fullmatch(TARGET, name):
+                groups.add(name)
+        elif re.fullmatch(TARGET, value):
+            hosts.add(value)
+    # Ansible patterns cannot distinguish a colliding host/group name.
+    return sorted(groups - hosts), sorted(hosts - groups)
+
+
+def selected_hosts(store, task, target):
+    if task not in KINDS or not re.fullmatch(TARGET, target):
+        raise ValueError("Invalid task or inventory target.")
+    groups, hosts = inventory_targets(store)
+    if target not in groups + hosts:
+        raise ValueError("Target no longer exists or is ambiguous.")
+
+    def list_hosts(base):
+        result = inventory_command(store, "ansible", base, "-i", str(store.root / "inventory.ini"),
+                                   "--limit", target, "--list-hosts")
+        lines = result.splitlines()
+        match = re.fullmatch(r"\s*hosts \((\d+)\):\s*", lines[0]) if lines else None
+        names = {line.strip() for line in lines[1:] if line.strip()}
+        if not match or not names or len(names) != int(match[1]):
+            raise ValueError("No matching hosts for this task.")
+        return names
+
+    expected = list_hosts("all")
+    bases = ("linux", "ubuntu") if task == "daily" else ("linux",) if task == "health" else ("ubuntu",)
+    if any(list_hosts(base) != expected for base in bases):
+        raise ValueError("Not every selected host supports this task. Select a compatible host or group.")
+    return expected
+
+
+def unit_name(job):
+    return PREFIX + validate(job)["id"]
+
+
+def timer_properties(unit):
+    from sakura_console import systemctl
+    p = systemctl("show", unit + ".timer",
+                  "--property=LoadState,ActiveState,UnitFileState,NextElapseUSecRealtime",
+                  check=False)
+    props = dict(line.split("=", 1) for line in p.stdout.splitlines() if "=" in line)
+    if p.returncode and props.get("LoadState") != "not-found":
+        return {"error": (p.stderr.strip() or "systemd query failed")[:400]}
+    return props
+
+
+def next_local(value):
+    if not value or value in ("n/a", "0"):
+        return "Not scheduled"
+    p = subprocess.run(["date", "-d", value, "+%s"], text=True,
+                       capture_output=True, timeout=5, env=dict(os.environ, LC_ALL="C"))
+    if p.returncode:
+        return value
+    return local_time(dt.datetime.fromtimestamp(int(p.stdout), dt.timezone.utc).isoformat())
+
+
+def readable_status(unit):
+    from sakura_console import systemctl
+    props = timer_properties(unit)
+    if "error" in props:
+        return "Unavailable: " + props["error"]
+    if props.get("LoadState") == "not-found":
+        return "Not installed"
+    service = systemctl("show", unit + ".service",
+                        "--property=ActiveState,Result,ExecMainStatus,ExecMainStartTimestamp", check=False)
+    state = dict(line.split("=", 1) for line in service.stdout.splitlines() if "=" in line)
+    return "\n".join([
+        "Schedule: " + ("Active" if props.get("ActiveState") == "active" else "Inactive"),
+        "Start at boot: " + ("Enabled" if props.get("UnitFileState") == "enabled" else "Disabled"),
+        "Next run: " + next_local(props.get("NextElapseUSecRealtime")),
+        "Service: " + state.get("ActiveState", "unknown"),
+        "Last start: " + next_local(state.get("ExecMainStartTimestamp")),
+        "Last service result: " + (state.get("Result", "unknown") + " (exit " + state.get("ExecMainStatus", "?") + ")"
+                                    if state.get("ExecMainStartTimestamp") not in (None, "", "n/a", "0") else "No recorded execution"),
+    ])
+
+
+def unit_paths(job):
+    directory = Path.home() / ".config/systemd/user"
+    unit = unit_name(job)
+    paths = [directory / (unit + suffix) for suffix in (".service", ".timer")]
+    for path in paths:
+        if path.is_symlink() or (path.exists() and not path.read_text().startswith(MARKER)):
+            raise ValueError("Refusing to overwrite an unmanaged unit.")
+    return paths
+
+
+def install_job(store, job):
+    from sakura_console import atomic_text, unit_quote, systemctl, REPO
+    service, timer = unit_paths(job)
+    service.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    command = " ".join(unit_quote(v, True) for v in
+                       [sys.executable, REPO / "sakura_console.py", "--root", store.root,
+                        "--scheduled-job", job["id"]])
+    atomic_text(service, MARKER + "[Unit]\nDescription=Sakura Ansible reporting job\n"
+                "[Service]\nType=oneshot\nUMask=0077\nExecStart=" + command +
+                "\nTimeoutStartSec=40min\n")
+    atomic_text(timer, MARKER + "[Unit]\nDescription=Sakura Ansible report schedule\n"
+                "[Timer]\nOnCalendar=" + DAYS[job["frequency"]] + " " + job["time"] +
+                ":00 Europe/Warsaw\nPersistent=true\n[Install]\nWantedBy=timers.target\n")
+    systemctl("daemon-reload")
+
+
+def enable_job(store, job):
+    from sakura_console import check_key, systemctl
+    assert_disabled(job)
+    check_key(store.config())
+    p = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
+                       text=True, capture_output=True, timeout=10)
+    if p.returncode or p.stdout.strip() != "yes":
+        raise ValueError("Enable user linger before scheduling jobs.")
+    expected = selected_hosts(store, job["task"], job["target"])
+    report = store.run(job["task"], unattended=True, target=job["target"], title=job["name"])
+    if report["status"] in ("BŁĄD", "ERROR"):
+        raise ValueError("Unattended test failed. See Report history.")
+    for run in report["runs"]:
+        found = {host for event in run["events"] if event["type"] == "stats" for host in event["hosts"]}
+        if not expected.issubset(found):
+            raise ValueError("Unattended test did not cover all selected hosts.")
+    install_job(store, job)
+    try:
+        systemctl("enable", "--now", unit_name(job) + ".timer")
+        systemctl("restart", unit_name(job) + ".timer")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        systemctl("disable", "--now", unit_name(job) + ".timer", check=False)
+        raise
+
+
+def assert_disabled(job):
+    props = timer_properties(unit_name(job))
+    if "error" in props or (props.get("LoadState") != "not-found" and
+                            (props.get("ActiveState") != "inactive" or props.get("UnitFileState") == "enabled")):
+        raise ValueError("Disable the schedule before editing or deleting it.")
+
+
+def edit_job(ui, store, old=None):
+    old = old or {}
+    groups, hosts = inventory_targets(store)
+    targets = [("Group: " + x, x) for x in groups] + [("Host: " + x, x) for x in hosts]
+    if not targets:
+        raise ValueError("No selectable inventory targets.")
+    name = ui.input("Job", "Name", old.get("name", ""))
+    task = list(KINDS)[ui.menu("Task", list(KINDS.values()), start=list(KINDS).index(old.get("task", "daily")))]
+    target = targets[ui.menu("Target", [x[0] for x in targets],
+                            start=next((i for i, x in enumerate(targets) if x[1] == old.get("target")), 0))][1]
+    frequency = list(DAYS)[ui.menu("Frequency", ["Every day", "Monday–Friday", "Every Monday"],
+                                  start=list(DAYS).index(old.get("frequency", "daily")))]
+    when = ui.input("Schedule", "Time (Europe/Warsaw, HH:MM)", old.get("time", "07:00"))
+    job = validate({"id": old.get("id", uuid.uuid4().hex[:12]), "name": name, "task": task,
+                    "target": target, "frequency": frequency, "time": when})
+    expected = selected_hosts(store, task, target)
+    save_job(store, job)
+    ui.message("Saved", f"Job saved for {len(expected)} host(s). Enable it when ready; no schedule was started.")
+
+
+def jobs_ui(ui, store, show_report):
+    from sakura_console import systemctl
+    while True:
+        items = jobs(store)
+        index = ui.menu("Custom schedules", ["Add job"] + [
+            f'{j["name"]} | {j["target"]} | {j["frequency"]} {j["time"]}' for j in items] + ["Back"])
+        if index == 0:
+            edit_job(ui, store)
+            continue
+        if index > len(items):
+            return
+        job = items[index-1]
+        unit = unit_name(job)
+        action = ui.menu(job["name"], ["Run now", "Schedule status", "Enable schedule",
+                                      "Disable schedule", "Edit job", "Delete job", "Back"],
+                         hint=f'{KINDS[job["task"]]} | {job["target"]} | {job["time"]} Europe/Warsaw')
+        if action == 0:
+            selected_hosts(store, job["task"], job["target"])
+            ui.busy("Running report...")
+            show_report(ui, store.run(job["task"], target=job["target"], title=job["name"]))
+        elif action == 1:
+            ui.message("Schedule status", readable_status(unit))
+        elif action == 2:
+            ui.busy("Testing unattended access...")
+            enable_job(store, job)
+            ui.message("Schedule status", readable_status(unit))
+        elif action == 3:
+            unit_paths(job)
+            systemctl("disable", "--now", unit + ".timer")
+            ui.message("Schedule", "Disabled. A running report is not interrupted.")
+        elif action == 4:
+            assert_disabled(job)
+            edit_job(ui, store, job)
+        elif action == 5:
+            assert_disabled(job)
+            if ui.yes("Delete job", job["name"]):
+                for path in unit_paths(job):
+                    path.unlink(missing_ok=True)
+                systemctl("daemon-reload")
+                job_path(store, job["id"]).unlink()
+                ui.message("Deleted", "Job deleted. Reports remain in history.")

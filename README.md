@@ -38,6 +38,16 @@ Edycja serwera: zmień nazwę, adres IPv4, użytkownika, port SSH lub środowisk
 
 Menu „Test SSH i sudo” umożliwia sprawdzenie pojedynczego hosta lub wszystkich hostów. Test nie zmienia konfiguracji zdalnych maszyn. Przy błędzie SSH test sudo jest pomijany; brak hasła jest raportowany osobno. Wynik ostatniego wykonanego testu sudo jest zapamiętywany.
 
+## Custom schedules (English console)
+
+The existing daily report at 06:30 Europe/Warsaw remains unchanged. Open **Schedules → Custom schedules → Add job** to create a named diagnostics, update audit or combined report. Choose one inventory host or group and a daily, weekdays or Monday schedule. All selected hosts must support the selected task. Group membership is resolved again before each run, so new members are included automatically if their access works. A missing target produces a failed report rather than silently falling back to all hosts.
+
+Jobs are initially disabled. Select **Enable schedule** to test actual unattended SSH and sudo access before installing the user timer. **Run now** uses the interactive SSH environment. **Schedule status** displays the next run in Europe/Warsaw, boot activation and last service result. Disable a job before editing or deleting it. Deleting a job preserves previously generated reports.
+
+The local job definitions live in the private working directory `.sakura-automation/jobs/`, not in the repository. Each custom job has its own `sakura-ansible-job-<id>.timer` and service. Existing daily timer and SMTP settings are not migrated or replaced by updating the code. Schedule only reporting jobs; installing updates and rebooting are not available in custom schedules. Avoid overlapping schedules: the shared execution lock rejects simultaneous runs. A conflicting timer execution can be diagnosed via its systemd service status.
+
+The console, report layout and email subjects use English. Stored historical status values and Vault/inventory formats remain unchanged for backwards compatibility. Older diagnostic error notes and direct playbook output may still be in Polish.
+
 ## Zakładki Sakura Ansible
 
 Po uruchomieniu `sakura` przełączaj cztery zakładki strzałkami lewo/prawo. Góra/dół wybiera operację, Enter ją otwiera, Esc wraca z podmenu lub kończy aplikację na ekranie głównym. Wszystkie istniejące operacje na serwerach są w pierwszej zakładce.
