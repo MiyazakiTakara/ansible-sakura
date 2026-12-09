@@ -70,7 +70,7 @@
           loop: "{{ monitored_services }}"
           register: service_after
           until: service_after.rc == 0
-          retries: 5
+          retries: 36
           delay: 5
           changed_when: false
         - name: Sprawdz ponownie dpkg
