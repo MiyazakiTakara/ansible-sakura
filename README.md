@@ -1,6 +1,8 @@
-# Ansible Sakura
+# Sakura Ansible
 
-Małe narzędzie konsolowe do zarządzania inventory Ansible. Bez WWW, agentów, bazy danych i dodatkowych bibliotek Pythona.
+Zestaw narzędzi konsolowych do zarządzania inventory Ansible i wykonywania playbooków. Bez WWW, agentów i bazy danych. Plan automatyzacji i raportowania: [ROADMAP.md](ROADMAP.md).
+
+Nazwa produktu to Sakura Ansible. Nazwa repozytorium `ansible-sakura`, polecenia `sakura` i `sakura-update` oraz istniejące ścieżki konfiguracji i Vault pozostają bez zmian dla zgodności z wcześniejszymi instalacjami.
 
 ## Instalacja na Linux
 
