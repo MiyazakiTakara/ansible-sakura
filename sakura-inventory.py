@@ -492,7 +492,7 @@ data = [nonce, socket.gethostname(), pwd.getpwuid(os.getuid()).pw_name,
         ips, osinfo['ID'], osinfo.get('VERSION_ID', ''), hostkey[1], sudo_rs]
 code = base64.urlsafe_b64encode(json.dumps(data, separators=(',', ':')).encode()).decode().rstrip('=')
 print('\n' + '=' * 52)
-print('SAKURA INVENTORY | Przygotowanie zakonczone')
+print('SAKURA ANSIBLE | Przygotowanie zakonczone')
 print('Host: ' + data[1] + ' | Konto: ' + data[2])
 print('IPv4: ' + ', '.join(ips))
 print('\nSkopiuj ponizszy kod do aplikacji:\n')
@@ -665,7 +665,7 @@ class UI:
     def frame(self, title, footer):
         self.s.erase()
         h, w = self.s.getmaxyx()
-        self.put(0, 2, 'SAKURA / Inventory', self.accent)
+        self.put(0, 2, 'Sakura Ansible', self.accent)
         self.put(1, 2, '-' * max(0, w - 5))
         self.put(2, 2, title, curses.A_BOLD)
         self.put(h - 2, 2, '-' * max(0, w - 5))
@@ -869,7 +869,7 @@ def add_ui(ui):
         data = register_ssh(ip,user,key,nonce,password,hostkey)
     else:
         def exchange():
-            print('\nSAKURA / Dodawanie serwera\n')
+            print('\nSakura Ansible / Dodawanie serwera\n')
             print('Skopiuj cały blok od python3 do SAKURA_PY włącznie.')
             print('Wklej go do terminala nowego serwera jako zwykły użytkownik SSH (bez sudo).\n')
             print(registration_command(key,nonce))
