@@ -1,4 +1,4 @@
-"""Email-safe HTML presentation for stored Sakura Ansible reports."""
+"""Compact, email-safe presentation for stored Sakura Ansible reports."""
 import datetime as dt
 from html import escape
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -35,7 +35,10 @@ def e(value):
 
 
 def number(value):
-    return str(value) if type(value) is int and value >= 0 else "Brak danych"
+    return str(value) if type(value) is int and value >= 0 else "?"
+
+
+TASK_NAMES = {"health": "Diagnostyka", "audit": "Audyt aktualizacji"}
 
 
 def collect(report):
@@ -59,35 +62,17 @@ def collect(report):
             elif kind == "service":
                 row.setdefault("services", []).append(event["status"])
             elif kind in ("failure", "unreachable"):
-                row.setdefault("errors", []).append(
-                    task + ": " + ("niedostępny" if kind == "unreachable" else "błąd zadania"))
+                label = TASK_NAMES.get(task, task)
+                error = "niedostępny" if kind == "unreachable" else "błąd zadania"
+                row.setdefault("errors", []).append(label + ": " + error)
     return hosts, tasks
 
 
 def summary_value(hosts, field, key):
-    # A missing measurement must not be presented as a zero.
     values = [row.get(field, {}).get(key) for row in hosts.values()]
     if not values or any(type(v) is not int or v < 0 for v in values):
-        return "Brak pełnych danych"
+        return "?"
     return str(sum(values))
-
-
-def table(headers, rows):
-    return ('<table width="100%" cellpadding="0" cellspacing="0" '
-            'style="border-collapse:collapse;table-layout:fixed;font-size:14px;line-height:1.5">'
-            '<thead><tr>' + ''.join(
-                '<th scope="col" style="text-align:left;background:#f4eaf0;color:#633047;'
-                'padding:9px 10px;border-bottom:1px solid #d5bdca;overflow-wrap:anywhere">'
-                + e(h) + '</th>' for h in headers) +
-            '</tr></thead><tbody>' + ''.join(
-                '<tr>' + ''.join('<td style="vertical-align:top;padding:9px 10px;'
-                                  'border-bottom:1px solid #ded5db;overflow-wrap:anywhere">'
-                                  + cell + '</td>' for cell in row) + '</tr>' for row in rows) +
-            '</tbody></table>')
-
-
-def heading(title):
-    return '<h2 style="font-size:17px;margin:26px 0 10px;color:#71344f">' + e(title) + '</h2>'
 
 
 def disk_cell(health):
@@ -97,21 +82,114 @@ def disk_cell(health):
     if type(value) is not int or not 0 <= value <= 100:
         return "Brak danych"
     warn = health.get("warning") is True
-    # Keep the meter visible even when the mail client overrides all colors.
     filled = (value + 5) // 10
     if 0 < value < 100:
         filled = max(1, min(9, filled))
     meter = "■" * filled + "□" * (10 - filled)
-    return (f'<strong>{value}%'
-            + (" · ostrzeżenie" if warn else "") + '</strong><br>'
-            + '<span aria-hidden="true" style="font-family:monospace;font-size:12px;'
-              'letter-spacing:0;line-height:1.6">'
-            + meter + '</span>')
+    label = f"<strong>{value}% !</strong>" if warn else f"{value}%"
+    return (label + ' <span aria-hidden="true" style="font-family:monospace;'
+            'font-size:0.72em;letter-spacing:0">' + meter + '</span>')
+
+
+def service_cell(row):
+    # The diagnostic playbook checks three base services on each host.
+    services = {}
+    for value in row.get("services", []):
+        name, sep, state = value.partition(": ")
+        if sep:
+            services[name] = state
+    active = sum(state == "active" for state in services.values())
+    if not services:
+        return "?"
+    detail = f"{active}/{max(3, len(services))}"
+    bad = [name + ": " + state for name, state in sorted(services.items()) if state != "active"]
+    if len(services) < 3:
+        bad.append("brak pomiaru")
+    return detail + ("<br>" + "<br>".join(e(value) for value in bad) if bad else "")
+
+
+def row_issues(row, tasks):
+    errors = set(row.get("errors", []))
+    for task, stats in row.get("stats", {}).items():
+        for key, label in (("failures", "błędy"), ("unreachable", "niedostępny"),
+                           ("ignored", "ignorowane błędy"), ("rescued", "zadania ratunkowe")):
+            if stats.get(key):
+                errors.add(TASK_NAMES.get(task, task) + ": " + label)
+    missing = []
+    for task in sorted(tasks):
+        if task in TASK_NAMES and task not in row:
+            missing.append(TASK_NAMES[task] + ": brak pomiaru")
+    health = row.get("health", {})
+    audit = row.get("audit", {})
+    service_warning = ("health" in tasks and
+                       (len({s.partition(": ")[0] for s in row.get("services", [])}) != 3 or
+                        any(not s.endswith(": active") for s in row.get("services", []))))
+    warning = bool(missing or health.get("warning") or service_warning or
+                   audit.get("restart") or audit.get("ubuntu_security") or
+                   audit.get("symulacja_upgrade") or audit.get("kandydaci"))
+    rank = 0 if errors else 1 if warning else 2
+    return rank, sorted(errors) + missing
+
+
+def apt_cell(audit):
+    if not audit:
+        return "?"
+    return (number(audit.get("symulacja_upgrade")) + "/" + number(audit.get("kandydaci")) +
+            " · S" + number(audit.get("ubuntu_security")) +
+            " · H" + number(audit.get("held_candidates")))
+
+
+def restart_cell(audit):
+    value = audit.get("restart")
+    return "<strong>TAK</strong>" if value is True else "Nie" if value is False else "?"
+
+
+def fleet_table(hosts, tasks):
+    columns = [("Serwer", 28)]
+    if "health" in tasks:
+        columns += [("Dysk /", 23), ("Usługi", 13)]
+    if "audit" in tasks:
+        columns += [("APT", 25), ("Restart", 11)]
+    total = sum(width for _, width in columns)
+    parts = ['<table id="fleet" width="100%" cellpadding="0" cellspacing="0" '
+             'style="border-collapse:collapse;table-layout:fixed;font-size:0.9em;line-height:1.35">'
+             '<thead><tr>']
+    for label, width in columns:
+        parts.append(f'<th scope="col" width="{width * 100 // total}%" '
+                     'style="text-align:left;background:#f4eaf0;color:#633047;'
+                     'padding:5px 4px;border-bottom:1px solid #d5bdca;overflow-wrap:anywhere">'
+                     + e(label) + '</th>')
+    parts.append('</tr></thead><tbody>')
+    ordered = sorted(hosts.items(), key=lambda item: (row_issues(item[1], tasks)[0], item[0].casefold()))
+    for host, row in ordered:
+        rank, issues = row_issues(row, tasks)
+        label = e(host)
+        if rank == 0:
+            label = '<strong>BŁĄD · ' + label + '</strong>'
+        elif rank == 1:
+            label = '<strong>! ' + label + '</strong>'
+        if issues:
+            label += '<br>' + '<br>'.join(e(issue) for issue in issues)
+        cells = [label]
+        if "health" in tasks:
+            cells += [disk_cell(row.get("health")), service_cell(row)]
+        if "audit" in tasks:
+            audit = row.get("audit", {})
+            cells += [apt_cell(audit), restart_cell(audit)]
+        parts.append('<tr style="break-inside:avoid;page-break-inside:avoid">')
+        for index, cell in enumerate(cells):
+            tag = "th" if index == 0 else "td"
+            scope = ' scope="row"' if index == 0 else ""
+            parts.append(f'<{tag}{scope} style="text-align:left;font-weight:normal;vertical-align:top;'
+                         'padding:5px 4px;border-bottom:1px solid #ded5db;'
+                         'overflow-wrap:anywhere;word-break:break-word">' + cell + f'</{tag}>')
+        parts.append('</tr>')
+    parts.append('</tbody></table>')
+    return "".join(parts)
 
 
 def report_html(report):
     hosts, tasks = collect(report)
-    # A single-column layout with small tables works without media queries.
     status = report["status"]
     color, bg = {"OK": ("#205b43", "#edf6ef"),
                  "OSTRZEŻENIE": ("#805000", "#fff4dd"),
@@ -119,114 +197,57 @@ def report_html(report):
     sections = [
         '<!doctype html><html lang="pl"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1"></head>'
-        '<body style="margin:0;padding:12px;background:#f3eef2;color:#29232a;'
-        'font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5">'
+        '<body style="margin:0;padding:8px;background:#f3eef2;color:#29232a;'
+        'font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-        'style="max-width:680px;background:#ffffff;color:#29232a"><tr><td style="padding:20px">'
-        '<p style="font-size:14px;font-weight:bold;color:#8b3457;margin:0 0 12px">Sakura Ansible</p>'
-        '<h1 style="font-size:25px;line-height:1.2;margin:0 0 8px">' + e(report["title"]) + '</h1>'
-        '<p style="font-size:13px;color:#625661;margin:0 0 16px">' + e(local_time(report["finished"])) + '</p>'
-        f'<p style="padding:12px;background:{bg};color:{color};font-weight:bold;margin:0 0 16px">'
-        + e(status) + ' &nbsp;|&nbsp; ' + e(duration(report)) + '</p>'
+        'style="max-width:820px;background:#ffffff;color:#29232a"><tr><td style="padding:12px">'
+        '<p style="font-weight:bold;color:#8b3457;margin:0 0 4px">Sakura Ansible</p>'
+        '<h1 style="font-size:22px;line-height:1.2;margin:0 0 4px">' + e(report["title"]) + '</h1>'
+        '<p style="font-size:0.85em;color:#625661;margin:0 0 8px">' + e(local_time(report["finished"])) + '</p>'
+        f'<p style="padding:6px 8px;background:{bg};color:{color};font-weight:bold;margin:0 0 8px">'
+        + e(status) + ' · ' + e(duration(report)) + '</p>'
     ]
-    completed = sum(run["rc"] == 0 and any(x["type"] == "stats" for x in run["events"])
+    completed = sum(run["rc"] == 0 and any(x["type"] == "stats" and x["hosts"] for x in run["events"])
                     for run in report["runs"])
-    summary = [("Hosty w wynikach", str(len(hosts))),
-               ("Playbooki z kodem 0 i podsumowaniem", f'{completed}/{len(report["runs"])}')]
+    errors = sum(row_issues(row, tasks)[0] == 0 for row in hosts.values())
+    warnings = sum(row_issues(row, tasks)[0] == 1 for row in hosts.values())
+    sections.append('<p style="margin:0 0 5px"><strong>Hosty w wynikach: ' + str(len(hosts)) +
+                    '</strong> · Błędy: ' + str(errors) + ' · Ostrzeżenia: ' + str(warnings) +
+                    ' · Playbooki z kodem 0 i podsumowaniem: ' +
+                    f'{completed}/{len(report["runs"])}</p>')
     if "audit" in tasks:
-        summary += [("Kandydaci APT", summary_value(hosts, "audit", "kandydaci")),
-                    ("Ubuntu security", summary_value(hosts, "audit", "ubuntu_security")),
-                    ("Kandydaci objęci HOLD", summary_value(hosts, "audit", "held_candidates")),
-                    ("Aktualizowane w symulacji", summary_value(hosts, "audit", "symulacja_upgrade"))]
         restarts = [row.get("audit", {}).get("restart") for row in hosts.values()]
-        summary.append(("Wymagane restarty", str(sum(restarts)) if restarts and
-                        all(type(v) is bool for v in restarts) else "Brak pełnych danych"))
-    if report["status"] == "BŁĄD":
-        sections.append('<p style="color:#942c3d"><strong>Raport może być niepełny.</strong> '
-                        'Poniższe wartości dotyczą zebranych wyników.</p>')
-    sections.append(table(["Podsumowanie", "Wynik"], [(e(k), e(v)) for k, v in summary]))
-
-    notes = []
-    for host, row in sorted(hosts.items()):
-        health, audit = row.get("health", {}), row.get("audit", {})
-        for error in row.get("errors", []):
-            notes.append(f"{host}: {error}")
-        if health.get("warning"):
-            notes.append(f'{host}: ostrzeżenie o zajętości dysku ({health["root"]}%).')
-        if audit.get("restart") is True:
-            notes.append(f"{host}: wymagany restart systemu.")
-        if audit.get("symulacja_upgrade", 0):
-            notes.append(f'{host}: symulacja przewiduje {audit["symulacja_upgrade"]} aktualizacji.')
-        if audit.get("ubuntu_security", 0):
-            notes.append(f'{host}: kandydaci Ubuntu security: {audit["ubuntu_security"]}.')
-        if audit.get("kandydaci", 0) and not audit.get("symulacja_upgrade", 0):
-            notes.append(f'{host}: {audit["kandydaci"]} kandydatów APT, 0 aktualizacji w symulacji; sprawdź blokady lub odroczenia.')
-        for service in row.get("services", []):
-            if not service.endswith(": active"):
-                notes.append(f"{host}: {service}")
-        for task in sorted(tasks - set(row)):
-            if task in ("health", "audit"):
-                notes.append(f"{host}: brak pomiaru ({'diagnostyka' if task == 'health' else 'audyt'}).")
+        required = str(sum(restarts)) if restarts and all(type(v) is bool for v in restarts) else "?"
+        sections.append('<p style="margin:0 0 8px">APT: <strong>' +
+                        summary_value(hosts, "audit", "symulacja_upgrade") +
+                        '</strong> w symulacji / ' + summary_value(hosts, "audit", "kandydaci") +
+                        ' kandydatów · Security: ' + summary_value(hosts, "audit", "ubuntu_security") +
+                        ' · HOLD kandydatów: ' + summary_value(hosts, "audit", "held_candidates") +
+                        ' · Restarty: ' + required + '</p>')
+    if status == "BŁĄD":
+        sections.append('<p style="margin:4px 0"><strong>Raport może być niepełny.</strong> '
+                        'Liczba hostów dotyczy tylko zebranych wyników.</p>')
     for run in report["runs"]:
-        if run["rc"] or run.get("note"):
-            notes.append(f'{run["task"]}: kod wyjścia {run["rc"]}. ' + run.get("note", ""))
-    sections.append(heading("Wymaga uwagi"))
-    sections.append('<ul style="padding-left:20px;margin:0">' +
-                    ''.join('<li style="margin:4px 0">' + e(note) + '</li>' for note in notes) +
-                    '</ul>' if notes else '<p>Brak ostrzeżeń w zebranych wynikach.</p>')
-
+        if run["rc"] or run.get("note") or not any(x["type"] == "stats" and x["hosts"] for x in run["events"]):
+            sections.append('<p style="margin:4px 0"><strong>' + e(TASK_NAMES.get(run["task"], run["task"])) +
+                            ':</strong> kod ' + e(run["rc"]) + ' · ' +
+                            e(run.get("note") or ("Brak podsumowania" if not any(
+                                x["type"] == "stats" and x["hosts"] for x in run["events"]) else "Błąd wykonania")) +
+                            '</p>')
+    sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Serwery</h2>')
+    sections.append(fleet_table(hosts, tasks) if hosts else '<p>Brak pomiarów.</p>')
+    legend = ["! oznacza ostrzeżenie; ? = brak danych lub pomiaru.",
+              "Najpierw błędy, potem ostrzeżenia."]
     if "health" in tasks:
-        sections.append(heading("Dyski i podstawowe usługi"))
-        rows = []
-        for host, row in sorted(hosts.items()):
-            services = row.get("services", [])
-            active = sum(s.endswith(": active") for s in services)
-            detail = (f'{active}/{len(services)} aktywnych<br>' + '<br>'.join(e(s) for s in services)
-                      if services else "Brak danych")
-            rows.append((e(host), disk_cell(row.get("health")), detail))
-        sections.append(table(["Serwer", "Dysk /", "Usługi"], rows) if rows else '<p>Brak pomiarów.</p>')
-
+        legend.append("Usługi: aktywne / sprawdzane podstawowe (SSH, cron, journald). Nie jest to test aplikacji.")
     if "audit" in tasks:
-        sections.append(heading("Aktualizacje systemowe"))
-        rows = []
-        for host, row in sorted(hosts.items()):
-            a = row.get("audit")
-            if not a:
-                rows.append((e(host), "Brak danych", "Brak danych"))
-                continue
-            rows.append((e(host),
-                         'Kandydaci: <strong>' + number(a.get("kandydaci")) +
-                         '</strong><br>Symulacja: ' + number(a.get("symulacja_upgrade")) +
-                         '<br>Security: ' + number(a.get("ubuntu_security")),
-                         'HOLD (łącznie): ' + number(a.get("hold")) +
-                         '<br>HOLD wśród kandydatów: ' + number(a.get("held_candidates")) +
-                         '<br>Restart: <strong>' + ("TAK" if a.get("restart") is True else
-                                                    "NIE" if a.get("restart") is False else "Brak danych") + '</strong>'))
-        sections.append(table(["Serwer", "APT", "Blokady i restart"], rows) if rows else '<p>Brak pomiarów.</p>')
-        sections.append('<p style="font-size:12px;color:#625661">HOLD to liczba wszystkich jawnych blokad; '
-                        'nie musi odpowiadać liczbie zablokowanych kandydatów. Symulacja apt-get upgrade '
-                        'uwzględnia ograniczenia APT, w tym odroczenia. Ubuntu security obejmuje oficjalną '
-                        'kieszeń -security, nie pełny wykaz poprawek. Starsze raporty mogą nie zawierać '
-                        'liczby kandydatów objętych HOLD.</p>')
-
-    sections.append(heading("Wyniki wykonania"))
-    rows = []
-    for run in report["runs"]:
-        name = {"health": "Diagnostyka", "audit": "Audyt aktualizacji"}.get(run["task"], run["task"])
-        summaries = [event["hosts"] for event in run["events"] if event["type"] == "stats"]
-        if not summaries or not summaries[-1]:
-            rows.append((e(name), "Brak podsumowania", "Kod: " + e(run["rc"])))
-        else:
-            for host, s in sorted(summaries[-1].items()):
-                rows.append((e(name), e(host),
-                             f'OK: {number(s.get("ok"))}<br>Błędy: {number(s.get("failures"))}'
-                             f'<br>Niedostępne: {number(s.get("unreachable"))}'
-                             f'<br>Ignorowane: {number(s.get("ignored"))}<br>Kod: {e(run["rc"])}'))
-    sections.append(table(["Zadanie", "Serwer", "Wynik"], rows))
-    sections.append('<p style="font-size:12px;color:#625661;margin:24px 0 0;border-top:1px solid #ded5db;padding-top:12px">'
-                    'Start: ' + e(local_time(report["started"])) + '<br>'
-                    'Raport zawiera wybrane dane, nie pełne logi. Stan podstawowych usług systemd nie potwierdza '
-                    'gotowości aplikacji. Audyt nie instaluje pakietów.</p>'
+        legend.append("APT: plan/kandydaci · S = Ubuntu security · H = kandydaci objęci HOLD (nie wszystkie blokady).")
+        legend.append("Plan to apt-get upgrade w symulacji; może uwzględniać odroczenia. Security nie obejmuje wszystkich źródeł poprawek. Audyt nie instaluje pakietów.")
+    sections.append('<p style="font-size:0.82em;color:#625661;margin:9px 0 0">' +
+                    e(" ".join(legend)) + '</p>'
+                    '<p style="font-size:0.82em;color:#625661;margin:5px 0 0">'
+                    'Szczegóły zadań i pomiarów: Historia raportów w Sakura Ansible. '
+                    'Start: ' + e(local_time(report["started"])) + '</p>'
                     '</td></tr></table></td></tr></table></body></html>')
     return "".join(sections)
