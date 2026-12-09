@@ -325,7 +325,8 @@ def systemctl(*args, check=True):
     p = subprocess.run(["systemctl", "--user", *args], text=True,
                        capture_output=True, timeout=30)
     if check and p.returncode:
-        raise ValueError("systemctl --user: operacja nieudana. Sprawdź journalctl --user.")
+        detail = (p.stderr.strip() or p.stdout.strip() or "brak komunikatu")[:1500]
+        raise ValueError("systemctl --user " + " ".join(args) + f" (kod {p.returncode}):\n" + detail)
     return p
 
 
@@ -359,10 +360,10 @@ def install_timer(store, cfg):
                        [sys.executable, REPO / "sakura_console.py", "--root", store.root, "--scheduled"])
     atomic_text(service, marker + "[Unit]\nDescription=Sakura Ansible daily report\n"
                 "[Service]\nType=oneshot\nUMask=0077\n"
-                "WorkingDirectory=" + unit_quote(store.root) + "\nExecStart=" + command +
+                "ExecStart=" + command +
                 "\nTimeoutStartSec=40min\n")
     atomic_text(timer, marker + "[Unit]\nDescription=Sakura Ansible daily schedule\n"
-                "[Timer]\nOnCalendar=*-*-* " + when + ":00\nPersistent=true\n"
+                "[Timer]\nOnCalendar=*-*-* " + when + ":00 Europe/Warsaw\nPersistent=true\n"
                 "[Install]\nWantedBy=timers.target\n")
     systemctl("daemon-reload")
 
@@ -395,7 +396,7 @@ def schedule_action(ui, store, index):
         report = store.run(("daily", "health", "audit")[index])
         report_view(ui, report, lambda r: render(r) + "\n\nPoczta: " + r["delivery"]["status"])
     elif index == 3:
-        cfg["time"] = valid_time(ui.input("Harmonogram", "Godzina lokalna GG:MM", cfg["time"]))
+        cfg["time"] = valid_time(ui.input("Harmonogram", "Godzina Europe/Warsaw GG:MM", cfg["time"]))
         store.save(cfg)
         ui.message("Zapisano", "Godzina zapisana. Wybierz Włącz / zastosuj harmonogram, aby zastosować w systemd.")
     elif index == 4:
