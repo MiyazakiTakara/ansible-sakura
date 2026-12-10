@@ -73,7 +73,7 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaises(life.RetryableMailError):
                 core.send_mail(self.cfg, "subject", "body")
         with patch.object(core.smtplib, "SMTP") as smtp:
-            client = smtp.return_value.__enter__.return_value
+            client = smtp.return_value
             client.send_message.side_effect = smtplib.SMTPServerDisconnected("uncertain")
             with self.assertRaises(smtplib.SMTPServerDisconnected):
                 core.send_mail(self.cfg, "subject", "body")
@@ -162,3 +162,21 @@ class LifecycleTests(unittest.TestCase):
             send.assert_not_called()
         self.assertTrue(path.exists())
         self.assertEqual(self.store.config()["report_retention_days"], 90)
+
+    def test_scheduled_housekeeping_retries_only_when_enabled(self):
+        path, report = self.report()
+        cfg = {**self.cfg, "smtp_auto_retry": True}
+        report["delivery"] = {"status": "Błąd wysyłki: RetryableMailError",
+                              "retryable": True, "attempts": 1,
+                              "fingerprint": life.fingerprint(cfg),
+                              "retry_after": self.at.isoformat()}
+        core.atomic_json(path, report)
+        self.store.save(self.cfg)
+        with patch.object(core, "send_mail") as mail, \
+             patch.object(life, "utcnow", return_value=self.at), contextlib.redirect_stdout(io.StringIO()):
+            life.maintain(self.store)
+            mail.assert_not_called()
+            self.store.save(cfg)
+            life.maintain(self.store)
+            mail.assert_called_once()
+        self.assertEqual(self.store.load_report(path)["delivery"]["status"], "Wysłano")
