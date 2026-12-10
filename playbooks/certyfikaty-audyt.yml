@@ -1,0 +1,73 @@
+---
+- name: TLS certificate audit
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect TLS certificate audit
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            import datetime, socket, ssl
+            targets=cfg.get("targets",[])
+            if not targets: mark("NA")
+            for target in targets:
+                host = target.get("host","")
+                port = target.get("port",443)
+                if not isinstance(host,str) or not re.fullmatch(r"[A-Za-z0-9.-]{1,253}",host) or type(port) is not int or not 1<=port<=65535:
+                    mark("UNKNOWN"); continue
+                key=f"{host}:{port}"
+                try:
+                    with socket.create_connection((host,port),timeout=7) as sock:
+                        with ssl.create_default_context().wrap_socket(sock,server_hostname=host) as conn:
+                            cert=conn.getpeercert()
+                    days=int((ssl.cert_time_to_seconds(cert["notAfter"])-datetime.datetime.now(datetime.timezone.utc).timestamp())//86400)
+                    metrics[key+" days remaining"]=days
+                    if days<7: mark("ERROR")
+                    elif days<30: mark("WARNING")
+                except (OSError,ValueError,ssl.SSLError):
+                    metrics[key]="TLS verification or connection failed"
+                    mark("ERROR")
+            
+            
+            print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
+            
+        stdin: "{{ {'targets': sakura_tls_targets | default([])} | to_json }}"
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"

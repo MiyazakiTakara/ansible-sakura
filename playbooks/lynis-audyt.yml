@@ -1,0 +1,69 @@
+---
+- name: Lynis security audit
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect Lynis security audit
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            import shutil, tempfile
+            if not shutil.which("lynis"):
+                mark("NA"); metrics["Lynis"]="Not installed"
+            else:
+                with tempfile.TemporaryDirectory(prefix="sakura-lynis-") as directory:
+                    report=Path(directory)/"report.dat"
+                    rc,_=cmd("lynis","audit","system","--quick","--no-colors","--logfile",str(Path(directory)/"audit.log"),"--report-file",str(report),timeout=600)
+                    if rc or not report.is_file(): mark("ERROR")
+                    else:
+                        lines=read(report).splitlines()
+                        metrics["Warnings"]=sum(x.startswith("warning[]=") for x in lines)
+                        metrics["Suggestions"]=sum(x.startswith("suggestion[]=") for x in lines)
+                        scores=[x.split("=",1)[1] for x in lines if x.startswith("hardening_index=")]
+                        if scores and scores[-1].isdigit(): metrics["Hardening index"]=int(scores[-1])
+                        else: mark("UNKNOWN")
+                        if metrics["Warnings"]: mark("WARNING")
+            
+            
+            print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
+            
+        stdin: "{{ {} | to_json }}"
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"

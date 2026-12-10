@@ -1,0 +1,68 @@
+---
+- name: Configuration integrity audit
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect Configuration integrity audit
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            import hashlib, stat
+            baseline=cfg.get("baseline",{})
+            if not baseline: mark("NA")
+            for path,expected in baseline.items():
+                if not safe_name(path) or not path.startswith("/etc/") or not isinstance(expected,str) or not re.fullmatch(r"[0-9a-f]{64}",expected):
+                    mark("UNKNOWN"); continue
+                try:
+                    p=Path(path)
+                    if not p.is_file() or p.is_symlink() or p.stat().st_size>16*1024*1024:
+                        metrics[path]="Missing or unsupported file"; mark("WARNING"); continue
+                    digest=hashlib.sha256(p.read_bytes()).hexdigest()
+                    metrics[path]="Unchanged" if digest==expected else "Changed"
+                    if digest!=expected: mark("WARNING")
+                except OSError:
+                    metrics[path]="Read failed"; mark("UNKNOWN")
+            
+            
+            print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
+            
+        stdin: "{{ {'baseline': sakura_config_sha256 | default({})} | to_json }}"
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"
