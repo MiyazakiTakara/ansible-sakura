@@ -118,3 +118,9 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] Retencja z podglądem, ochroną nieudanych wysyłek i zachowaniem najnowszych raportów; domyślnie wyłączona.
 - [x] Ograniczone ponowienia jednoznacznych błędów sprzed wysłania SMTP; domyślnie wyłączone.
 - [ ] Odbiór migracji i polityki na kontrolerze, test rzeczywistej dostawy SMTP.
+
+## Zarządzanie hostami przez CLI
+
+- [x] Dodawanie przygotowanych hostów SSH, edycja, zmiana nazwy, test, zapis hasła sudo, usuwanie z inventory.
+- [x] Autouzupełnianie Bash: polecenia, opcje, hosty, grupy, playbooki, identyfikatory harmonogramów i klucze parametrów.
+- [ ] Odbiór rzeczywistych połączeń SSH i sudo na kontrolerze. Bootstrap przez hasło pozostaje dostępny w TUI.
