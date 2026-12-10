@@ -1,0 +1,124 @@
+---
+- name: Infrastructure discovery
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect Infrastructure discovery
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            
+            import shutil
+            def docker_rows():
+                if not shutil.which("docker"):
+                    return None
+                fmt="\x7b\x7bjson .\x7d\x7d"
+                rc,out=cmd("docker","-H","unix:///var/run/docker.sock","ps","-a","--format",fmt,timeout=20)
+                if rc: return None
+                result=[]
+                try:
+                    for line in out.splitlines():
+                        item=json.loads(line)
+                        name=item.get("Names","")
+                        state=item.get("State","")
+                        detail=item.get("Status","")
+                        if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",name):
+                            return None
+                        if state not in ("created","running","paused","restarting","removing","exited","dead") or not isinstance(detail,str):
+                            return None
+                        health="not configured"
+                        for word in ("unhealthy","healthy","health: starting"):
+                            if "("+word+")" in detail:
+                                health="starting" if word=="health: starting" else word
+                                break
+                        result.append((name,state,health))
+                    return result
+                except (ValueError,TypeError,AttributeError):
+                    return None
+            
+            rc,out=cmd("systemctl","list-unit-files","--type=service","--no-legend","--no-pager")
+            if rc:
+                mark("UNKNOWN")
+                units=[]
+            else:
+                known=r"(?:nginx|apache2|httpd|mysql|mariadb|postgresql(?:@[A-Za-z0-9_.-]+)?|php[0-9]+\.[0-9]+-fpm|php-fpm|wazuh-(?:agent|manager|indexer|dashboard)|stalwart-mail|librenms(?:-scheduler|-dispatcher)?|semaphore|cron|crond|docker|keycloak)\.service"
+                units=sorted({line.split()[0] for line in out.splitlines() if line.split() and re.fullmatch(known,line.split()[0])})
+            metrics["Detected service units"]=units
+            rc,out=cmd("ss","-H","-lnt")
+            ports=set()
+            if rc: mark("UNKNOWN")
+            else:
+                for line in out.splitlines():
+                    p=line.split()
+                    if len(p)>=4:
+                        port=p[3].rsplit(":",1)[-1]
+                        if port.isdigit() and 1<=int(port)<=65535: ports.add(int(port))
+            metrics["Listening TCP ports"]=sorted(ports)[:200]
+            if len(ports)>200: mark("WARNING")
+            names=set()
+            for folder,pattern in (("/etc/nginx/sites-enabled","*"),("/etc/nginx/conf.d","*.conf"),("/etc/apache2/sites-enabled","*.conf"),("/etc/httpd/conf.d","*.conf")):
+                for path in Path(folder).glob(pattern):
+                    try:
+                        if not path.is_file() or path.stat().st_size>1024*1024: continue
+                        for line in read(path).splitlines():
+                            parts=line.split("#",1)[0].split()
+                            if parts and parts[0] in ("server_name","ServerName","ServerAlias"):
+                                for candidate in parts[1:]:
+                                    candidate=candidate.rstrip(";").lower()
+                                    if "." in candidate and re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,251}[a-z0-9]",candidate):
+                                        names.add(candidate)
+                    except OSError: mark("UNKNOWN")
+            metrics["Candidate web names"]=sorted(names)[:100]
+            if len(names)>100: mark("WARNING")
+            if "docker.service" in units:
+                rows=docker_rows()
+                if rows is None:
+                    metrics["Docker discovery"]="Unavailable"
+                    mark("UNKNOWN")
+                else:
+                    metrics["Running containers"]=[n for n,s,h in rows if s=="running"][:200]
+                    if len(rows)>200: mark("WARNING")
+            metrics["Scope"]="Installed units and listeners, not application readiness"
+            
+            print(json.dumps({'status':status,'metrics':metrics}, ensure_ascii=True))
+        stdin: >-
+          {{ {} | to_json }}
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"

@@ -1,0 +1,89 @@
+---
+- name: Cron audit
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect Cron audit
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            
+            units=cfg.get("services",[])
+            if not isinstance(units,list) or not units:
+                metrics["Service checks"]="No units configured"
+                mark("UNKNOWN")
+                units=[]
+            for name in units:
+                if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service",name):
+                    mark("UNKNOWN")
+                    continue
+                service(name)
+            
+            def count_entries(path, system=False):
+                if not path.is_file() or path.stat().st_size>1024*1024: return None
+                count=0
+                for line in read(path).splitlines():
+                    line=line.strip()
+                    if not line or line.startswith("#") or re.match(r"[A-Za-z_][A-Za-z0-9_]*\s*=",line): continue
+                    if line.startswith("@") or len(line.split()) >= (7 if system else 6): count+=1
+                return count
+            total=0
+            files=0
+            unknown=0
+            for path,system in [(Path("/etc/crontab"),True)]+[(p,True) for p in Path("/etc/cron.d").glob("*") if re.fullmatch(r"[A-Za-z0-9_-]+",p.name)]+[(p,False) for folder in ("/var/spool/cron/crontabs","/var/spool/cron") for p in Path(folder).glob("*") if p.is_file()]:
+                try:
+                    count=count_entries(path,system)
+                    if count is None:
+                        if path.exists(): unknown+=1
+                        continue
+                    files+=1
+                    total+=count
+                except OSError: unknown+=1
+            metrics["Readable crontab files"]=files
+            metrics["Candidate scheduled entries"]=total
+            metrics["Unreadable or oversized files"]=unknown
+            if unknown: mark("UNKNOWN")
+            metrics["Scope"]="Entry count only, not successful job execution"
+            
+            print(json.dumps({'status':status,'metrics':metrics}, ensure_ascii=True))
+        stdin: >-
+          {{ {'services': sakura_cron_services | default(["cron.service"])} | to_json }}
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"

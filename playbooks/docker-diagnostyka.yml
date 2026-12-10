@@ -1,0 +1,106 @@
+---
+- name: Docker diagnostics
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect Docker diagnostics
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            
+            import shutil
+            def docker_rows():
+                if not shutil.which("docker"):
+                    return None
+                fmt="\x7b\x7bjson .\x7d\x7d"
+                rc,out=cmd("docker","-H","unix:///var/run/docker.sock","ps","-a","--format",fmt,timeout=20)
+                if rc: return None
+                result=[]
+                try:
+                    for line in out.splitlines():
+                        item=json.loads(line)
+                        name=item.get("Names","")
+                        state=item.get("State","")
+                        detail=item.get("Status","")
+                        if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",name):
+                            return None
+                        if state not in ("created","running","paused","restarting","removing","exited","dead") or not isinstance(detail,str):
+                            return None
+                        health="not configured"
+                        for word in ("unhealthy","healthy","health: starting"):
+                            if "("+word+")" in detail:
+                                health="starting" if word=="health: starting" else word
+                                break
+                        result.append((name,state,health))
+                    return result
+                except (ValueError,TypeError,AttributeError):
+                    return None
+            
+            service("docker.service")
+            rows=docker_rows()
+            expected=cfg.get("containers",[])
+            if not isinstance(expected,list) or any(not isinstance(n,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",n) for n in expected):
+                mark("UNKNOWN")
+                expected=[]
+            if rows is None:
+                metrics["Containers"]="Local Docker query failed"
+                mark("ERROR")
+            else:
+                metrics["Container count"]=len(rows)
+                metrics["Running count"]=sum(state=="running" for _,state,_ in rows)
+                metrics["Container states"]=[name+" "+state+" "+health for name,state,health in rows[:200]]
+                by_name={name:(state,health) for name,state,health in rows}
+                missing=[name for name in expected if name not in by_name]
+                stopped=[name for name in expected if name in by_name and by_name[name][0]!="running"]
+                unhealthy=[name for name,state,health in rows if health=="unhealthy" or state=="dead"]
+                metrics["Expected containers missing"]=missing
+                metrics["Expected containers not running"]=stopped
+                metrics["Unhealthy or dead containers"]=unhealthy[:200]
+                if missing or stopped or unhealthy: mark("ERROR")
+                if len(rows)>200 or any(state=="restarting" or health=="starting" for _,state,health in rows): mark("WARNING")
+                if not expected:
+                    metrics["Expected containers"]="Not configured, stopped containers are not failures"
+                    mark("UNKNOWN")
+            
+            print(json.dumps({'status':status,'metrics':metrics}, ensure_ascii=True))
+        stdin: >-
+          {{ {'containers': sakura_docker_containers | default([])} | to_json }}
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"
