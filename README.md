@@ -262,3 +262,19 @@ New diagnostics (all manual reports and included in `check` when their parameter
 | cron-audyt.yml | Explicit cron/crond service state and count of candidate entries in common crontab locations |
 
 Use `sakura config schema --playbook NAME.yml` to see the fields. Stalwart probes only connect to loopback; they do not send mail, authenticate, or test STARTTLS. Set `sakura_stalwart_ports` and `sakura_stalwart_tls_host` explicitly. Docker uses the local Unix socket and does not print container commands or secrets. PHP checks syntax, not a FastCGI response. Cron counts candidate entries without showing commands or asserting job success. A missing endpoint or expected container list is incomplete, not a pass. No schedules are enabled or newly approved by this change.
+
+
+### Reviewed diagnostic schedules
+
+The scheduler now supports thirteen additional diagnostics that have been exercised on the fleet, alongside the existing diagnostics and detailed update audit. Use `sakura playbooks` to see the current allowlist. Example:
+
+```bash
+sakura createtask --name "TLS check" --playbook certyfikaty-audyt.yml --target example-host --frequency daily --time 07:15
+sakura runtask "TLS check"
+sakura enabletask "TLS check"
+sakura status
+```
+
+Creating a task saves it disabled. Enabling runs the existing unattended test and refuses an error result. Warnings are allowed. The schedule uses the existing dedicated SSH key, report history and SMTP configuration. A test or scheduled execution can send email. Every execution revalidates the exact current inventory scope and required parameters; certificate and application checks require explicit valid settings for every selected host. Missing settings cause an error report without executing the playbook. A group target follows current inventory membership; choose a specific host for fixed scope. Avoid overlapping run times because Sakura's existing single-job lock rejects simultaneous runs.
+
+The thirteen new choices are extended diagnostics, journal, OOM, systemd, SSH, sudo, listening ports, Wazuh agent, TLS certificates, Nginx, MySQL/MariaDB, Wazuh manager and GLPI. LibreNMS requires a validated poller freshness check first. Discovery, six newly added application checks, destructive/administrative operations and unverified checks remain manual-only. No timer is created or enabled by the code update itself.

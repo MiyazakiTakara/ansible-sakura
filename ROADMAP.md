@@ -100,3 +100,8 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] CLI `sakura discover --target linux`, propozycje brakujących parametrów bez automatycznego zapisu.
 - [x] Apache, Stalwart, Semaphore, Docker, PHP-FPM i cron: pliki diagnostyczne, parametry i raportowanie.
 - [ ] Odbiór nowych audytów na rzeczywistych hostach, weryfikacja adresów i oczekiwanych usług oraz dopuszczenie sprawdzonych kontroli do harmonogramów.
+
+## Harmonogramy sprawdzonych audytów
+
+- [x] Rozszerzenie istniejącego mechanizmu o 13 audytów sprawdzonych na flocie; kontrola zakresu i wymaganych parametrów przed wykonaniem, bez operacji administracyjnych.
+- [ ] Odbiór tworzenia, ręcznego uruchomienia i włączenia nowego harmonogramu na kontrolerze. Pozostałe kontrole po odbiorze.

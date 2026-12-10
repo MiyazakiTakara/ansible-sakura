@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import sakura_console as core
 import sakura_playbooks as pb
+from sakura_jobs import REVIEWED_REPORTS
 from sakura_report_html import (OPERATIONS_TASKS, OPERATIONS_READ_ONLY,
                                 OPERATIONS_CONTROLLED, collect, report_html)
 from sakura_report_tui import host_detail
@@ -42,7 +43,7 @@ class OperationsTests(unittest.TestCase):
                 self.assertEqual(args["allow_production"], mode == "Apply")
         for filename, kind in core.playbook_choices():
             if filename in OPERATIONS_TASKS:
-                self.assertIsNone(kind)
+                self.assertEqual(kind, filename if filename in REVIEWED_REPORTS else None)
 
     def test_reports_require_measurements_and_honor_result(self):
         name = "systemd-audyt.yml"

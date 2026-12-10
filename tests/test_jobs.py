@@ -195,5 +195,80 @@ class JobsTests(unittest.TestCase):
         self.assertEqual(display_delivery("Wysłano"), "Sent")
 
 
+    def test_reviewed_allowlist_never_contains_mutating_or_unaccepted_tasks(self):
+        from sakura_report_html import OPERATIONS_READ_ONLY, OPERATIONS_CONTROLLED
+        self.assertEqual(len(jobs.REVIEWED_REPORTS), 13)
+        self.assertTrue(jobs.REVIEWED_REPORTS.keys() <= OPERATIONS_READ_ONLY)
+        self.assertFalse(jobs.REVIEWED_REPORTS.keys() & OPERATIONS_CONTROLLED)
+        choices = dict(jobs.playbook_choices())
+        for name in jobs.REVIEWED_REPORTS:
+            self.assertEqual(choices[name], name)
+            self.assertEqual(core.TASKS[name][1], name)
+        for name in ("infrastruktura-discover.yml", "librenms-diagnostyka.yml",
+                     "apache-diagnostyka.yml", "lynis-audyt.yml", "backup-weryfikacja.yml",
+                     "aktualizacje-dnf.yml", "usluga-restart.yml", "restart-kontrolowany.yml"):
+            self.assertIsNone(choices[name])
+            with self.assertRaises(ValueError):
+                jobs.validate(dict(self.job, task=name))
+
+    @unittest.skipUnless(shutil.which("ansible-playbook"), "Ansible not installed")
+    def test_reviewed_scope_requires_config_for_every_host(self):
+        import sakura_parameters as params
+        self.assertEqual(jobs.selected_hosts(self.store, "oom-audyt.yml", "linux"),
+                         {"node-a", "node-b", "node-c"})
+        name = "certyfikaty-audyt.yml"
+        with self.assertRaisesRegex(ValueError, "configure sakura_tls_targets"):
+            jobs.selected_hosts(self.store, name, "ubuntu")
+        params.set_values(self.store, "node-a", {
+            "sakura_tls_targets": [{"host": "example.invalid", "port": 443}]})
+        self.assertEqual(jobs.selected_hosts(self.store, name, "node-a"), {"node-a"})
+        with self.assertRaisesRegex(ValueError, "node-b"):
+            jobs.selected_hosts(self.store, name, "ubuntu")
+
+    def test_required_settings_are_revalidated_on_every_execution(self):
+        name = "certyfikaty-audyt.yml"
+        with patch.object(core, "selected_hosts", side_effect=ValueError("node-a: configure sakura_tls_targets")), \
+             patch.object(self.store, "run_one") as execute:
+            report = self.store.run(name, unattended=True, target="node-a")
+        self.assertEqual(report["status"], "BŁĄD")
+        self.assertIn("configure sakura_tls_targets", json.dumps(report))
+        execute.assert_not_called()
+
+    def test_reviewed_job_uses_filename_in_report_and_keeps_scope(self):
+        name = "oom-audyt.yml"
+        result = {"task": name, "rc": 0, "events": [
+            {"type": "operations", "host": "node-a", "status": "OK",
+             "metrics": {"OOM kills last 24h": 0}},
+            {"type": "stats", "hosts": {"node-a": {"ok": 2}}}], "note": ""}
+        with patch.object(core, "selected_hosts", return_value={"node-a"}), \
+             patch.object(self.store, "run_one", return_value=result) as execute:
+            report = self.store.run(name, unattended=True, target="node-a", title="OOM check")
+        execute.assert_called_once_with(name, self.store.config(), True, target="node-a")
+        self.assertEqual(report["status"], "OK")
+        self.assertIn("OOM kills last 24h", core.render(report))
+        self.assertIn("OOM kills last 24h", core.report_html(report))
+        with self.assertRaises(ValueError):
+            self.store.run(name, unattended=True)
+
+    def test_reviewed_runner_pins_non_mutating_flags(self):
+        name = "oom-audyt.yml"
+        with patch.object(core.shutil, "which", return_value="/usr/bin/ansible-playbook"), \
+             patch.object(core, "check_key", return_value=self.root / "key"), \
+             patch.object(core.subprocess, "Popen") as process:
+            process.return_value.wait.return_value = 0
+            self.store.run_one(name, self.store.config(), True, target="node-a")
+            argv = process.call_args.args[0]
+            self.assertEqual(argv[argv.index("--limit") + 1], "node-a")
+            self.assertIn(str(core.REPO / "playbooks" / name), argv)
+            flags = [json.loads(argv[i+1]) for i, v in enumerate(argv) if v == "-e"]
+            self.assertIn({"sakura_apply": False, "allow_production": False}, flags)
+            self.assertTrue(any("ansible_ssh_private_key_file" in flag for flag in flags))
+            process.return_value.wait.assert_called_once_with(timeout=900)
+            with self.assertRaises(ValueError):
+                self.store.run_one(name, self.store.config(), True, target="node-a",
+                                   extra_args=["-e", "sakura_apply=true"])
+            self.assertEqual(process.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
