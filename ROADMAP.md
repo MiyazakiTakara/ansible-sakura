@@ -106,6 +106,12 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] Rozszerzenie istniejącego mechanizmu o 13 audytów sprawdzonych na flocie; kontrola zakresu i wymaganych parametrów przed wykonaniem, bez operacji administracyjnych.
 - [ ] Odbiór tworzenia, ręcznego uruchomienia i włączenia nowego harmonogramu na kontrolerze. Pozostałe kontrole po odbiorze.
 
+## Kontrole przed i po pracach administracyjnych
+
+- [x] `sakura preflight` bez zmian na hostach, integracja skonfigurowanych kontroli przed i po Apply aktualizacji oraz restartu.
+- [x] Blokada Apply przy niepełnym pomiarze, pojedynczy host, raport Before/After, bez automatycznego rollbacku.
+- [ ] Odbiór preflight na Akademii i rzeczywisty test Apply wyłącznie w środowisku testowym.
+
 ## Poświadczenia SMTP i historia raportów
 
 - [x] Szyfrowanie hasła SMTP istniejącym kluczem Vault, migracja i weryfikacja bez wysyłki maila.

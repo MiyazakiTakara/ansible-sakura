@@ -460,6 +460,8 @@ def parser():
     ping.add_argument("--target", default="linux")
     discover = sub.add_parser("discover", help="discover infrastructure and propose missing parameters")
     discover.add_argument("--target", default="linux")
+    preflight = sub.add_parser("preflight", help="check configured applications before maintenance without changing servers")
+    preflight.add_argument("--target", default="linux")
     scan = sub.add_parser("check", help="run controller, syntax and safe fleet diagnostics")
     scan.add_argument("--target", default="linux")
     scan.add_argument("--local", action="store_true", help="controller and syntax checks only")
@@ -550,6 +552,9 @@ def main(root, inventory_api, argv=None):
     if args.command == "discover":
         from sakura_discovery import discover
         return discover(store, args.target)
+    if args.command == "preflight":
+        from sakura_maintenance_gate import preflight
+        return preflight(store, args.target)
     if args.command == "check":
         return check(store, args, inventory_api)
     if args.command == "ping":
