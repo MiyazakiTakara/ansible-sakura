@@ -239,3 +239,26 @@ sakura config reset example-host sakura_glpi_url
 All examples use placeholders. The editor manages only `host_vars/<host>/zz-sakura-playbooks.json` in the working inventory. Existing Vault files and unrelated variables are left untouched. The file is private (mode 600); prior managed settings are backed up in `.sakura-automation/parameter-backups/`. A standalone host_vars file with the same alias must be moved manually into the corresponding host directory before editing; Sakura does not automatically migrate or overwrite it. Symlinks and unsafe directory permissions are rejected. The effective Ansible variables are checked after each write and the managed file is rolled back on failure, including when a later-precedence setting overrides the intended value. A reset removes only the managed value; other inventory sources may supply a default.
 
 Only the defined playbook settings are supported, never passwords, SSH connection variables or Apply flags. Do not put credentials or access tokens into endpoint paths; URLs containing credentials, query strings, fragments or templates are rejected. `config list` shows key names and source/status only; `config show` displays validated settings and may contain internal paths and endpoint names. CLI arguments may be recorded in shell history. Existing manually configured values may be overridden by an explicit managed setting, without altering the source file. Configuration is per host; each host is saved independently. A change does not run a playbook, enable a schedule, or modify any target host. It checks syntax/type and inventory resolution, not endpoint availability, paths, services or backup safety. Test the applicable diagnostics using `sakura run` or `sakura check`. Review existing managed parameters if you re-register a deleted inventory alias, since host_vars are retained by inventory removal.
+
+
+### Infrastructure discovery and additional diagnostics
+
+```bash
+sakura discover --target linux
+sakura discover --target example-host
+```
+
+Discovery runs the read-only `infrastruktura-discover.yml` through the existing runner. It prints selected installed systemd service names, local TCP listener ports, candidate web names from common enabled vhost directories, and running local Docker container names (if Docker is detected). It never prints raw configuration, container environment or command output. It does not scan other hosts or save inventory, send mail or persist a report. A failed or partial host measurement yields no configuration proposal. It prints candidate `sakura config set-many` commands for missing settings only; review these before execution. Installed units or currently running containers do not establish which components are required. Multiple web names, reverse proxies, custom configuration directories and containers can require manual endpoint selection. The generated commands are suggestions, not approval of any operation. Existing settings are not included in proposals; review any changes since discovery before copying a command.
+
+New diagnostics (all manual reports and included in `check` when their parameters are configured):
+
+| Playbook | Scope |
+|---|---|
+| apache-diagnostyka.yml | Configtest, expected service state, configured HTTP(S) endpoint |
+| stalwart-diagnostyka.yml | Mail service state and explicitly selected local SMTP/IMAP greetings; implicit TLS 465/993 verifies the configured server name with the system trust store |
+| semaphore-diagnostyka.yml | Expected service state and explicit HTTP(S) endpoint (may be a container-backed panel) |
+| docker-diagnostyka.yml | Local Docker daemon and selected expected container names, status and health; stopped optional containers are not failures |
+| php-diagnostyka.yml | Configured PHP-FPM units, config syntax and configured pool names |
+| cron-audyt.yml | Explicit cron/crond service state and count of candidate entries in common crontab locations |
+
+Use `sakura config schema --playbook NAME.yml` to see the fields. Stalwart probes only connect to loopback; they do not send mail, authenticate, or test STARTTLS. Set `sakura_stalwart_ports` and `sakura_stalwart_tls_host` explicitly. Docker uses the local Unix socket and does not print container commands or secrets. PHP checks syntax, not a FastCGI response. Cron counts candidate entries without showing commands or asserting job success. A missing endpoint or expected container list is incomplete, not a pass. No schedules are enabled or newly approved by this change.
