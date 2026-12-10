@@ -62,7 +62,7 @@
             units=cfg.get("services",[])
             if not units:
                 metrics["Service checks"]="No units configured"
-                mark("UNKNOWN")
+                metrics["Service checks"]="Optional service checks not configured"
             for name in units:
                 if not safe_name(name) or not name.endswith(".service"): mark("UNKNOWN"); continue
                 service(name)
@@ -73,7 +73,8 @@
             
             print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
             
-        stdin: "{{ {'services': sakura_glpi_services | default([]), 'url': sakura_glpi_url | default(''), 'expected': sakura_glpi_http_codes | default([200])} | to_json }}"
+        stdin: >-
+          {{ {'services': sakura_glpi_services | default([]), 'url': sakura_glpi_url | default(''), 'expected': sakura_glpi_http_codes | default([200])} | to_json }}
       register: sakura_result
       changed_when: false
       check_mode: false

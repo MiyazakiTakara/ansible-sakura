@@ -66,15 +66,32 @@
             for name in units:
                 if not safe_name(name) or not name.endswith(".service"): mark("UNKNOWN"); continue
                 service(name)
-            metrics["Poller freshness"]="Not established by service state"
-            mark("UNKNOWN")
+            import time
+            path=cfg.get("heartbeat","")
+            max_age=cfg.get("max_age",900)
+            if not safe_name(path) or not path.startswith("/") or type(max_age) is not int or not 1<=max_age<=86400:
+                metrics["Poller heartbeat"]="Successful-run marker not configured"
+                mark("UNKNOWN")
+            else:
+                try:
+                    p=Path(path)
+                    if not p.is_file(): raise OSError()
+                    age=int(time.time()-p.stat().st_mtime)
+                    metrics["Poller heartbeat age seconds"]=age
+                    metrics["Poller heartbeat maximum age seconds"]=max_age
+                    if age<0: mark("UNKNOWN")
+                    elif age>max_age: mark("WARNING")
+                except OSError:
+                    metrics["Poller heartbeat"]="Marker missing or unreadable"
+                    mark("UNKNOWN")
             
             http_check()
             
             
             print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
             
-        stdin: "{{ {'services': sakura_librenms_services | default(["librenms.service"]), 'url': sakura_librenms_url | default(''), 'expected': sakura_librenms_http_codes | default([200])} | to_json }}"
+        stdin: >-
+          {{ {'services': sakura_librenms_services | default(["librenms.service"]), 'url': sakura_librenms_url | default(''), 'expected': sakura_librenms_http_codes | default([200]), 'heartbeat': sakura_librenms_poller_heartbeat | default(''), 'max_age': sakura_librenms_poller_heartbeat_max_age | default(900)} | to_json }}
       register: sakura_result
       changed_when: false
       check_mode: false

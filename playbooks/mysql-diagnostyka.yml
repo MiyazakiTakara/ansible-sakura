@@ -41,8 +41,13 @@
                 return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
             units=cfg.get("services",[])
             if not units:
-                metrics["Service checks"]="No units configured"
-                mark("UNKNOWN")
+                for candidate in ("mysql.service","mariadb.service"):
+                    rc, loaded = cmd("systemctl","show","-p","LoadState","--value",candidate)
+                    if rc==0 and loaded.strip()=="loaded":
+                        units.append(candidate)
+                if not units:
+                    metrics["Service checks"]="No MySQL/MariaDB unit found"
+                    mark("UNKNOWN")
             for name in units:
                 if not safe_name(name) or not name.endswith(".service"): mark("UNKNOWN"); continue
                 service(name)
@@ -53,7 +58,8 @@
             
             print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
             
-        stdin: "{{ {'services': sakura_mysql_services | default([]), 'url': sakura_mysql_url | default(''), 'expected': sakura_mysql_http_codes | default([200])} | to_json }}"
+        stdin: >-
+          {{ {'services': sakura_mysql_services | default([]), 'url': sakura_mysql_url | default(''), 'expected': sakura_mysql_http_codes | default([200])} | to_json }}
       register: sakura_result
       changed_when: false
       check_mode: false

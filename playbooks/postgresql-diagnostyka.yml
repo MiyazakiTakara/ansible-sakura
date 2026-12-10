@@ -56,7 +56,8 @@
             
             print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
             
-        stdin: "{{ {'services': sakura_postgresql_services | default(["postgresql.service"]), 'url': sakura_postgresql_url | default(''), 'expected': sakura_postgresql_http_codes | default([200])} | to_json }}"
+        stdin: >-
+          {{ {'services': sakura_postgresql_services | default(["postgresql.service"]), 'url': sakura_postgresql_url | default(''), 'expected': sakura_postgresql_http_codes | default([200])} | to_json }}
       register: sakura_result
       changed_when: false
       check_mode: false

@@ -20,7 +20,7 @@
             from pathlib import Path
             cfg = json.load(sys.stdin)
             apply = cfg["apply"]
-            metrics = {"Mode": "Apply" if apply else "Preview"}
+            metrics = {"Mode": "Verify"}
             status = "OK"
             def fail(message):
                 metrics["Result"] = message
@@ -75,7 +75,8 @@
             
             print(json.dumps({"status":status,"metrics":metrics}))
             
-        stdin: "{{ {'directory': sakura_backup_dir | default('')} | combine({'apply': (sakura_apply | default(false) | bool) and not ansible_check_mode, 'os': ansible_facts.distribution}) | to_json }}"
+        stdin: >-
+          {{ {'directory': sakura_backup_dir | default('')} | combine({'apply': (sakura_apply | default(false) | bool) and not ansible_check_mode, 'os': ansible_facts.distribution}) | to_json }}
       register: sakura_result
       changed_when: (sakura_result.stdout | from_json).metrics.get('Operation applied', false) | bool
       check_mode: false

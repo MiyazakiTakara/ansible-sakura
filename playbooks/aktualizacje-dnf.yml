@@ -39,7 +39,7 @@
             def safe_unit(name):
                 return isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service",name)
             require_os("OracleLinux")
-            args=["dnf","--exclude=wazuh*","--exclude=zabbix*"]
+            args=["dnf","--exclude=wazuh*","--exclude=zabbix*","--setopt=obsoletes=0"]
             rc,out=cmd(*args,"--refresh","check-update")
             if rc not in (0,100): fail("DNF update check failed")
             candidates=[]
@@ -64,7 +64,8 @@
             
             print(json.dumps({"status":status,"metrics":metrics}))
             
-        stdin: "{{ {} | combine({'apply': (sakura_apply | default(false) | bool) and not ansible_check_mode, 'os': ansible_facts.distribution}) | to_json }}"
+        stdin: >-
+          {{ {} | combine({'apply': (sakura_apply | default(false) | bool) and not ansible_check_mode, 'os': ansible_facts.distribution}) | to_json }}
       register: sakura_result
       changed_when: (sakura_result.stdout | from_json).metrics.get('Operation applied', false) | bool
       check_mode: false

@@ -73,7 +73,8 @@
             
             print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
             
-        stdin: "{{ {'services': sakura_keycloak_services | default(["keycloak.service"]), 'url': sakura_keycloak_url | default(''), 'expected': sakura_keycloak_http_codes | default([200])} | to_json }}"
+        stdin: >-
+          {{ {'services': sakura_keycloak_services | default(["keycloak.service"]), 'url': sakura_keycloak_url | default(''), 'expected': sakura_keycloak_http_codes | default([200])} | to_json }}
       register: sakura_result
       changed_when: false
       check_mode: false
