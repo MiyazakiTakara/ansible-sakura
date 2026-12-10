@@ -717,7 +717,11 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                 else:
                     ui.message("Playbooks", "Add a trusted YAML playbook to the repository's playbooks directory.")
             elif tab == "Schedules":
-                schedule_action(ui, store, selected)
+                if selected == 3:
+                    with store.lock():
+                        schedule_action(ui, store, selected)
+                else:
+                    schedule_action(ui, store, selected)
             elif tab == "Report history":
                 if paths:
                     history_action(ui, store, paths[selected])
