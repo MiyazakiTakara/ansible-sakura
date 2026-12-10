@@ -39,27 +39,44 @@
                     mark("ERROR" if state != "unknown" else "UNKNOWN")
             def safe_name(value):
                 return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
-            import pwd
-            local=[]
+            local = []
             for line in read("/etc/passwd").splitlines():
-                p=line.split(":")
-                if len(p)==7 and safe_name(p[0]):
-                    local.append((p[0],int(p[2]),p[6]))
-            metrics["UID zero accounts"]=[n for n,u,s in local if u==0]
-            if len(metrics["UID zero accounts"])!=1: mark("WARNING")
-            admins=[]; unknown=[]
+                p = line.split(":")
+                if len(p) == 7 and safe_name(p[0]):
+                    local.append((p[0], int(p[2]), p[6]))
+            metrics["UID zero accounts"] = [n for n,u,s in local if u == 0]
+            if len(metrics["UID zero accounts"]) != 1:
+                mark("WARNING")
+            admins, denied, unknown = [], [], []
             for n,u,s in local:
-                if u==0 or s.endswith(("/nologin","/false")): continue
-                rc,out=cmd("sudo","-n","-l","-U",n,timeout=4)
-                if rc==0 and re.search(r"may run the following commands",out): admins.append(n)
-                elif rc==125: unknown.append(n)
-                elif rc==0: unknown.append(n)
-            metrics["Local interactive accounts with sudo rules"]=admins
-            metrics["Unresolved accounts"]=unknown
-            if unknown: mark("UNKNOWN")
-            metrics["Scope"]="Local interactive accounts only"
-            
-            
+                if u == 0 or s.endswith(("/nologin", "/false")):
+                    continue
+                try:
+                    p = subprocess.run(["sudo", "-n", "-l", "-U", n], text=True,
+                                       capture_output=True, timeout=10,
+                                       env={**os.environ, "LC_ALL": "C"})
+                except (OSError, subprocess.TimeoutExpired):
+                    unknown.append(n)
+                    continue
+                output = p.stdout + "\n" + p.stderr
+                # Some sudo versions return 0 for an explicit negative listing as root.
+                # A nonzero code alone may also mean a policy/configuration failure.
+                denial = (r"(?m)^\s*(?:sudo:\s*)?(?:User\s+)?" + re.escape(n)
+                          + r"\s+(?:is not allowed to run sudo\b|is not in the sudoers file\b|may not run sudo\b)")
+                allowed = r"(?m)^User\s+" + re.escape(n) + r"\s+may run the following commands\b"
+                if p.returncode in (0, 1) and re.search(denial, output):
+                    denied.append(n)
+                elif p.returncode == 0 and re.search(allowed, p.stdout):
+                    admins.append(n)
+                else:
+                    unknown.append(n)
+            metrics["Local interactive accounts with sudo rules"] = admins
+            metrics["Accounts explicitly denied sudo"] = denied
+            metrics["Unresolved accounts"] = unknown
+            if unknown:
+                mark("UNKNOWN")
+            metrics["Scope"] = "Local accounts except root and nologin or false shells"
+
             print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
             
         stdin: "{{ {} | to_json }}"
