@@ -151,8 +151,9 @@ class ConsoleTests(unittest.TestCase):
         ui.frame.return_value = (24, 80)
         ui.key.return_value = console.curses.KEY_RIGHT
         self.assertEqual(console.tab_menu(ui, 0, 0, ["Servers"], ""), (1, 0, None))
+        self.assertEqual(console.TABS[1], "Playbooks")
         ui.key.return_value = console.curses.KEY_LEFT
-        self.assertEqual(console.tab_menu(ui, 0, 0, ["Servers"], ""), (3, 0, None))
+        self.assertEqual(console.tab_menu(ui, 0, 0, ["Servers"], ""), (len(console.TABS)-1, 0, None))
         ui.frame.return_value = (12, 35)
         ui.key.side_effect = [console.curses.KEY_DOWN, "\n"]
         self.assertEqual(console.tab_menu(ui, 2, 0, ["A", "B"], ""), (2, 1, True))
