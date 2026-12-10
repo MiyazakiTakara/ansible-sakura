@@ -207,7 +207,13 @@ def save_vault(alias, encrypted):
     require(not path.parent.parent.is_symlink() and not path.parent.is_symlink() and not path.is_symlink(), 'Refusing to write Vault through a symbolic link.')
     path.parent.parent.mkdir(mode=0o700, exist_ok=True)
     path.parent.mkdir(mode=0o700, exist_ok=True)
-    require(not path.exists() or path.read_text().startswith('$ANSIBLE_VAULT;'), 'Existing file is not encrypted. Refusing to overwrite.')
+    for directory in (path.parent.parent, path.parent):
+        info = directory.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022,
+                'Unsafe host_vars directory.')
+    require(isinstance(encrypted, str) and encrypted.startswith('$ANSIBLE_VAULT;'), 'Vault ciphertext required.')
+    if path.exists():
+        saved_ciphertext(alias)
     fd, temp = tempfile.mkstemp(prefix='.sakura-', dir=path.parent)
     try:
         with os.fdopen(fd, 'w') as f:
@@ -229,6 +235,9 @@ def saved_ciphertext(alias):
     require(not path.is_symlink() and not path.parent.is_symlink()
             and not path.parent.parent.is_symlink() and path.is_file(),
             'Missing valid Sakura Vault file.')
+    info = path.lstat()
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077 and info.st_nlink == 1,
+            'Unsafe Sakura Vault file permissions.')
     encrypted = path.read_text()
     require(encrypted.startswith('$ANSIBLE_VAULT;'), 'Sakura Vault file is not encrypted.')
     return encrypted
@@ -301,7 +310,19 @@ def sudo_description(alias, rec):
         '\nTest date: ' + at if at else '') + '\nPASS means uid=0 was obtained at test time.'
 
 
+def check_exact_host(alias, inventory):
+    valid_name(alias)
+    result = ansible_run(['ansible', '-i', str(inventory), alias, '--list-hosts'],
+                         capture_output=True, timeout=30)
+    lines = result.stdout.splitlines()
+    require(result.returncode == 0 and len(lines) == 2
+            and re.fullmatch(r'\s*hosts \(1\):\s*', lines[0])
+            and lines[1].strip() == alias,
+            'SSH/sudo test requires exactly one unambiguous inventory host.')
+
+
 def check_ping(alias, inventory):
+    check_exact_host(alias, inventory)
     result = ansible_run(['ansible', '-i', str(inventory), alias, '-m',
                           'ansible.builtin.ping', '-e', '{"ansible_become":false}'],
                          capture_output=True, timeout=45)
@@ -310,6 +331,7 @@ def check_ping(alias, inventory):
 
 
 def check_sudo(alias, inventory, encrypted):
+    check_exact_host(alias, inventory)
     # Extra vars contain ciphertext, not the password. Test Ansible's actual become plugin.
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yml') as f:
         f.write(encrypted); f.flush()
@@ -364,6 +386,7 @@ def public_key(value):
 
 def parse(text):
     sections, hosts = {}, {}
+    group_names = {'all', 'ungrouped'}
     group = None
     for i, line in enumerate(text.splitlines()):
         stripped = line.strip()
@@ -374,8 +397,14 @@ def parse(text):
             group = header[1]
             require(group not in sections, 'Duplicate inventory section: ' + group)
             sections[group] = i
+            group_names.add(group.split(':', 1)[0])
             continue
         if group and ':' in group:
+            if group.endswith(':children'):
+                children = shlex.split(stripped, comments=True)
+                require(len(children) == 1 and re.fullmatch(r'[A-Za-z0-9_]+', children[0]),
+                        'Unsupported inventory child group.')
+                group_names.add(children[0])
             continue
         require(group is not None, 'Host outside a group. Unsupported inventory format.')
         tokens = shlex.split(stripped, comments=True)
@@ -394,6 +423,7 @@ def parse(text):
         rec['attrs'].update(attrs)
         rec['groups'].append(group)
         rec['rows'].append(i)
+    require(not group_names.intersection(hosts), 'Inventory host and group names must be distinct.')
     return sections, hosts
 
 
@@ -406,7 +436,8 @@ def load():
 
 def insert(text, alias, attrs, groups):
     sections, hosts = parse(text)
-    require(alias not in hosts and alias not in sections, 'Hostname already in use.')
+    valid_name(alias)
+    require(alias not in hosts and alias not in {g.split(':', 1)[0] for g in sections}, 'Hostname already in use.')
     addr = attrs.get('ansible_host')
     require(not addr or all(h['attrs'].get('ansible_host', n) != addr for n, h in hosts.items()), 'Address already in inventory.')
     require(groups and all(g in sections and ':' not in g for g in groups), 'Required inventory group missing.')
@@ -416,7 +447,9 @@ def insert(text, alias, attrs, groups):
         if group == groups[0]:
             entry += ''.join(' ' + shlex.quote(k + '=' + v) for k, v in attrs.items())
         lines.insert(sections[group] + 1, entry)
-    return '\n'.join(lines) + '\n'
+    candidate = '\n'.join(lines) + '\n'
+    parse(candidate)
+    return candidate
 
 
 def remove(text, alias):
@@ -427,9 +460,13 @@ def remove(text, alias):
 
 def save(old, new):
     parse(new)
-    require(INV.read_text() == old, 'Inventory changed during editing. Try again.')
+    require(INV.is_file() and not INV.is_symlink() and INV.read_text() == old,
+            'Inventory changed during editing. Try again.')
     backups = ROOT / 'backups'
     backups.mkdir(mode=0o700, exist_ok=True)
+    info = backups.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022,
+            'Unsafe inventory backup directory.')
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     backup = backups / ('inventory-' + stamp + '.ini')
     fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -444,7 +481,8 @@ def save(old, new):
         check = ansible_run(['ansible-inventory', '-i', temp, '--list'], capture_output=True, timeout=30)
         require(check.returncode == 0 and not check.stderr.strip(), 'Ansible rejected the new inventory. Check ansible-inventory --graph.')
         json.loads(check.stdout)
-        require(INV.read_text() == old, 'Inventory changed during validation.')
+        require(INV.is_file() and not INV.is_symlink() and INV.read_text() == old,
+                'Inventory changed during validation.')
         os.replace(temp, INV)
     finally:
         if os.path.exists(temp):
@@ -893,7 +931,8 @@ def add_ui(ui):
         data = decode(code,nonce)
         ip = data['ips'][ui.menu('Server address',data['ips'])]
     alias = valid_name(ui.input('New server', 'Inventory name', data['hostname']))
-    require(not vault_path(alias).exists(), 'A Vault file already exists for this name. Choose another name or clean up host_vars.')
+    from sakura_server_cli import fresh_alias
+    fresh_alias(sys.modules[__name__], alias)
     env = select_env(ui)
     attrs = {'ansible_host':ip,'ansible_user':data['user']}
     if data['sudo_ws']: attrs['ansible_become_exe']='/usr/bin/sudo.ws'
@@ -911,8 +950,8 @@ def add_ui(ui):
     ui.busy('Ansible ping...')
     with tempfile.NamedTemporaryFile(mode='w',suffix='.ini',dir=ROOT) as f:
         f.write(new); f.flush()
-        result=ansible_run(['ansible','-i',f.name,alias,'-m','ansible.builtin.ping'],timeout=45,capture_output=True)
-        require(result.returncode==0,'Ansible ping failed. Inventory unchanged.')
+        verify_effective_connection(alias, f.name, attrs)
+        check_ping(alias, f.name)
         ui.busy('Checking sudo via Ansible (id -u)...')
         check_sudo(alias, f.name, encrypted)
     ui.busy('Validating and saving inventory...')
@@ -1104,6 +1143,10 @@ def edit_ui(ui):
         ui.message('Edit','No changes made.'); return
     new=insert(remove(old,alias),name,attrs,groups+[env])
     host_vars_moves(alias,name)
+    if name != alias:
+        from sakura_console import Store
+        from sakura_server_cli import require_unreferenced
+        require_unreferenced(Store(ROOT), alias)
     changed=connection_changed(rec['attrs'],attrs)
     details=f'Name: {alias} -> {name}\nEnvironment: {env}'
     if not local:
@@ -1130,18 +1173,17 @@ def edit_ui(ui):
     ui.message('Saved','Inventory updated. Backup: backups/')
 
 def delete_ui(ui):
+    from sakura_console import Store
+    from sakura_server_cli import require_unreferenced
     old,_,hosts=load()
     alias=select_host(ui,'Select server to remove',hosts)
-    ui.message('Remove',f'{alias}\n\nInventory entry and stored Sakura Vault password will be removed. SSH access remains active.')
+    require_unreferenced(Store(ROOT), alias)
+    ui.message('Remove',f'{alias}\n\nOnly the inventory entry will be removed. Encrypted Vault, host_vars and SSH access remain intact.')
     if ui.yes('Remove',f'Remove {alias} from inventory?'):
         unlock(ui)
         ui.busy('Validating and saving inventory...')
         save(old,remove(old,alias))
-        path=vault_path(alias)
-        if path.exists():
-            path.unlink()
-        sudo_stamp_path(alias).unlink(missing_ok=True)
-        ui.message('Removed',alias+' removed from inventory. Backup: backups/')
+        ui.message('Removed',alias+' removed from inventory. Backup and host_vars retained.')
 
 
 def test_host_access(alias, rec):
