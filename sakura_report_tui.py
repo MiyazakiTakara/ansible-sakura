@@ -4,6 +4,7 @@ import curses
 from sakura_report_html import (
     collect, duration, local_time, number, ordered_hosts, row_issues,
     summary_value, TASK_NAMES, display_status, display_title, display_delivery,
+    RECAP_COLUMNS, recap_value,
 )
 
 
@@ -47,6 +48,8 @@ def table_columns(tasks, width):
         columns += [("Disk /", 16 if width >= 92 else 6), ("Services", 8)]
     if "audit" in tasks:
         columns += [("APT", 9), ("Security", 8), ("HOLD", 5), ("Reboot", 7)]
+    if tasks - TASK_NAMES.keys():
+        columns += [(label, max(7, len(label))) for label, _ in RECAP_COLUMNS]
     used = sum(n for _, n in columns) + len(columns) - 1
     if used > width:
         return [("State", 5), ("Host", width - 6)]
@@ -69,6 +72,7 @@ def host_line(host, row, tasks, columns):
               "Security": number(audit.get("ubuntu_security")),
               "HOLD": number(audit.get("held_candidates")),
               "Reboot": restart_value(row)}
+    values.update({label: recap_value(row, tasks, key) for label, key in RECAP_COLUMNS})
     return format_line([values[label] for label, _ in columns], columns)
 
 
@@ -123,8 +127,10 @@ def report_view(ui, report, render_details):
                    "/" + summary_value(hosts, "audit", "kandydaci") +
                    " | Security: " + summary_value(hosts, "audit", "ubuntu_security") +
                    " | HOLD: " + summary_value(hosts, "audit", "held_candidates"))
-        else:
+        elif "health" in tasks:
             ui.put(5, 2, "Base services and disks")
+        else:
+            ui.put(5, 2, "Ansible task recap (not package counts)")
         columns = table_columns(tasks, width)
         ui.put(6, 2, "Mail: " + display_delivery(report.get("delivery", {}).get("status", "Nie wysłano")))
         ui.put(7, 2, format_line([label for label, _ in columns], columns), ui.accent)
