@@ -12,6 +12,85 @@ requirements:
   - enabled in configuration
 '''
 
+def package_event(msg):
+    if not isinstance(msg, dict) or type(msg.get("preview")) is not bool:
+        return None
+    versions = msg.get("versions")
+    if not isinstance(versions, dict):
+        return None
+
+    def valid_changes(items):
+        if not isinstance(items, list):
+            return False
+        for item in items:
+            if not isinstance(item, dict) or set(item) != {"name", "old", "new"}:
+                return False
+            if not isinstance(item["name"], str) or not re.fullmatch(
+                    r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?", item["name"]):
+                return False
+            if item["old"] == item["new"]:
+                return False
+            for value in (item["old"], item["new"]):
+                if value is not None and (not isinstance(value, str) or not re.fullmatch(
+                        r"[A-Za-z0-9.+:~\-]+", value)):
+                    return False
+        return len({item["name"] for item in items}) == len(items)
+
+    actual = versions.get("actual")
+    planned = versions.get("planned")
+    if not valid_changes(actual) or (planned is not None and not valid_changes(planned)):
+        return None
+    return {"preview": msg["preview"], "actual": actual, "planned": planned}
+
+
+def maintenance_event(msg):
+    if not isinstance(msg, dict):
+        return None
+
+    def boolean(key):
+        value = msg.get(key)
+        return value if type(value) is bool else None
+
+    def units(key):
+        value = msg.get(key)
+        if isinstance(value, list) and all(
+                isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9_.@:\\\-]+\.service", s)
+                for s in value):
+            return value
+        return None
+
+    reboot = boolean("Restart_wykonany")
+    if reboot is not None:
+        required = boolean("Restart_wymagany_po")
+        before = boolean("Restart_wymagany_przed")
+        if required is None or before is None:
+            return None
+        elapsed = msg.get("Czas_restartu_s")
+        preview = None
+    else:
+        required = boolean("Wymagany_restart")
+        if required is None:
+            return None
+        before = None
+        elapsed = None
+        preview = boolean("Symulacja")
+        if preview is None:
+            mode = msg.get("Tryb")
+            if mode not in ("SYMULACJA", "INSTALACJA"):
+                return None
+            preview = mode == "SYMULACJA"
+
+    failed_after = units("Bledy_uslug_po")
+    checked = units("Uslugi_kontrolowane") if failed_after is not None and (
+        reboot is True or (reboot is None and preview is False)) else None
+    return {"preview": preview, "reboot_required": required,
+            "reboot_required_before": before, "rebooted": reboot,
+            "reboot_seconds": elapsed if type(elapsed) is int and elapsed >= 0 and reboot else None,
+            "services_checked": checked, "failed_before": units("Bledy_uslug_przed"),
+            "failed_after": failed_after}
+
+
+
 class CallbackModule(CallbackBase):
     CALLBACK_VERSION = 2.0
     CALLBACK_TYPE = "aggregate"
@@ -49,6 +128,14 @@ class CallbackModule(CallbackBase):
             return
         host = result._host.get_name()
         name = result._task.get_name()
+        if name == "Sakura package changes":
+            event = package_event(data.get("msg"))
+            if event is not None:
+                self.record({"type": "package_delta", "host": host, **event})
+        elif name == "Podsumowanie":
+            event = maintenance_event(data.get("msg"))
+            if event is not None:
+                self.record({"type": "maintenance", "host": host, **event})
         if name == "Raport":
             msg = data.get("msg")
             if isinstance(msg, dict):
