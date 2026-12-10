@@ -22,7 +22,8 @@ import uuid
 
 from sakura_report_html import local_time, report_html, collect, row_issues, display_status, display_title, display_delivery
 from sakura_report_tui import report_view
-from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts
+from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, playbook_choices
+from sakura_playbooks import playbook_action
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
@@ -30,7 +31,7 @@ TASKS = {
     "audit": ("Update audit", "aktualizacje-audyt-szczegolowy.yml"),
     "daily": ("Daily report", None),
 }
-TABS = ("Servers", "Schedules", "Report history", "Settings")
+TABS = ("Servers", "Playbooks", "Schedules", "Report history", "Settings")
 UNIT = "sakura-ansible-daily"
 DEFAULTS = {"time": "06:30", "smtp_host": "", "smtp_port": 587,
             "smtp_tls": "starttls", "smtp_user": "", "smtp_password": "",
@@ -135,7 +136,7 @@ def render(report):
     if report.get("target"):
         rows.append("Target: " + report["target"])
     for run in report["runs"]:
-        rows += ["", TASKS[run["task"]][0] + " | exit code: " + str(run["rc"])]
+        rows += ["", TASKS.get(run["task"], (run["task"], None))[0] + " | exit code: " + str(run["rc"])]
         for event in run["events"]:
             kind = event["type"]
             if kind == "health":
@@ -177,12 +178,14 @@ def run_status(runs):
             return "BŁĄD"
         if any(event["type"] in ("failure", "unreachable") for event in run["events"]):
             return "BŁĄD"
-        field = "health" if run["task"] == "health" else "audit"
-        measured = {e["host"] for e in run["events"] if e["type"] == field}
-        if not set(summaries[0]).issubset(measured):
-            return "BŁĄD"
+        if run["task"] in ("health", "audit"):
+            measured = {e["host"] for e in run["events"] if e["type"] == run["task"]}
+            if not set(summaries[0]).issubset(measured):
+                return "BŁĄD"
         for row in summaries[0].values():
             if any(row.get(key) for key in ("failures", "unreachable", "ignored", "rescued")):
+                return "BŁĄD"
+            if run["task"] not in ("health", "audit") and not row.get("ok"):
                 return "BŁĄD"
     hosts, tasks = collect({"runs": runs})
     ranks = [row_issues(row, tasks)[0] for row in hosts.values()]
@@ -272,14 +275,22 @@ class Store:
             report = {"title": title or TASKS[task][0], "target": target, "started": started,
                       "finished": now(), "runs": runs, "status": run_status(runs),
                       "delivery": {"status": "Nie wysłano"}}
-            name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:12]
-            path = self.history / (name + ".json")
-            atomic_json(path, report)
-            if cfg["smtp_host"]:
-                self.deliver(path, report, cfg)
-            return report
+            return self.save_report(report, cfg)
 
-    def run_one(self, name, cfg, unattended, target=None):
+    def save_report(self, report, cfg):
+        name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:12]
+        path = self.history / (name + ".json")
+        atomic_json(path, report)
+        if cfg["smtp_host"]:
+            self.deliver(path, report, cfg)
+        return report
+
+    def run_one(self, name, cfg, unattended, target=None, *, playbook=None, extra_args=()):
+        if playbook is not None:
+            if unattended or not target or playbook not in dict(playbook_choices()):
+                raise ValueError("Manual execution requires a repository playbook and an explicit target.")
+        elif extra_args:
+            raise ValueError("Extra arguments are not allowed for scheduled reporting.")
         with tempfile.TemporaryDirectory(dir=self.base) as tmp:
             events_file = Path(tmp) / "events.jsonl"
             events_file.touch(mode=0o600)
@@ -294,10 +305,13 @@ class Store:
             exe = shutil.which("ansible-playbook")
             if not exe:
                 raise ValueError("ansible-playbook not found.")
+            filename = TASKS[name][1] if playbook is None else playbook
             args = [exe, "-i", str(self.root / "inventory.ini"),
-                    str(REPO / "playbooks" / TASKS[name][1])]
+                    str(REPO / "playbooks" / filename)]
             if target:
                 args += ["--limit", target]
+            if playbook is not None:
+                args += list(extra_args)
             if unattended:
                 key = check_key(cfg)
                 env.pop("SSH_AUTH_SOCK", None)
@@ -313,7 +327,7 @@ class Store:
                                     start_new_session=True)
             note = ""
             try:
-                rc = proc.wait(timeout=900)
+                rc = proc.wait(timeout=900 if playbook is None else None)
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 os.killpg(proc.pid, signal.SIGTERM)
                 try:
@@ -512,14 +526,14 @@ def tab_menu(ui, active, selected, options, hint):
             if ui.key() == "\x1b":
                 return active, selected, False
             continue
-        labels = TABS if w >= 67 else ("Servers", "Jobs", "Reports", "Settings")
-        if w >= 42:
+        labels = TABS if w >= 67 else ("Servers", "Playbooks", "Jobs", "Reports", "Settings")
+        if w >= sum(len(label) + 3 for label in labels) + 2:
             x = 2
             for i, label in enumerate(labels):
                 ui.put(2, x, " " + label + " ", ui.focus if i == active else 0)
                 x += len(label) + 3
         else:
-            ui.put(2, 2, f"< {active+1}/4 {TABS[active]} >", ui.focus)
+            ui.put(2, 2, f"< {active+1}/{len(TABS)} {TABS[active]} >", ui.focus)
         ui.put(3, 2, hint)
         first = 5
         count = max(1, h - first - 3)
@@ -551,21 +565,27 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
     while True:
         try:
             paths = []
-            if active == 0:
+            playbooks = []
+            tab = TABS[active]
+            if tab == "Servers":
                 options = server_options
                 hint = f"Inventory: {count_hosts()} hosts"
             else:
                 store = Store(root)
                 cfg = store.config()
-                if active == 1:
+                if tab == "Playbooks":
+                    playbooks = [filename for filename, _ in playbook_choices()]
+                    options = playbooks or ["No playbooks found"]
+                    hint = "Select a playbook for a manual run. No schedule is created."
+                elif tab == "Schedules":
                     options = schedule_options(cfg)
                     hint = "Scheduled diagnostics and audits. No installs or reboots."
-                elif active == 2:
+                elif tab == "Report history":
                     paths = store.reports()
                     options = [report_label(store.load_report(p)) for p in paths]
                     if not options:
                         options = ["Go to schedules"]
-                    hint = f"Saved reports: {len(paths)}" if paths else "No reports. Run diagnostics or an audit."
+                    hint = f"Saved reports: {len(paths)}" if paths else "No reports. Run a playbook."
                 else:
                     options = settings_options(cfg)
                     hint = "Local configuration, outside the repository."
@@ -575,17 +595,23 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                 return
             if enter is None:
                 continue
-            if active == 0:
+            if tab == "Servers":
                 if selected == len(server_actions):
                     return
                 server_actions[selected](ui)
-            elif active == 1:
+            elif tab == "Playbooks":
+                if playbooks:
+                    playbook_action(ui, store, playbooks[selected],
+                                    lambda screen, report: report_view(screen, report, render))
+                else:
+                    ui.message("Playbooks", "Add a trusted YAML playbook to the repository's playbooks directory.")
+            elif tab == "Schedules":
                 schedule_action(ui, store, selected)
-            elif active == 2:
+            elif tab == "Report history":
                 if paths:
                     history_action(ui, store, paths[selected])
                 else:
-                    active = 1
+                    active = TABS.index("Schedules")
                     selected = 0
             else:
                 settings_action(ui, store, selected)
@@ -593,7 +619,6 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
             pass
         except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
             ui.message("Error", str(exc))
-            # Return to the intact inventory tab if configuration cannot be read.
             active = selected = 0
 
 
