@@ -83,6 +83,18 @@ def collect(report):
     return hosts, tasks
 
 
+
+RECAP_COLUMNS = (("OK", "ok"), ("Changed", "changed"), ("Failed", "failures"),
+                 ("Unreachable", "unreachable"))
+
+
+def recap_value(row, tasks, key):
+    values = [row.get("stats", {}).get(task, {}).get(key)
+              for task in tasks - TASK_NAMES.keys()]
+    if not values or any(type(v) is not int or v < 0 for v in values):
+        return "?"
+    return str(sum(values))
+
 def summary_value(hosts, field, key):
     values = [row.get(field, {}).get(key) for row in hosts.values()]
     if not values or any(type(v) is not int or v < 0 for v in values):
@@ -139,6 +151,9 @@ def row_issues(row, tasks):
                            ("ignored", "ignored errors"), ("rescued", "rescued tasks")):
             if stats.get(key):
                 errors.add(TASK_NAMES.get(task, task) + ": " + label)
+    for task in tasks - TASK_NAMES.keys():
+        if not row.get("stats", {}).get(task, {}).get("ok"):
+            errors.add(task + ": no successful task recorded")
     missing = []
     for task in sorted(tasks):
         if task in TASK_NAMES and task not in row:
@@ -174,6 +189,8 @@ def fleet_table(hosts, tasks):
         columns += [("Disk /", 20), ("Services", 10)]
     if "audit" in tasks:
         columns += [("APT", 12), ("Security", 12), ("HOLD", 10), ("Reboot", 11)]
+    if tasks - TASK_NAMES.keys():
+        columns += [(label, 15) for label, _ in RECAP_COLUMNS]
     total = sum(width for _, width in columns)
     parts = ['<table id="fleet" width="100%" cellpadding="0" cellspacing="0" '
              'style="border-collapse:collapse;table-layout:fixed;font-size:0.9em;line-height:1.35">'
@@ -201,6 +218,8 @@ def fleet_table(hosts, tasks):
             audit = row.get("audit", {})
             cells += [apt_cell(audit), number(audit.get("ubuntu_security")),
                       number(audit.get("held_candidates")), restart_cell(audit)]
+        if tasks - TASK_NAMES.keys():
+            cells += [recap_value(row, tasks, key) for _, key in RECAP_COLUMNS]
         parts.append('<tr style="break-inside:avoid;page-break-inside:avoid">')
         for index, cell in enumerate(cells):
             tag = "th" if index == 0 else "td"
@@ -269,6 +288,8 @@ def report_html(report):
         legend.append("Services: active/checked (SSH, cron, journald), not application readiness.")
     if "audit" in tasks:
         legend.append("APT: simulated upgrades/candidates. Security: Ubuntu -security. HOLD: held candidates.")
+    if tasks - TASK_NAMES.keys():
+        legend.append("Recap columns count Ansible tasks, not packages or service restarts.")
     sections.append('<p style="font-size:0.82em;color:#625661;margin:9px 0 0">' +
                     e(" ".join(legend)) + '</p>'
                     '<p style="font-size:0.82em;color:#625661;margin:5px 0 0">'
