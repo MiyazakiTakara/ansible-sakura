@@ -105,4 +105,5 @@
           Czas_restartu_s: "{{ reboot_result.elapsed | default(0) }}"
           Uslugi_kontrolowane: "{{ monitored_services }}"
           Bledy_uslug_przed: "{{ failed_before.stdout_lines }}"
+          Bledy_uslug_po: "{{ failed_after.stdout_lines | default([]) if (reboot_result.rebooted | default(false)) else 'NIE DOTYCZY' }}"
           Restart_wymagany_po: "{{ reboot_after.stat.exists | default(reboot_status.stat.exists) }}"
