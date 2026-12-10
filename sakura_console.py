@@ -328,7 +328,9 @@ class Store:
             self.deliver(path, report, cfg)
         return report
 
-    def run_one(self, name, cfg, unattended, target=None, *, playbook=None, extra_args=(), progress=None):
+    def run_one(self, name, cfg, unattended, target=None, *, playbook=None, extra_args=(), progress=None, timeout=None):
+        if timeout is not None and (playbook is None or progress is not None or not 1 <= timeout <= 3600):
+            raise ValueError('Explicit timeout is only supported for manual runs without progress.')
         if playbook is not None:
             if unattended or not target or playbook not in dict(playbook_choices()):
                 raise ValueError("Manual execution requires a repository playbook and an explicit target.")
@@ -375,7 +377,7 @@ class Store:
             note = ""
             try:
                 rc = (wait_with_progress(proc, progress_file, progress)
-                      if progress is not None else proc.wait(timeout=900 if playbook is None else None))
+                      if progress is not None else proc.wait(timeout=900 if playbook is None else timeout))
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 os.killpg(proc.pid, signal.SIGTERM)
                 try:

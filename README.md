@@ -178,3 +178,44 @@ sakura_service_unit: nginx.service
 - Log cleanup only vacuums archived systemd journal logs, after explicit retention selection; it does not delete application logs. APT cleanup only clears cached packages. Reload is limited to Nginx/Apache units with built-in config checks. Service restart/reload requires one named active unit and a post-operation state check; application readiness remains separate.
 - Controlled operations require Preview/Apply and typed APPLY in TUI. Direct Ansible invocations default to preview unless explicitly passed `sakura_apply=true`; outside test inventory, also require `allow_production=true`. No timer or scheduled mutation is introduced. Review effective inventory settings, maintenance window and backups before Apply. Do not use direct Apply on production until lab validation.
 - Reports may include internal account names, ports, service names, paths and package versions. Restrict SMTP recipients and report access. Raw journal entries, full sudo rules, full configuration and command stdout/stderr are not mailed.
+
+
+## CLI
+
+`sakura` without arguments still opens the console. The installed launcher forwards arguments, so no reinstall is needed after `sakura-update`.
+
+```bash
+sakura help
+sakura version
+sakura servers
+sakura playbooks
+sakura tasks
+sakura status
+sakura settings
+sakura history --limit 10
+sakura report --latest
+sakura ping --target linux
+sakura run diagnostyka.yml --target linux
+sakura run aktualizacje-instalacja.yml --target example-host
+sakura createtask --name "Diagnostics" --playbook diagnostyka.yml --target linux --frequency daily --time 07:00
+sakura edittask Diagnostics --time 08:00
+sakura runtask Diagnostics
+sakura enabletask Diagnostics
+sakura disabletask Diagnostics
+sakura deletetask Diagnostics --confirm DELETE
+```
+
+The `run` command defaults to report/preview, saves the result in existing history and only sends mail with `--mail`. Mutating operations require `--apply --confirm APPLY` and the normal inventory settings and playbook safeguards. For selected-package operations use `--packages curl libssl3`. Only approved reporting playbooks may be scheduled. Creating a task does not enable its timer. Enabling performs the existing unattended test and may send its report; task execution uses the normal SMTP configuration. Server onboarding/editing and credential changes remain in the interactive console.
+
+### One-command diagnostic suite
+
+```bash
+sakura check --target linux
+sakura check --target linux --full
+sakura check --target linux --full --details
+sakura check --local
+```
+
+The check command inspects the current repository revision, working tree, tools, inventory, redacted SMTP/key settings, linger, daily/custom timers, latest report status and syntax of all available repository playbooks (missing expected files are failures). It then tests SSH/sudo and runs reviewed diagnostic playbooks on the selected Linux scope, skipping further remote checks for unreachable hosts. Application and backup-verification checks run only for hosts with explicit applicable inventory settings; missing configuration is reported as skipped. `--full` includes Lynis (if installed) and Ubuntu/DNF update audits; these may create temporary audit files and refresh package metadata but do not install updates. Alternatively select `--deep` or `--updates` independently. `--local` does not connect to targets.
+
+Check does not create schedules, execute Apply, delete data, restart services, send SMTP mail or add a report per playbook to history. SSH/sudo testing may update the local saved access-test stamp. Results are printed live, with a final PASS/WARN/FAIL/SKIP count. Exit codes: 0 = no warnings/failures (may include skips), 2 = warning, 1 = failure. A playbook timeout/interruption stops the remaining suite; the controller process is terminated but this does not guarantee immediate remote task termination. Default output lists safe summary metrics; `--details` adds collected detail including potentially internal account, port, path and service names. Review before sharing. Neither mode emits raw Ansible logs or inventory secrets. Check does not prove that mutating playbooks are safe to apply or that applications are functionally ready.

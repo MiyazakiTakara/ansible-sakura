@@ -1,0 +1,557 @@
+"""Non-interactive commands using Sakura's existing inventory and report runner."""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import uuid
+
+import sakura_console as core
+import sakura_jobs as jobs
+import sakura_playbooks as pb
+from sakura_report_tui import host_detail
+from sakura_report_html import (
+    OPERATIONS_READ_ONLY, OPERATIONS_CONTROLLED, collect, row_issues,
+    display_status, display_delivery, display_title,
+)
+
+GENERAL = (
+    "diagnostyka.yml", "diagnostyka-rozszerzona.yml", "journal-audyt.yml",
+    "oom-audyt.yml", "systemd-audyt.yml", "certyfikaty-audyt.yml",
+    "mount-audyt.yml", "ssh-audyt.yml", "sudo-audyt.yml",
+    "porty-audyt.yml", "konfiguracja-integralnosc.yml", "wazuh-agent-audyt.yml",
+)
+APPLICATIONS = {
+    "nginx-diagnostyka.yml": ("sakura_nginx_url", "sakura_nginx_services"),
+    "mysql-diagnostyka.yml": ("sakura_mysql_services",),
+    "postgresql-diagnostyka.yml": ("sakura_postgresql_services",),
+    "wazuh-diagnostyka.yml": ("sakura_wazuh_url", "sakura_wazuh_services"),
+    "moodle-diagnostyka.yml": ("sakura_moodle_url", "sakura_moodle_services",
+                             "sakura_moodle_cron_heartbeat"),
+    "keycloak-diagnostyka.yml": ("sakura_keycloak_url", "sakura_keycloak_services"),
+    "librenms-diagnostyka.yml": ("sakura_librenms_url", "sakura_librenms_services",
+                               "sakura_librenms_poller_heartbeat"),
+    "glpi-diagnostyka.yml": ("sakura_glpi_url", "sakura_glpi_services"),
+    "backup-weryfikacja.yml": ("sakura_backup_dir",),
+}
+EXPECTED = (OPERATIONS_READ_ONLY | OPERATIONS_CONTROLLED |
+            set(pb.CONTROLLED) | set(pb.REPORTING) | {pb.LEGACY_SECURITY})
+
+
+def clean(value, limit=500):
+    return "".join(c if c.isprintable() else " " for c in str(value))[:limit]
+
+
+def emit(value):
+    print(clean(value), flush=True)
+
+
+def local_command(store, *args, timeout=60):
+    # Never print raw subprocess output; inventory and Vault may contain secrets.
+    return subprocess.run(args, cwd=store.root, text=True, capture_output=True,
+                          timeout=timeout, env=dict(os.environ,
+                          ANSIBLE_CONFIG=str(store.root / "ansible.cfg"),
+                          ANSIBLE_LOG_PATH="/dev/null", ANSIBLE_DEBUG="False",
+                          ANSIBLE_HOST_KEY_CHECKING="True", LC_ALL="C.UTF-8"))
+
+
+def revision(root):
+    try:
+        p = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                           text=True, capture_output=True, timeout=10)
+        value = p.stdout.strip()
+        if p.returncode == 0 and re.fullmatch(r"[a-f0-9]{7,40}", value):
+            return value
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "unknown"
+
+
+def target_hosts(store, target):
+    groups, hosts = jobs.inventory_targets(store)
+    if target not in groups + hosts:
+        raise ValueError("Choose an existing, unambiguous inventory host or group.")
+    output = jobs.inventory_command(store, "ansible", "all", "-i",
+                                    str(store.root / "inventory.ini"),
+                                    "--limit", target, "--list-hosts")
+    selected = pb.parse_hosts(output)
+    if not selected <= set(hosts):
+        raise ValueError("Inventory contains unsupported or ambiguous host names.")
+    return selected
+
+
+def group_hosts(store, group):
+    groups, _ = jobs.inventory_targets(store)
+    if group not in groups:
+        return set()
+    output = jobs.inventory_command(store, "ansible-inventory", "-i",
+                                    str(store.root / "inventory.ini"), "--graph", group)
+    _, hosts = jobs.inventory_targets(store)
+    names = {line.strip().rsplit("|--", 1)[-1] for line in output.splitlines()}
+    return names & set(hosts)
+
+
+def configured_checks(store, selected):
+    # Consume only configured/not configured flags; never return host variables.
+    raw = jobs.inventory_command(store, "ansible-inventory", "-i",
+                                 str(store.root / "inventory.ini"), "--list")
+    data = json.loads(raw)
+    hostvars = data.get("_meta", {}).get("hostvars", {})
+    if not isinstance(hostvars, dict):
+        raise ValueError("Inventory metadata unavailable.")
+    return {name: {host for host in selected if any(
+                hostvars.get(host, {}).get(key) for key in keys)}
+            for name, keys in APPLICATIONS.items()}
+
+
+def settings_summary(store):
+    cfg = store.config()
+    if not cfg["smtp_host"]:
+        smtp = "not configured"
+    else:
+        try:
+            core.validate_mail(cfg)
+            smtp = "configured; syntax valid (delivery not tested)"
+        except (ValueError, TypeError, KeyError):
+            smtp = "configured; validation failed"
+    if not cfg["ssh_key"]:
+        key = "not configured"
+    else:
+        try:
+            core.check_key(cfg)
+            key = "valid local key file"
+        except (ValueError, OSError):
+            key = "invalid or unavailable"
+    try:
+        when = core.valid_time(cfg["time"])
+    except (ValueError, TypeError):
+        when = "invalid"
+    return {"SMTP": smtp, "Unattended SSH key": key, "Daily time": when}
+
+
+def timer_summary(unit):
+    try:
+        props = jobs.timer_properties(unit)
+    except (OSError, subprocess.SubprocessError):
+        return "WARN", "systemd unavailable"
+    if "error" in props:
+        return "WARN", "systemd unavailable"
+    if props.get("LoadState") == "not-found":
+        return "SKIP", "not installed"
+    active = props.get("ActiveState", "unknown")
+    enabled = props.get("UnitFileState", "unknown")
+    if active == "active" and enabled == "enabled":
+        return "PASS", "active, enabled"
+    if active == "inactive" and enabled in ("disabled", "static"):
+        return "SKIP", "disabled"
+    return "WARN", clean(active) + ", " + clean(enabled)
+
+
+class Summary:
+    def __init__(self):
+        self.counts = dict.fromkeys(("PASS", "WARN", "FAIL", "SKIP"), 0)
+
+    def add(self, status, label, detail=""):
+        self.counts[status] += 1
+        emit(f"[{status}] {label}" + (": " + str(detail) if detail else ""))
+
+    def finish(self):
+        emit("SUMMARY " + " ".join(f"{key}={value}" for key, value in self.counts.items()))
+        return 1 if self.counts["FAIL"] else 2 if self.counts["WARN"] else 0
+
+
+def check_local(store, summary):
+    emit("=== Controller ===")
+    rev = revision(core.REPO)
+    summary.add("PASS" if rev != "unknown" else "WARN", "Repository revision", rev)
+    try:
+        p = local_command(store, "git", "-C", str(core.REPO), "status", "--porcelain")
+        summary.add("WARN" if p.returncode or p.stdout else "PASS",
+                    "Repository working tree",
+                    "modified or unavailable" if p.returncode or p.stdout else "clean")
+    except (OSError, subprocess.SubprocessError):
+        summary.add("WARN", "Repository working tree", "unavailable")
+    for tool in ("ansible", "ansible-playbook", "ansible-inventory", "ansible-vault", "ssh", "systemctl"):
+        summary.add("PASS" if shutil.which(tool) else "FAIL", tool,
+                    "available" if shutil.which(tool) else "missing")
+    try:
+        groups, hosts = jobs.inventory_targets(store)
+        summary.add("PASS" if hosts else "FAIL", "Inventory",
+                    f"{len(hosts)} hosts, {len(groups)} groups")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        summary.add("FAIL", "Inventory", "validation unavailable")
+    for key, value in settings_summary(store).items():
+        status = "WARN" if any(x in value for x in ("invalid", "failed")) else (
+            "SKIP" if value == "not configured" else "PASS")
+        summary.add(status, key, value)
+    try:
+        p = local_command(store, "loginctl", "show-user", str(os.getuid()),
+                          "-p", "Linger", "--value", timeout=10)
+        summary.add("PASS" if p.returncode == 0 and p.stdout.strip() == "yes" else "WARN",
+                    "User linger", "enabled" if p.returncode == 0 and p.stdout.strip() == "yes" else "not enabled or unavailable")
+    except (OSError, subprocess.SubprocessError):
+        summary.add("WARN", "User linger", "unavailable")
+    state, detail = timer_summary(core.UNIT)
+    summary.add(state, "Daily schedule", detail)
+    for job in jobs.jobs(store):
+        state, detail = timer_summary(jobs.unit_name(job))
+        summary.add(state, "Schedule " + job["id"] + " " + job["name"], detail)
+    reports = store.reports()
+    summary.add("PASS", "Saved reports", len(reports))
+    if reports:
+        last = store.load_report(reports[0])
+        summary.add("PASS", "Last report",
+                    f'{display_status(last["status"])} / {display_delivery(last["delivery"]["status"])} (historical)')
+    emit("=== Playbook syntax ===")
+    choices = dict(jobs.playbook_choices())
+    for missing in sorted(EXPECTED - choices.keys()):
+        summary.add("FAIL", missing, "missing repository file")
+    for name in sorted(choices):
+        try:
+            p = local_command(store, "ansible-playbook", "-i", str(store.root / "inventory.ini"),
+                              str(core.REPO / "playbooks" / name), "--syntax-check")
+            summary.add("PASS" if p.returncode == 0 else "FAIL", name,
+                        "syntax" if p.returncode == 0 else f"syntax failed (exit {p.returncode})")
+        except (OSError, subprocess.SubprocessError):
+            summary.add("FAIL", name, "syntax check unavailable or timed out")
+    return choices
+
+
+def check_access(store, inventory_api, selected, summary):
+    emit("=== SSH and sudo ===")
+    _, _, records = inventory_api.load()
+    reachable = set()
+    for host in sorted(selected):
+        if host not in records:
+            summary.add("FAIL", host, "not supported by the inventory editor")
+            continue
+        try:
+            ssh, sudo = inventory_api.test_host_access(host, records[host])
+            summary.add("PASS" if ssh == "PASS" else "FAIL", host + " SSH", ssh)
+            if ssh == "PASS":
+                reachable.add(host)
+            if sudo.startswith("PASS"):
+                summary.add("PASS", host + " sudo", sudo)
+            elif sudo in ("POMIN", "BRAK HASLA"):
+                summary.add("SKIP", host + " sudo", "SSH failed or no stored sudo password")
+            else:
+                summary.add("FAIL", host + " sudo", sudo)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            summary.add("FAIL", host, "access check unavailable")
+    return reachable
+
+
+def report_summary(report, summary, label, expected, details=False):
+    hosts, tasks = collect(report)
+    for host in sorted(expected):
+        row = hosts.get(host)
+        if row is None:
+            summary.add("FAIL", label + " / " + host, "no measurements")
+            continue
+        rank, issues = row_issues(row, tasks)
+        operation = row.get("operations", {})
+        state = "FAIL" if rank == 0 else "WARN" if rank == 1 else "PASS"
+        if operation.get("status") == "NA" and rank == 1:
+            state = "SKIP"
+        status = operation.get("status", "")
+        summary.add(state, label + " / " + host,
+                    "; ".join([status] + issues).strip("; ") or "completed")
+        if details:
+            for line in host_detail(host, row, tasks).splitlines()[1:]:
+                if line.strip():
+                    emit("    " + line)
+        else:
+            metrics = operation.get("metrics", {})
+            if "health" in tasks:
+                health = row.get("health", {})
+                emit(f'    Disk root={health.get("root", "?")}% | base service results={len(row.get("services", []))}')
+            if "audit" in tasks:
+                audit = row.get("audit", {})
+                emit("    " + " ".join(f"{key}={audit.get(key, '?')}" for key in
+                     ("kandydaci", "symulacja_upgrade", "ubuntu_security", "held_candidates", "restart")))
+            # Include numeric/boolean summaries, not account/endpoint names or raw lists.
+            safe = [f"{key}={len(val) if isinstance(val, list) else val}"
+                    for key, val in metrics.items()
+                    if (type(val) in (int, float, bool) or isinstance(val, list))
+                    and re.fullmatch(r"[A-Za-z0-9 /_-]{1,100}", key)]
+            if safe:
+                emit("    " + ", ".join(safe))
+    if report["status"] == "BŁĄD" and not any(
+            row_issues(row, tasks)[0] == 0 for row in hosts.values()):
+        summary.add("FAIL", label, "execution or measurement validation failed")
+
+
+def run_check(store, filename, target, expected, summary, details, mode="Run report"):
+    # Only the explicit reviewed check list is accepted here, never arbitrary Apply.
+    allowed = set(GENERAL) | set(APPLICATIONS) | {
+        "lynis-audyt.yml", "aktualizacje-audyt-szczegolowy.yml", "aktualizacje-dnf.yml"}
+    required_mode = "Preview" if filename == "aktualizacje-dnf.yml" else "Run report"
+    if filename not in allowed or mode != required_mode:
+        raise ValueError("Unsafe diagnostic selection.")
+    try:
+        found = pb.manual_scope(store, filename, target, mode)
+        if found != expected:
+            summary.add("FAIL", filename + " / " + target, "target changed")
+            return True
+        emit("RUN " + filename + " / " + target + " (" + mode + ")")
+        report = pb.run_manual(store, filename, target, mode, [], expected,
+                               save=False, notify=False, timeout=1200)
+        report_summary(report, summary, filename, expected, details)
+        return not any(run["rc"] == 124 for run in report["runs"])
+    except (ValueError, OSError, subprocess.SubprocessError):
+        summary.add("FAIL", filename + " / " + target, "scope or execution unavailable")
+        return True
+
+
+def check(store, args, inventory_api):
+    summary = Summary()
+    emit("=== Sakura Ansible check ===")
+    choices = check_local(store, summary)
+    if args.local:
+        return summary.finish()
+    try:
+        selected = target_hosts(store, args.target)
+        linux = group_hosts(store, "linux")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        summary.add("FAIL", "Remote scope", "inventory or target validation failed")
+        return summary.finish()
+    if not selected <= linux:
+        summary.add("FAIL", "Remote scope", "target includes hosts outside Linux")
+        return summary.finish()
+    emit("=== Remote target: " + args.target + " (" + str(len(selected)) + " hosts) ===")
+    reachable = check_access(store, inventory_api, selected, summary)
+    for host in sorted(selected - reachable):
+        summary.add("SKIP", host + " remaining remote checks", "SSH check failed")
+    scopes = [(args.target, selected)] if reachable == selected else [
+        (host, {host}) for host in sorted(reachable)]
+    emit("=== System and security diagnostics ===")
+    for filename in GENERAL + (("lynis-audyt.yml",) if args.deep or args.full else ()):
+        if filename in choices:
+            for target, hosts in scopes:
+                if not run_check(store, filename, target, hosts, summary, args.details):
+                    return summary.finish()
+    if not (args.deep or args.full):
+        summary.add("SKIP", "Lynis", "use --deep or --full")
+    emit("=== Configured applications and backup verification ===")
+    try:
+        configured = configured_checks(store, reachable)
+    except (ValueError, OSError, subprocess.SubprocessError, TypeError, AttributeError):
+        configured = {}
+        summary.add("WARN", "Application inventory settings", "could not validate configuration")
+    for name, hosts in configured.items():
+        if not hosts:
+            summary.add("SKIP", name, "no explicit settings in selected inventory")
+        for host in sorted(hosts):
+            if name in choices and not run_check(store, name, host, {host}, summary, args.details):
+                return summary.finish()
+    if args.updates or args.full:
+        emit("=== Update audits (metadata refresh only) ===")
+        for group, filename, mode in (
+                ("ubuntu", "aktualizacje-audyt-szczegolowy.yml", "Run report"),
+                ("oracle_linux", "aktualizacje-dnf.yml", "Preview")):
+            relevant = reachable & group_hosts(store, group)
+            if not relevant:
+                summary.add("SKIP", filename, "no compatible selected hosts")
+                continue
+            # One group run if its complete scope is selected, otherwise exact hosts.
+            scopes = [(group, relevant)] if relevant == group_hosts(store, group) else [
+                (h, {h}) for h in sorted(relevant)]
+            for target, hosts in scopes:
+                if filename in choices and not run_check(store, filename, target, hosts, summary, args.details, mode):
+                    return summary.finish()
+    else:
+        summary.add("SKIP", "Update audits", "use --updates or --full (refreshes package indexes)")
+    return summary.finish()
+
+
+def resolve_job(store, value):
+    found = [job for job in jobs.jobs(store) if job["id"] == value or job["name"] == value]
+    if len(found) != 1:
+        raise ValueError("Task not found or name ambiguous; use its ID.")
+    return found[0]
+
+
+def scheduled_kind(filename):
+    kind = dict(jobs.playbook_choices()).get(filename)
+    if not kind:
+        raise ValueError("Playbook not approved for scheduling.")
+    return kind
+
+
+def show_task(store, job):
+    state, detail = timer_summary(jobs.unit_name(job))
+    filename = core.TASKS[job["task"]][1] or "daily"
+    emit(f'{job["id"]} | {job["name"]} | {filename} | {job["target"]} | '
+         f'{job["frequency"]} {job["time"]} | {state}: {detail}')
+
+
+def edit_task(store, args, old=None):
+    if old:
+        jobs.assert_disabled(old)
+    new = dict(old or {"id": uuid.uuid4().hex[:12], "frequency": "daily", "time": "07:00"})
+    for key in ("name", "target", "frequency", "time"):
+        value = getattr(args, key, None)
+        if value is not None:
+            new[key] = value
+    if args.playbook:
+        new["task"] = scheduled_kind(args.playbook)
+    jobs.validate(new)
+    if any(job["name"] == new["name"] and job["id"] != new["id"] for job in jobs.jobs(store)):
+        raise ValueError("Task name already exists.")
+    jobs.selected_hosts(store, new["task"], new["target"])
+    jobs.save_job(store, new)
+    emit("Saved disabled task: " + new["id"])
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="sakura", description="Sakura Ansible CLI. No arguments opens the existing console.")
+    sub = p.add_subparsers(dest="command")
+    sub.add_parser("help", help="show this help")
+    sub.add_parser("version", help="show the repository revision")
+    sub.add_parser("servers", help="list inventory host aliases and groups")
+    sub.add_parser("playbooks", help="list playbooks, modes and scheduling approval")
+    sub.add_parser("tasks", help="list saved schedules")
+    sub.add_parser("status", help="show daily and custom schedule state")
+    sub.add_parser("settings", help="show redacted configuration status")
+    history = sub.add_parser("history", help="list recent report summaries")
+    history.add_argument("--limit", type=int, default=10)
+    latest = sub.add_parser("report", help="show latest saved report")
+    latest.add_argument("--latest", action="store_true", help="select the latest report (default)")
+    ping = sub.add_parser("ping", help="test SSH and sudo")
+    ping.add_argument("--target", default="linux")
+    scan = sub.add_parser("check", help="run controller, syntax and safe fleet diagnostics")
+    scan.add_argument("--target", default="linux")
+    scan.add_argument("--local", action="store_true", help="controller and syntax checks only")
+    scan.add_argument("--deep", action="store_true", help="also run Lynis if installed")
+    scan.add_argument("--updates", action="store_true", help="include package audits; may refresh metadata")
+    scan.add_argument("--full", action="store_true", help="include --deep and --updates")
+    scan.add_argument("--details", action="store_true", help="include selected detailed metrics; may contain internal names")
+    run = sub.add_parser("run", help="run one repository playbook, defaulting to report or preview")
+    run.add_argument("playbook")
+    run.add_argument("--target", "--limit", dest="target", required=True)
+    run.add_argument("--packages", nargs="+", default=[])
+    run.add_argument("--apply", action="store_true")
+    run.add_argument("--confirm", choices=["APPLY"])
+    run.add_argument("--mail", action="store_true", help="send the saved report through configured SMTP")
+    create = sub.add_parser("createtask", help="save a disabled reporting schedule")
+    create.add_argument("--name", required=True)
+    create.add_argument("--playbook", required=True)
+    create.add_argument("--target", required=True)
+    create.add_argument("--frequency", choices=list(jobs.DAYS), default="daily")
+    create.add_argument("--time", default="07:00")
+    edit = sub.add_parser("edittask", help="edit a disabled reporting schedule")
+    edit.add_argument("task")
+    edit.add_argument("--name")
+    edit.add_argument("--playbook")
+    edit.add_argument("--target")
+    edit.add_argument("--frequency", choices=list(jobs.DAYS))
+    edit.add_argument("--time")
+    for command in ("runtask", "enabletask", "disabletask", "deletetask"):
+        action = sub.add_parser(command)
+        action.add_argument("task")
+        if command == "deletetask":
+            action.add_argument("--confirm", choices=["DELETE"], required=True)
+    return p
+
+
+def main(root, inventory_api, argv=None):
+    p = parser()
+    args = p.parse_args(argv)
+    if args.command in (None, "help"):
+        p.print_help()
+        return 0
+    if args.command == "version":
+        emit("Sakura Ansible " + revision(core.REPO))
+        return 0
+    store = core.Store(root)
+    if args.command == "check":
+        return check(store, args, inventory_api)
+    if args.command == "ping":
+        summary = Summary()
+        check_access(store, inventory_api, target_hosts(store, args.target), summary)
+        return summary.finish()
+    if args.command == "servers":
+        _, _, hosts = inventory_api.load()
+        for name, rec in sorted(hosts.items()):
+            emit(name + " | " + ", ".join(rec["groups"]))
+    elif args.command == "playbooks":
+        for name, kind in jobs.playbook_choices():
+            emit(name + " | " + "/".join(pb.modes(name)) + " | " +
+                 ("schedulable" if kind else "manual only"))
+    elif args.command == "settings":
+        for key, value in settings_summary(store).items():
+            emit(key + ": " + value)
+    elif args.command in ("tasks", "status"):
+        if args.command == "status":
+            state, detail = timer_summary(core.UNIT)
+            emit("Daily schedule | " + state + ": " + detail)
+        for job in jobs.jobs(store):
+            show_task(store, job)
+    elif args.command == "history":
+        if not 1 <= args.limit <= 100:
+            raise ValueError("History limit must be from 1 to 100.")
+        for path in store.reports()[:args.limit]:
+            r = store.load_report(path)
+            emit(f'{r["finished"]} | {display_title(r["title"])} | {display_status(r["status"])} | {display_delivery(r["delivery"]["status"])}')
+    elif args.command == "report":
+        paths = store.reports()
+        if not paths:
+            raise ValueError("No saved reports.")
+        for line in core.render(store.load_report(paths[0])).splitlines():
+            emit(line)
+    elif args.command == "run":
+        if args.playbook not in dict(jobs.playbook_choices()):
+            raise ValueError("Unknown repository playbook.")
+        modes = pb.modes(args.playbook)
+        if args.apply:
+            mode = "Apply" if "Apply" in modes else "Run as written"
+            if mode not in modes or args.confirm != "APPLY":
+                raise ValueError("Apply requires a supported mode and --confirm APPLY.")
+        else:
+            if args.confirm or modes == ("Run as written",):
+                raise ValueError("This playbook requires explicit --apply --confirm APPLY.")
+            mode = modes[0]
+        if args.packages and args.playbook != pb.PACKAGES:
+            raise ValueError("--packages is only for the selected-packages playbook.")
+        expected = pb.manual_scope(store, args.playbook, args.target, mode, args.packages)
+        emit("Target: " + args.target + " | " + mode + " | Hosts: " + ", ".join(sorted(expected)))
+        if args.apply:
+            emit("Applying explicit inventory settings. Verify backups and maintenance scope.")
+        report = pb.run_manual(store, args.playbook, args.target, mode, args.packages,
+                               expected, notify=args.mail)
+        for line in core.render(report).splitlines():
+            emit(line)
+        return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
+    elif args.command == "createtask":
+        with store.lock():
+            edit_task(store, args)
+    elif args.command == "edittask":
+        with store.lock():
+            edit_task(store, args, resolve_job(store, args.task))
+    elif args.command == "runtask":
+        job = resolve_job(store, args.task)
+        jobs.selected_hosts(store, job["task"], job["target"])
+        report = store.run(job["task"], target=job["target"], title=job["name"])
+        for line in core.render(report).splitlines():
+            emit(line)
+        return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
+    elif args.command == "enabletask":
+        jobs.enable_job(store, resolve_job(store, args.task))
+        emit("Schedule enabled after unattended test.")
+    elif args.command == "disabletask":
+        with store.lock():
+            job = resolve_job(store, args.task)
+            jobs.unit_paths(job)
+            core.systemctl("disable", "--now", jobs.unit_name(job) + ".timer")
+        emit("Schedule disabled; a running report is not interrupted.")
+    elif args.command == "deletetask":
+        with store.lock():
+            job = resolve_job(store, args.task)
+            jobs.assert_disabled(job)
+            for path in jobs.unit_paths(job):
+                path.unlink(missing_ok=True)
+            core.systemctl("daemon-reload")
+            jobs.job_path(store, job["id"]).unlink()
+        emit("Task deleted; reports retained.")
+    return 0
