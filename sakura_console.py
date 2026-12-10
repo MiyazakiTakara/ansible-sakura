@@ -25,7 +25,7 @@ from sakura_report_html import (local_time, report_html, collect, row_issues, di
                                 display_title, display_delivery, maintenance_lines, MAINTENANCE_TASKS, PACKAGE_TASKS,
                                 OPERATIONS_TASKS, operations_lines)
 from sakura_report_tui import report_view
-from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, playbook_choices
+from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, playbook_choices, REVIEWED_REPORTS
 from sakura_playbooks import playbook_action
 
 REPO = Path(__file__).resolve().parent
@@ -34,6 +34,7 @@ TASKS = {
     "audit": ("Update audit", "aktualizacje-audyt-szczegolowy.yml"),
     "daily": ("Daily report", None),
 }
+TASKS.update({filename: (filename, filename) for filename in REVIEWED_REPORTS})
 TABS = ("Servers", "Playbooks", "Schedules", "Report history", "Settings")
 UNIT = "sakura-ansible-daily"
 DEFAULTS = {"time": "06:30", "smtp_host": "", "smtp_port": 587,
@@ -287,6 +288,8 @@ class Store:
     def run(self, task, unattended=False, target=None, title=None):
         if task not in TASKS:
             raise ValueError("Unknown task.")
+        if task in REVIEWED_REPORTS and not target:
+            raise ValueError("Reviewed diagnostic schedules require an explicit inventory target.")
         with self.lock():
             started = now()
             cfg = self.config()
@@ -336,6 +339,9 @@ class Store:
                 raise ValueError("Manual execution requires a repository playbook and an explicit target.")
         elif extra_args:
             raise ValueError("Extra arguments are not allowed for scheduled reporting.")
+        if playbook is None and name in REVIEWED_REPORTS:
+            if not target or dict(playbook_choices()).get(name) != name:
+                raise ValueError("Reviewed diagnostic requires an existing approved playbook and target.")
         with tempfile.TemporaryDirectory(dir=self.base) as tmp:
             events_file = Path(tmp) / "events.jsonl"
             events_file.touch(mode=0o600)
@@ -361,6 +367,8 @@ class Store:
                 args += ["--limit", target]
             if playbook is not None:
                 args += list(extra_args)
+            elif name in REVIEWED_REPORTS:
+                args += ["-e", json.dumps({"sakura_apply": False, "allow_production": False})]
             if unattended:
                 key = check_key(cfg)
                 env.pop("SSH_AUTH_SOCK", None)

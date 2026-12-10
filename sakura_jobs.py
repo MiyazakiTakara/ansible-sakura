@@ -12,6 +12,24 @@ from sakura_report_html import local_time
 
 PREFIX = "sakura-ansible-job-"
 KINDS = {"daily": "Daily report", "health": "Diagnostics", "audit": "Update audit"}
+# Only diagnostics already exercised on the fleet; new and mutating playbooks remain manual.
+REVIEWED_REPORTS = {
+    "diagnostyka-rozszerzona.yml": (),
+    "journal-audyt.yml": (),
+    "oom-audyt.yml": (),
+    "systemd-audyt.yml": (),
+    "ssh-audyt.yml": (),
+    "sudo-audyt.yml": (),
+    "porty-audyt.yml": (),
+    "wazuh-agent-audyt.yml": (),
+    "certyfikaty-audyt.yml": ("sakura_tls_targets",),
+    "nginx-diagnostyka.yml": ("sakura_nginx_url", "sakura_nginx_services"),
+    "mysql-diagnostyka.yml": ("sakura_mysql_services",),
+    "wazuh-diagnostyka.yml": ("sakura_wazuh_url", "sakura_wazuh_services"),
+    "glpi-diagnostyka.yml": ("sakura_glpi_url", "sakura_glpi_services"),
+}
+KINDS.update({filename: filename for filename in REVIEWED_REPORTS})
+
 DAYS = {"daily": "*-*-*", "weekdays": "Mon..Fri *-*-*", "weekly": "Mon *-*-*"}
 MARKER = "# Managed by Sakura Ansible\n"
 IDENT = r"[a-f0-9]{12}"
@@ -99,6 +117,21 @@ def selected_hosts(store, task, target):
         if not match or not names or len(names) != int(match[1]):
             raise ValueError("No matching hosts for this task.")
         return names
+
+    if task in REVIEWED_REPORTS:
+        from sakura_playbooks import manual_scope
+        from sakura_parameters import effective_values, validate
+        expected = manual_scope(store, task, target, "Run report")
+        required = REVIEWED_REPORTS[task]
+        if required:
+            for host in sorted(expected):
+                values = effective_values(store, host)
+                for key in required:
+                    if not values.get(key):
+                        raise ValueError(f"{host}: configure {key} before scheduling.")
+                    validate(key, values[key])
+        return expected
+
 
     expected = list_hosts("all")
     bases = ("linux", "ubuntu") if task == "daily" else ("linux",) if task == "health" else ("ubuntu",)

@@ -42,7 +42,7 @@ class OperationsTests(unittest.TestCase):
                 self.assertEqual(args["allow_production"], mode == "Apply")
         for filename, kind in core.playbook_choices():
             if filename in OPERATIONS_TASKS:
-                self.assertIsNone(kind)
+                self.assertEqual(kind, filename if filename in __import__("sakura_jobs").REVIEWED_REPORTS else None)
 
     def test_reports_require_measurements_and_honor_result(self):
         name = "systemd-audyt.yml"
