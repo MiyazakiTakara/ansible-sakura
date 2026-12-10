@@ -32,6 +32,17 @@ for app in ("nginx", "mysql", "postgresql", "wazuh", "moodle", "keycloak", "libr
     if app not in ("mysql", "postgresql"):
         field("sakura_" + app + "_url", "HTTP endpoint", "url", "https://example.invalid/", playbook)
         field("sakura_" + app + "_http_codes", "Expected HTTP status codes", "codes", "[200, 302]", playbook)
+for app in ("apache", "semaphore"):
+    playbook = app + "-diagnostyka"
+    field("sakura_" + app + "_services", "Service units", "services", '["example.service"]', playbook)
+    field("sakura_" + app + "_url", "HTTP endpoint", "url", "https://example.invalid/", playbook)
+    field("sakura_" + app + "_http_codes", "Expected HTTP status codes", "codes", "[200, 302]", playbook)
+field("sakura_stalwart_services", "Mail service units", "services", '["stalwart-mail.service"]', "stalwart-diagnostyka")
+field("sakura_stalwart_ports", "Local SMTP and IMAP ports", "mailports", "[25, 143, 465, 587, 993]", "stalwart-diagnostyka")
+field("sakura_stalwart_tls_host", "Mail TLS server name", "host", "mail.example.invalid", "stalwart-diagnostyka")
+field("sakura_docker_containers", "Expected running containers", "containers", '["example-app"]', "docker-diagnostyka")
+field("sakura_php_services", "PHP FPM service units", "phpunits", '["php8.5-fpm.service"]', "php-diagnostyka")
+field("sakura_cron_services", "Cron service units", "cronunits", '["cron.service"]', "cron-audyt")
 for app, name in (("moodle", "cron"), ("librenms", "poller")):
     key = "sakura_" + app + "_" + name + "_heartbeat"
     field(key, "Successful-run marker path", "path", "/var/lib/example/success", app + "-diagnostyka")
@@ -99,6 +110,11 @@ def validate(key, value):
         "services": lambda x: list_of(x, lambda p: valid_unit(p, "service")),
         "timers": lambda x: list_of(x, lambda p: valid_unit(p, "timer")),
         "url": valid_url,
+        "host": valid_host,
+        "mailports": lambda x: bool(x) and list_of(x, lambda p: type(p) is int and p in (25, 143, 465, 587, 993)),
+        "containers": lambda x: list_of(x, lambda p: isinstance(p, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", p)),
+        "phpunits": lambda x: list_of(x, lambda p: isinstance(p, str) and re.fullmatch(r"(?:php[0-9]+\.[0-9]+-fpm|php-fpm)\.service", p)),
+        "cronunits": lambda x: list_of(x, lambda p: p in ("cron.service", "crond.service")),
         "codes": lambda x: bool(x) and list_of(x, lambda p: type(p) is int and 100 <= p <= 599),
         "age": lambda x: type(x) is int and 1 <= x <= 86400,
         "retention": lambda x: type(x) is int and 30 <= x <= 3650,
@@ -118,7 +134,7 @@ def decode(key, text):
     if key not in FIELDS:
         raise ValueError("Unsupported playbook parameter. Use config schema.")
     kind = FIELDS[key][1]
-    if kind in ("url", "path", "backupdir", "service"):
+    if kind in ("url", "path", "backupdir", "service", "host"):
         return validate(key, text.strip())
     try:
         return validate(key, json.loads(text))
@@ -320,7 +336,7 @@ def parameters_ui(ui, store, filename=None):
             continue
         default = ""
         if current and not current.startswith("("):
-            default = effective[key] if kind in ("url", "path", "backupdir", "service") else current
+            default = effective[key] if kind in ("url", "path", "backupdir", "service", "host") else current
         ui.message(field_label, key + "\nHost: " + host + "\nExample: " + example)
         value = decode(key, ui.input(field_label, "Value (JSON for lists, objects and numbers)", default))
         if ui.message("Review parameter", host + "\n" + key + "\nOld: " + current +

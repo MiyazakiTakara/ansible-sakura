@@ -1,0 +1,99 @@
+---
+- name: PHP FPM diagnostics
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect PHP FPM diagnostics
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            
+            units=cfg.get("services",[])
+            if not isinstance(units,list) or not units:
+                metrics["Service checks"]="No units configured"
+                mark("UNKNOWN")
+                units=[]
+            for name in units:
+                if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service",name):
+                    mark("UNKNOWN")
+                    continue
+                service(name)
+            
+            import shutil
+            if not units:
+                metrics["FPM syntax"]="No versioned unit configured"
+            for name in units:
+                match=re.fullmatch(r"(php[0-9]+\.[0-9]+-fpm|php-fpm)\.service",name) if isinstance(name,str) else None
+                if not match:
+                    mark("UNKNOWN")
+                    continue
+                stem=match.group(1)
+                version=re.fullmatch(r"php([0-9]+\.[0-9]+)-fpm",stem)
+                tool=shutil.which("php-fpm"+version.group(1)) if version else shutil.which("php-fpm")
+                if not tool:
+                    metrics["Syntax "+stem]="Tool unavailable"
+                    mark("UNKNOWN")
+                    continue
+                rc,_=cmd(tool,"-t")
+                metrics["Syntax "+stem]="OK" if rc==0 else "Failed"
+                if rc: mark("ERROR")
+                pooldir=Path("/etc/php")/version.group(1)/"fpm/pool.d" if version else Path("/etc/php-fpm.d")
+                pools=set()
+                if not pooldir.is_dir():
+                    metrics["Pools "+stem]="Directory unavailable"
+                    mark("UNKNOWN")
+                    continue
+                try:
+                    for path in pooldir.glob("*.conf"):
+                        if not path.is_file() or path.stat().st_size>1024*1024: continue
+                        for line in read(path).splitlines():
+                            m=re.fullmatch(r"\s*\[([A-Za-z0-9_.-]{1,100})\]\s*",line)
+                            if m and m.group(1)!="global": pools.add(m.group(1))
+                    metrics["Configured pools "+stem]=sorted(pools)[:100]
+                    if not pools: mark("UNKNOWN")
+                    elif len(pools)>100: mark("WARNING")
+                except OSError: mark("UNKNOWN")
+            metrics["Scope"]="Syntax and configured pool names, no FastCGI request"
+            
+            print(json.dumps({'status':status,'metrics':metrics}, ensure_ascii=True))
+        stdin: >-
+          {{ {'services': sakura_php_services | default([])} | to_json }}
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"

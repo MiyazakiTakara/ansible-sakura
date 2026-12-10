@@ -94,3 +94,9 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] Walidowane parametry hosta w istniejącym host_vars, osobny plik obok Vault, weryfikacja efektywnego inventory i kopia poprzednich ustawień.
 - [x] Edycja z konsoli i CLI (config schema/list/show/set/set-many/reset).
 - [ ] Odbiór na kontrolerze; konfiguracja faktycznych endpointów, usług, certyfikatów i kopii. Bez automatycznego wykrywania i bez włączania harmonogramów.
+
+## Rozpoznawanie infrastruktury i kolejne audyty
+
+- [x] CLI `sakura discover --target linux`, propozycje brakujących parametrów bez automatycznego zapisu.
+- [x] Apache, Stalwart, Semaphore, Docker, PHP-FPM i cron: pliki diagnostyczne, parametry i raportowanie.
+- [ ] Odbiór nowych audytów na rzeczywistych hostach, weryfikacja adresów i oczekiwanych usług oraz dopuszczenie sprawdzonych kontroli do harmonogramów.

@@ -1,0 +1,96 @@
+---
+- name: Stalwart diagnostics
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect Stalwart diagnostics
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            metrics = {}
+            status = "OK"
+            def mark(level):
+                global status
+                rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                if rank[level] > rank[status]:
+                    status = level
+            def cmd(*args, timeout=15):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"})
+                    return p.returncode, p.stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+            def read(path):
+                return Path(path).read_text(encoding="utf-8", errors="replace")
+            def service(name):
+                rc, out = cmd("systemctl", "is-active", name)
+                state = out.strip()
+                if state not in ("active", "inactive", "failed", "activating", "deactivating", "unknown"):
+                    state = "unknown"
+                metrics["Service " + name] = state
+                if state != "active":
+                    mark("ERROR" if state != "unknown" else "UNKNOWN")
+            def safe_name(value):
+                return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
+            
+            units=cfg.get("services",[])
+            if not isinstance(units,list) or not units:
+                metrics["Service checks"]="No units configured"
+                mark("UNKNOWN")
+                units=[]
+            for name in units:
+                if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service",name):
+                    mark("UNKNOWN")
+                    continue
+                service(name)
+            
+            import socket, ssl
+            ports=cfg.get("ports",[])
+            host=cfg.get("tls_host","")
+            if not isinstance(ports,list) or not ports:
+                metrics["Mail probes"]="No ports configured"
+                mark("UNKNOWN")
+                ports=[]
+            for port in ports:
+                if type(port) is not int or port not in (25,143,465,587,993):
+                    mark("UNKNOWN")
+                    continue
+                key="Mail port "+str(port)
+                if port in (465,993) and (not isinstance(host,str) or not re.fullmatch(r"[A-Za-z0-9.-]{1,253}",host)):
+                    metrics[key]="TLS name not configured"
+                    mark("UNKNOWN")
+                    continue
+                try:
+                    # Connect locally so the greeting cannot accidentally come from a different host.
+                    with socket.create_connection(("127.0.0.1",port),timeout=5) as conn:
+                        conn.settimeout(5)
+                        if port in (465,993):
+                            with ssl.create_default_context().wrap_socket(conn,server_hostname=host) as tls:
+                                line=tls.makefile("rb").readline(1024)
+                        else:
+                            line=conn.makefile("rb").readline(1024)
+                    ok=line.startswith(b"220") if port in (25,465,587) else line.upper().startswith(b"* OK")
+                    metrics[key]=("TLS verified and greeting OK" if port in (465,993) else "Greeting OK") if ok else "Unexpected greeting"
+                    if not ok: mark("ERROR")
+                except (OSError,ValueError):
+                    metrics[key]="Connection or TLS failed"
+                    mark("ERROR")
+            metrics["Scope"]="Local greetings only, no login, delivery or STARTTLS test"
+            
+            print(json.dumps({'status':status,'metrics':metrics}, ensure_ascii=True))
+        stdin: >-
+          {{ {'services': sakura_stalwart_services | default(["stalwart-mail.service"]), 'ports': sakura_stalwart_ports | default([]), 'tls_host': sakura_stalwart_tls_host | default('')} | to_json }}
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"

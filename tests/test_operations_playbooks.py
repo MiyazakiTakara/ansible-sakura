@@ -17,8 +17,8 @@ from sakura_report_tui import host_detail
 class OperationsTests(unittest.TestCase):
     def test_all_backlog_files_and_embedded_programs(self):
         import yaml
-        self.assertEqual(len(OPERATIONS_TASKS), 28)
-        self.assertEqual(len(OPERATIONS_READ_ONLY), 21)
+        self.assertEqual(len(OPERATIONS_TASKS), 35)
+        self.assertEqual(len(OPERATIONS_READ_ONLY), 28)
         self.assertEqual(len(OPERATIONS_CONTROLLED), 7)
         for name in sorted(OPERATIONS_TASKS):
             with self.subTest(name=name):

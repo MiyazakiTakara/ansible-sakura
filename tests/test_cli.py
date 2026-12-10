@@ -38,7 +38,7 @@ class CLITests(unittest.TestCase):
         self.assertIn("kernel-czyszczenie.yml | Preview/Apply | manual only", self.stdout.getvalue())
 
     def test_expected_playbooks(self):
-        self.assertEqual(len(cli.EXPECTED), 36)
+        self.assertEqual(len(cli.EXPECTED), 43)
         self.assertTrue(set(cli.GENERAL) <= set(pb.REPORTING) | cli.OPERATIONS_READ_ONLY)
         self.assertTrue(set(cli.APPLICATIONS) <= cli.OPERATIONS_READ_ONLY)
         self.assertFalse(set(cli.GENERAL) & cli.OPERATIONS_CONTROLLED)
