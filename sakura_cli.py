@@ -227,27 +227,28 @@ def check_local(store, summary):
 
 
 def check_access(store, inventory_api, selected, summary):
-    emit("=== SSH and sudo ===")
-    _, _, records = inventory_api.load()
-    reachable = set()
-    for host in sorted(selected):
-        if host not in records:
-            summary.add("FAIL", host, "not supported by the inventory editor")
-            continue
-        try:
-            ssh, sudo = inventory_api.test_host_access(host, records[host])
-            summary.add("PASS" if ssh == "PASS" else "FAIL", host + " SSH", ssh)
-            if ssh == "PASS":
-                reachable.add(host)
-            if sudo.startswith("PASS"):
-                summary.add("PASS", host + " sudo", sudo)
-            elif sudo in ("POMIN", "BRAK HASLA"):
-                summary.add("SKIP", host + " sudo", "SSH failed or no stored sudo password")
-            else:
-                summary.add("FAIL", host + " sudo", sudo)
-        except (ValueError, OSError, subprocess.SubprocessError):
-            summary.add("FAIL", host, "access check unavailable")
-    return reachable
+    with store.lock():
+        emit("=== SSH and sudo ===")
+        _, _, records = inventory_api.load()
+        reachable = set()
+        for host in sorted(selected):
+            if host not in records:
+                summary.add("FAIL", host, "not supported by the inventory editor")
+                continue
+            try:
+                ssh, sudo = inventory_api.test_host_access(host, records[host])
+                summary.add("PASS" if ssh == "PASS" else "FAIL", host + " SSH", ssh)
+                if ssh == "PASS":
+                    reachable.add(host)
+                if sudo.startswith("PASS"):
+                    summary.add("PASS", host + " sudo", sudo)
+                elif sudo in ("POMIN", "BRAK HASLA"):
+                    summary.add("SKIP", host + " sudo", "SSH failed or no stored sudo password")
+                else:
+                    summary.add("FAIL", host + " sudo", sudo)
+            except (ValueError, OSError, subprocess.SubprocessError):
+                summary.add("FAIL", host, "access check unavailable")
+        return reachable
 
 
 def report_summary(report, summary, label, expected, details=False):
