@@ -88,3 +88,9 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] Polecenia tworzenia, edycji, uruchamiania, włączania, wyłączania i usuwania dopuszczonych harmonogramów.
 - [x] Zbiorcze `sakura check` z kontrolą lokalną, składnią playbooków i diagnostyką wybranej floty, bez Apply i bez SMTP.
 - [ ] Odbiór CLI na rzeczywistym kontrolerze i serwerach; operacje dodawania/edycji serwerów i konfiguracji poświadczeń pozostają na razie w TUI.
+
+## Parametry playbooków
+
+- [x] Walidowane parametry hosta w istniejącym host_vars, osobny plik obok Vault, weryfikacja efektywnego inventory i kopia poprzednich ustawień.
+- [x] Edycja z konsoli i CLI (config schema/list/show/set/set-many/reset).
+- [ ] Odbiór na kontrolerze; konfiguracja faktycznych endpointów, usług, certyfikatów i kopii. Bez automatycznego wykrywania i bez włączania harmonogramów.
