@@ -1,6 +1,7 @@
 ---
 - name: Read installed package versions
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
       - dpkg-query
       - -W
@@ -84,3 +85,10 @@
   changed_when: false
   check_mode: false
   no_log: true
+
+- name: Sakura package changes
+  ansible.builtin.debug:
+    msg:
+      preview: "{{ sakura_preview }}"
+      versions: "{{ sakura_package_report.stdout | from_json }}"
+  when: sakura_snapshot_phase == 'after'
