@@ -38,6 +38,15 @@ Edycja serwera: zmień nazwę, adres IPv4, użytkownika, port SSH lub środowisk
 
 Menu „Test SSH i sudo” umożliwia sprawdzenie pojedynczego hosta lub wszystkich hostów. Test nie zmienia konfiguracji zdalnych maszyn. Przy błędzie SSH test sudo jest pomijany; brak hasła jest raportowany osobno. Wynik ostatniego wykonanego testu sudo jest zapamiętywany.
 
+## Manual playbooks (English console)
+
+Open **Playbooks**, choose a file, an explicit inventory target and execution mode. The console checks the playbook's actual host list before asking for confirmation and rechecks the target before execution. The existing reporting runner and lock are shared with schedules; no new job or timer is created.
+
+For the existing package and reboot playbooks, **Preview** is the default. Preview uses Ansible check mode for full/selected package updates, simulation for security updates and a reboot-requirement check for reboots. Check mode is not a sandbox. The existing reporting playbooks use **Run report**; audit tasks may refresh APT indexes. **Apply** requires typing APPLY after reviewing the target, verifying backups and the maintenance window. The legacy security playbook is simulation only. Other trusted repository playbooks can be run as written after explicit confirmation; they must not be assumed read-only. Only repository playbooks are listed. Ansible `--limit` is not a sandbox for delegated tasks; review custom playbooks before use. Selected package installation rejects Wazuh and Zabbix package names; maintain those products separately. Ubuntu-only playbooks reject targets containing unsupported hosts. Scheduled installs/reboots are not enabled.
+
+Manual runs appear in Report history and are mailed when SMTP is configured. Generic reports show Ansible task counts (OK, Changed, Failed, Unreachable), not counts of updated packages or restarted services. Raw stdout/stderr are not sent. Detailed package and restart reporting remains a separate improvement.
+
+
 ## Custom schedules (English console)
 
 The existing daily report at 06:30 Europe/Warsaw remains unchanged. Open **Schedules → Custom schedules → Add job** to choose a playbook directly from the repository's `playbooks/` directory. The menu automatically discovers regular `.yml` and `.yaml` files (not symlinks); no additional task definitions are required. The existing diagnostics and detailed update-audit playbooks are approved for scheduling. Other playbooks appear as `[not schedulable]` until their execution and reporting are reviewed; installing packages and rebooting are not enabled. Existing combined-report custom jobs retain their legacy option when edited, and the independent daily combined report is unchanged. Choose one inventory host or group and a daily, weekdays or Monday schedule. All selected hosts must support the selected task. Group membership is resolved again before each run, so new members are included automatically if their access works. A missing target produces a failed report rather than silently falling back to all hosts.
@@ -50,9 +59,10 @@ The console, report layout and email subjects use English. Stored historical sta
 
 ## Zakładki Sakura Ansible
 
-Po uruchomieniu `sakura` przełączaj cztery zakładki strzałkami lewo/prawo. Góra/dół wybiera operację, Enter ją otwiera, Esc wraca z podmenu lub kończy aplikację na ekranie głównym. Wszystkie istniejące operacje na serwerach są w pierwszej zakładce.
+Po uruchomieniu `sakura` przełączaj pięć zakładek strzałkami lewo/prawo. Góra/dół wybiera operację, Enter ją otwiera, Esc wraca z podmenu lub kończy aplikację na ekranie głównym. Wszystkie istniejące operacje na serwerach są w pierwszej zakładce.
 
 - Serwery: inventory, edycja, dodawanie, testy SSH i sudo, Vault.
+- Playbooks: wybór rzeczywistego pliku YAML z repozytorium i ręczne wykonanie na wybranym hoście lub grupie.
 - Harmonogram: ręczne uruchomienie diagnostyki, audytu lub raportu dziennego (oba playbooki), edycja godziny, stan, włączenie i wyłączenie timera.
 - Historia raportów: lokalne wyniki z datą, statusem i ostatnim wynikiem wysyłki, podgląd i ponowna wysyłka bez wykonywania playbooka.
 - Ustawienia: SMTP, adres nadawcy, odbiorcy, test poczty, ścieżka osobnego klucza SSH automatyzacji.
@@ -72,7 +82,7 @@ Pierwsza wersja obsługuje jeden dzienny timer użytkownika systemd (domyślnie 
 
 Stan timera sprawdzisz z aplikacji lub `systemctl --user status sakura-ansible-daily.timer`. Logi jednostki: `journalctl --user -u sakura-ansible-daily.service`. Wyłączenie timera nie przerywa już rozpoczętego zadania. Jeden harmonogram na konto systemowe; używaj jednego katalogu roboczego dla tej instalacji. Wspólna blokada chroni operacje uruchamiane przez nowy runner, ale nie bezpośrednie polecenia ansible-playbook poza nim.
 
-Na tym etapie pełne aktualizacje, security, restarty, dodatkowe harmonogramy, retencja, automatyczna kolejka ponowień i kontrole gotowości aplikacji pozostają do rozbudowy. Raporty są zachowywane do ręcznego usunięcia. Poczta i timer wymagają lokalnej konfiguracji i testu produkcyjnego.
+Do rozbudowy pozostają szczegółowe raporty instalacji i restartów, retencja, automatyczna kolejka ponowień, kontrole gotowości aplikacji oraz aktualizacje Oracle Linux. Raporty są zachowywane do ręcznego usunięcia. Poczta i timery wymagają lokalnej konfiguracji.
 
 ## Vault
 
