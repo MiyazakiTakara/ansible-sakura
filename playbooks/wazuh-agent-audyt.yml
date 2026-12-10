@@ -39,22 +39,80 @@
                     mark("ERROR" if state != "unknown" else "UNKNOWN")
             def safe_name(value):
                 return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.@:+/-]{1,160}", value)
-            if not Path("/var/ossec/bin/wazuh-control").exists():
-                mark("NA")
-            else:
-                service("wazuh-agent.service")
-                rc,out=cmd("dpkg-query","-W","-f=\x24{Version}","wazuh-agent")
-                if rc: rc,out=cmd("rpm","-q","--qf","%{VERSION}-%{RELEASE}","wazuh-agent")
-                metrics["Agent version"]=out.strip() if rc==0 and safe_name(out.strip()) else "Unknown"
-                if rc: mark("UNKNOWN")
+            import shutil
+            
+            def installed_package(name):
+                """Return installed/absent/unknown plus version; don't confuse dpkg rc files with installation."""
+                if shutil.which("dpkg-query"):
+                    args = ["dpkg-query", "-W", "-f=\x24{db:Status-Status}\t\x24{Version}", name]
+                    backend = "dpkg"
+                elif shutil.which("rpm"):
+                    args = ["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", name]
+                    backend = "rpm"
+                else:
+                    return "unknown", None
                 try:
-                    match=re.search(r"(?m)^status='(connected|disconnected|pending)'",read("/var/ossec/var/run/wazuh-agentd.state"))
-                    metrics["Manager connection"]=match.group(1) if match else "Unknown"
-                    if not match: mark("UNKNOWN")
-                    elif match.group(1)!="connected": mark("WARNING")
-                except OSError: mark("UNKNOWN")
+                    p = subprocess.run(args, text=True, capture_output=True, timeout=15,
+                                       env={**os.environ, "LC_ALL": "C"})
+                except (OSError, subprocess.TimeoutExpired):
+                    return "unknown", None
+                output = p.stdout.strip()
+                if p.returncode == 0:
+                    if backend == "dpkg":
+                        parts = output.split("\t", 1)
+                        if parts[0] in ("not-installed", "config-files"):
+                            return "absent", None
+                        if len(parts) != 2 or parts[0] != "installed":
+                            return "unknown", None
+                        output = parts[1]
+                    return "installed", output if safe_name(output) else None
+                if p.returncode == 1 and ((
+                        backend == "dpkg" and "no packages found matching " + name in p.stderr)
+                        or (backend == "rpm" and "package " + name + " is not installed" in output)):
+                    return "absent", None
+                return "unknown", None
             
-            
+            agent, agent_version = installed_package("wazuh-agent")
+            manager, manager_version = installed_package("wazuh-manager")
+            metrics["Agent package"] = agent
+            metrics["Manager package"] = manager
+            if agent == "installed":
+                metrics["Role"] = "Agent" if manager == "absent" else "Agent with manager or unknown manager state"
+                if manager == "installed":
+                    mark("WARNING")
+                elif manager == "unknown":
+                    mark("UNKNOWN")
+                metrics["Agent version"] = agent_version or "Unknown"
+                if not agent_version:
+                    mark("UNKNOWN")
+                service("wazuh-agent.service")
+                try:
+                    match = re.search(r"(?m)^status='(connected|disconnected|pending)'",
+                                      read("/var/ossec/var/run/wazuh-agentd.state"))
+                    metrics["Manager connection"] = match.group(1) if match else "Unknown"
+                    if not match:
+                        mark("UNKNOWN")
+                    elif match.group(1) != "connected":
+                        mark("WARNING")
+                except OSError:
+                    metrics["Manager connection"] = "Unavailable"
+                    mark("UNKNOWN")
+            elif manager == "installed" and agent == "absent":
+                metrics["Role"] = "Manager"
+                metrics["Manager version"] = manager_version or "Unknown"
+                metrics["Agent audit"] = "Not applicable to manager"
+                mark("NA")
+            elif agent == "absent" and manager == "absent":
+                if Path("/var/ossec/bin/wazuh-control").exists():
+                    metrics["Role"] = "Unmanaged installation or residual files"
+                    mark("UNKNOWN")
+                else:
+                    metrics["Role"] = "No Wazuh agent or manager package"
+                    mark("NA")
+            else:
+                metrics["Role"] = "Package state could not be established"
+                mark("UNKNOWN")
+
             print(json.dumps({"status": status, "metrics": metrics}, ensure_ascii=True))
             
         stdin: "{{ {} | to_json }}"
