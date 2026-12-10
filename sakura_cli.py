@@ -34,6 +34,12 @@ APPLICATIONS = {
     "librenms-diagnostyka.yml": ("sakura_librenms_url", "sakura_librenms_services",
                                "sakura_librenms_poller_heartbeat"),
     "glpi-diagnostyka.yml": ("sakura_glpi_url", "sakura_glpi_services"),
+    "apache-diagnostyka.yml": ("sakura_apache_url", "sakura_apache_services"),
+    "stalwart-diagnostyka.yml": ("sakura_stalwart_services", "sakura_stalwart_ports", "sakura_stalwart_tls_host"),
+    "semaphore-diagnostyka.yml": ("sakura_semaphore_url", "sakura_semaphore_services"),
+    "docker-diagnostyka.yml": ("sakura_docker_containers",),
+    "php-diagnostyka.yml": ("sakura_php_services",),
+    "cron-audyt.yml": ("sakura_cron_services",),
     "backup-weryfikacja.yml": ("sakura_backup_dir",),
 }
 EXPECTED = (OPERATIONS_READ_ONLY | OPERATIONS_CONTROLLED |
@@ -440,6 +446,8 @@ def parser():
     latest.add_argument("--latest", action="store_true", help="select the latest report (default)")
     ping = sub.add_parser("ping", help="test SSH and sudo")
     ping.add_argument("--target", default="linux")
+    discover = sub.add_parser("discover", help="discover infrastructure and propose missing parameters")
+    discover.add_argument("--target", default="linux")
     scan = sub.add_parser("check", help="run controller, syntax and safe fleet diagnostics")
     scan.add_argument("--target", default="linux")
     scan.add_argument("--local", action="store_true", help="controller and syntax checks only")
@@ -524,6 +532,9 @@ def main(root, inventory_api, argv=None):
     if args.command == "config":
         configuration_command(store, args)
         return 0
+    if args.command == "discover":
+        from sakura_discovery import discover
+        return discover(store, args.target)
     if args.command == "check":
         return check(store, args, inventory_api)
     if args.command == "ping":

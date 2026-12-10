@@ -43,6 +43,7 @@ PACKAGE_TASKS = {"aktualizacje-instalacja.yml", "aktualizacje-pakiety.yml",
                  "aktualizacje-security-kontrolowane.yml"}
 MAINTENANCE_TASKS = PACKAGE_TASKS | {"restart-kontrolowany.yml"}
 OPERATIONS_READ_ONLY = {"diagnostyka-rozszerzona.yml", "journal-audyt.yml", "oom-audyt.yml", "systemd-audyt.yml", "certyfikaty-audyt.yml", "mount-audyt.yml", "ssh-audyt.yml", "sudo-audyt.yml", "porty-audyt.yml", "lynis-audyt.yml", "konfiguracja-integralnosc.yml", "wazuh-agent-audyt.yml", "nginx-diagnostyka.yml", "mysql-diagnostyka.yml", "postgresql-diagnostyka.yml", "wazuh-diagnostyka.yml", "moodle-diagnostyka.yml", "keycloak-diagnostyka.yml", "librenms-diagnostyka.yml", "glpi-diagnostyka.yml", "backup-weryfikacja.yml"}
+OPERATIONS_READ_ONLY |= {"apache-diagnostyka.yml","stalwart-diagnostyka.yml","semaphore-diagnostyka.yml","docker-diagnostyka.yml","php-diagnostyka.yml","cron-audyt.yml","infrastruktura-discover.yml"}
 OPERATIONS_CONTROLLED = {"backup-konfiguracji.yml", "aktualizacje-dnf.yml", "logi-czyszczenie.yml", "apt-czyszczenie.yml", "kernel-czyszczenie.yml", "usluga-restart.yml", "usluga-reload.yml"}
 OPERATIONS_TASKS = OPERATIONS_READ_ONLY | OPERATIONS_CONTROLLED
 
