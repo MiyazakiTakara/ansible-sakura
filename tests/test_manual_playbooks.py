@@ -103,3 +103,64 @@ class ManualPlaybookTests(unittest.TestCase):
             pb.playbook_action(ui, self.store, pb.FULL, MagicMock())
         run.assert_not_called()
         self.assertIn("APPLY", ui.input.call_args.args[1])
+
+    def test_diagnostics_confirmation_enter_or_escape(self):
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed):
+                ui = MagicMock()
+                ui.menu.side_effect = [0, 0]
+                ui.message.return_value = confirmed
+                with patch.object(pb, "inventory_targets", return_value=([], ["node-a"])), \
+                        patch.object(pb, "manual_scope", return_value={"node-a"}), \
+                        patch.object(pb, "run_manual") as run:
+                    pb.playbook_action(ui, self.store, "diagnostyka.yml", MagicMock())
+                self.assertEqual(run.call_count, int(confirmed))
+                ui.input.assert_not_called()
+                self.assertEqual(ui.message.call_args.kwargs["confirm"], "run")
+                self.assertNotIn("APT", ui.message.call_args.args[1])
+                if confirmed:
+                    ui.frame.return_value = (24, 80)
+                    run.call_args.kwargs["progress"](65, 3, "Gathering facts")
+                    self.assertIn("Elapsed: 01:05 | Tasks started: 3",
+                                  [c.args[2] for c in ui.put.call_args_list])
+                    self.assertIn("Last started: Gathering facts",
+                                  [c.args[2] for c in ui.put.call_args_list])
+
+    def test_progress_polling(self):
+        import subprocess
+        path = self.root / "progress.json"
+        proc = MagicMock()
+        def wait(timeout):
+            if proc.wait.call_count == 1:
+                path.write_text('{"count": 2, "task": "Check packages"}')
+                raise subprocess.TimeoutExpired("ansible-playbook", timeout)
+            return 0
+        proc.wait.side_effect = wait
+        display = MagicMock()
+        self.assertEqual(core.wait_with_progress(proc, path, display), 0)
+        self.assertEqual(display.call_args_list[0].args[1:], (0, "Waiting for Ansible..."))
+        self.assertEqual(display.call_args_list[1].args[1:], (2, "Check packages"))
+
+    @unittest.skipUnless(shutil.which("ansible-playbook"), "Ansible not installed")
+    def test_actual_callback_progress_is_separate_and_redacts_no_log(self):
+        import os
+        import subprocess
+        playbook = self.root / "progress.yml"
+        playbook.write_text(
+            "---\n- hosts: localhost\n  connection: local\n  gather_facts: false\n"
+            "  tasks:\n    - name: Visible test task\n      ansible.builtin.debug:\n        msg: ignored\n"
+            "    - name: secret-example-task\n      no_log: true\n"
+            "      ansible.builtin.debug:\n        msg: secret-example-output\n")
+        events = self.root / "events.jsonl"
+        progress = self.root / "progress.json"
+        env = dict(os.environ, ANSIBLE_CONFIG=str(self.root / "ansible.cfg"),
+                   ANSIBLE_CALLBACK_PLUGINS=str(core.REPO / "callback_plugins"),
+                   ANSIBLE_CALLBACKS_ENABLED="sakura_report",
+                   SAKURA_REPORT_EVENTS=str(events), SAKURA_PROGRESS_FILE=str(progress))
+        result = subprocess.run(["ansible-playbook", "-i", "localhost,", str(playbook)],
+                                env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(progress.read_text()),
+                         {"count": 2, "task": "Task details hidden"})
+        self.assertNotIn("secret-example", events.read_text())
+        self.assertNotIn("Task details hidden", events.read_text())
