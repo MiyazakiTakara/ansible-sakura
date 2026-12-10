@@ -83,6 +83,52 @@ class ScopeTests(unittest.TestCase):
                 api.check_exact_host("lab-node", inventory)
                 api.check_ping("lab-node", inventory)
 
+    def test_schedule_enable_rejects_changed_definition_and_scope(self):
+        import sakura_jobs as jobs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "inventory.ini").write_text(BASE)
+            store = core.Store(root)
+            job = {"id": "0123456789ab", "name": "Lab report", "task": "health",
+                   "target": "lab-node", "time": "07:00", "frequency": "daily"}
+            jobs.save_job(store, job)
+            report = {"status": "OK", "runs": [{"events": [
+                {"type": "stats", "hosts": {"lab-node": {"ok": 2}}}]}]}
+            with patch.object(jobs, "assert_disabled"), \
+                 patch.object(core, "check_key"), \
+                 patch.object(jobs.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "yes\n", "")), \
+                 patch.object(store, "run", return_value=report), \
+                 patch.object(jobs, "selected_hosts", side_effect=[{"lab-node"}, {"lab-node", "other"}]), \
+                 patch.object(jobs, "install_job") as install:
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    jobs.enable_job(store, job)
+                install.assert_not_called()
+            jobs.save_job(store, {**job, "time": "08:00"})
+            with patch.object(jobs, "assert_disabled"), \
+                 patch.object(core, "check_key"), \
+                 patch.object(jobs.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "yes\n", "")), \
+                 patch.object(store, "run", return_value=report), \
+                 patch.object(jobs, "selected_hosts", return_value={"lab-node"}), \
+                 patch.object(jobs, "install_job") as install:
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    jobs.enable_job(store, job)
+                install.assert_not_called()
+
+    def test_tui_mutation_is_covered_by_runner_lock(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "inventory.ini").write_text(BASE)
+            store = core.Store(root)
+            def action(ui):
+                with self.assertRaisesRegex(ValueError, "Another Sakura"):
+                    with store.lock():
+                        self.fail("Concurrent mutation lock acquired")
+            mutate = Mock(side_effect=action)
+            with patch.object(core, "tab_menu", side_effect=[(0, 1, True), (0, 0, False)]):
+                core.console(Mock(), root, [Mock(), mutate], ["Servers", "Add", "Exit"], lambda: 1, RuntimeError)
+            mutate.assert_called_once()
+
 
 @unittest.skipUnless(os.geteuid() != 0 and all(shutil.which(c) for c in
     ("bash", "git", "ansible", "ansible-playbook", "ansible-vault", "ssh-keyscan")),
