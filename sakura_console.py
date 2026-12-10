@@ -139,6 +139,8 @@ def render(report):
             "Started: " + local_time(report["started"]), "Finished: " + local_time(report["finished"])]
     if report.get("target"):
         rows.append("Target: " + report["target"])
+    if "maintenance_attempted" in report:
+        rows.append("Maintenance attempted: " + ("Yes" if report["maintenance_attempted"] else "No"))
     for run in report["runs"]:
         rows += ["", TASKS.get(run["task"], (run["task"], None))[0] + " | exit code: " + str(run["rc"])]
         for event in run["events"]:

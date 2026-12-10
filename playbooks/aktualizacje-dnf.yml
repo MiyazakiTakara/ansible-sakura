@@ -53,14 +53,14 @@
             if len(candidates)>150: status="WARNING"
             if apply:
                 rc,_=cmd(*args,"-y","upgrade",mutate=True)
-                if rc: fail("DNF upgrade failed; review package state")
+                if rc: fail("DNF upgrade failed, review package state")
                 metrics["Operation applied"]=True
                 rc,_=cmd("dnf","needs-restarting","-r")
                 metrics["Reboot required"]="Yes" if rc==1 else "No" if rc==0 else "Unknown"
                 if rc==1: status="WARNING"
                 elif rc!=0: status="UNKNOWN"
             else:
-                metrics["Result"]="Available updates only; no transaction applied"
+                metrics["Result"]="Available updates only, no transaction applied"
             
             print(json.dumps({"status":status,"metrics":metrics}))
             

@@ -65,10 +65,26 @@ def operations_lines(row, tasks):
     return lines
 
 
-def maintenance_lines(row, tasks):
-    if not tasks & MAINTENANCE_TASKS:
-        return []
+def application_lines(row):
     lines = []
+    for check in row.get("application_checks", []):
+        lines.append(check["phase"] + " | " + check["playbook"] + ": " + check["status"])
+        if check.get("note"):
+            lines.append("  " + check["note"])
+        for key, value in check.get("metrics", {}).items():
+            if isinstance(value, list):
+                lines.append(f"  {key}: {len(value)}")
+                lines.extend("    " + str(item) for item in value)
+            else:
+                lines.append(f"  {key}: {value}")
+    return lines
+
+
+
+def maintenance_lines(row, tasks):
+    lines = application_lines(row)
+    if not tasks & MAINTENANCE_TASKS:
+        return lines
     delta = row.get("package_delta")
     if tasks & PACKAGE_TASKS:
         def versions(label, values):
@@ -152,6 +168,8 @@ def collect(report):
                 label = TASK_NAMES.get(task, task)
                 error = "unreachable" if kind == "unreachable" else "task failed"
                 row.setdefault("errors", []).append(label + ": " + error)
+    for check in report.get("application_checks", []):
+        hosts.setdefault(check["host"], {}).setdefault("application_checks", []).append(check)
     return hosts, tasks
 
 
@@ -253,6 +271,9 @@ def row_issues(row, tasks):
             warning = True
             missing.append({"NA": "Not applicable", "UNKNOWN": "Incomplete measurement",
                             "WARNING": "Operations warning"}[operation["status"]])
+    for check in row.get("application_checks", []):
+        if check["status"] != "OK":
+            errors.add(check["phase"] + " " + check["playbook"] + ": " + check["status"])
     rank = 0 if errors else 1 if warning else 2
     return rank, sorted(errors) + missing
 
@@ -343,6 +364,9 @@ def report_html(report):
     ]
     if report.get("target"):
         sections.append('<p style="margin:0 0 5px">Target: ' + e(report["target"]) + '</p>')
+    if "maintenance_attempted" in report:
+        sections.append('<p style="margin:0 0 5px">Maintenance attempted: ' +
+                        ("Yes" if report["maintenance_attempted"] else "No") + '</p>')
     completed = sum(run["rc"] == 0 and any(x["type"] == "stats" and x["hosts"] for x in run["events"])
                     for run in report["runs"])
     errors = sum(row_issues(row, tasks)[0] == 0 for row in hosts.values())
