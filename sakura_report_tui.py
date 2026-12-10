@@ -4,7 +4,7 @@ import curses
 from sakura_report_html import (
     collect, duration, local_time, number, ordered_hosts, row_issues,
     summary_value, TASK_NAMES, display_status, display_title, display_delivery,
-    RECAP_COLUMNS, recap_value,
+    RECAP_COLUMNS, recap_value, MAINTENANCE_TASKS, maintenance_lines,
 )
 
 
@@ -93,6 +93,9 @@ def host_detail(host, row, tasks):
                   "All held packages: " + number(a.get("hold")),
                   "Held candidates: " + number(a.get("held_candidates")),
                   "Reboot: " + restart_value(row)]
+    maintenance = maintenance_lines(row, tasks)
+    if maintenance:
+        lines += ["", "Maintenance details"] + maintenance
     for task, stats in sorted(row.get("stats", {}).items()):
         lines += ["", TASK_NAMES.get(task, task)]
         lines.append(" · ".join(f"{label}: {number(stats.get(key))}" for key, label in
@@ -130,7 +133,8 @@ def report_view(ui, report, render_details):
         elif "health" in tasks:
             ui.put(5, 2, "Base services and disks")
         else:
-            ui.put(5, 2, "Ansible task recap (not package counts)")
+            ui.put(5, 2, "Enter: maintenance details" if tasks & MAINTENANCE_TASKS
+                   else "Ansible task recap (not package counts)")
         columns = table_columns(tasks, width)
         ui.put(6, 2, "Mail: " + display_delivery(report.get("delivery", {}).get("status", "Nie wysłano")))
         ui.put(7, 2, format_line([label for label, _ in columns], columns), ui.accent)
