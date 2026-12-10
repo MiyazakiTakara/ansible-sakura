@@ -316,3 +316,28 @@ sakura housekeeping status
 The example keeps reports for at least 90 days and always retains the newest 50 valid reports. The preview does not delete anything. Once enabled, housekeeping runs after existing scheduled report executions; there is no new timer. To remove eligible reports immediately, use `sakura housekeeping prune --apply --confirm PRUNE`. Only private, regularly named and parseable report files qualify. Failed or uncertain mail deliveries are preserved, as are unsafe/invalid files. Disable retention with `--retention-days 0` and retry with `--retry off`.
 
 Safe automatic retries are limited to transient failures before SMTP message submission, with minimum delays of 15 minutes, 1 hour and 4 hours following each failed attempt, at most three retries per report and three attempts per housekeeping run. The actual retry time depends on scheduled runs; `sakura housekeeping retry` processes the same due queue on demand. A changed SMTP destination/account or recipient configuration prevents automatic retry. Failures after submission begins, partial recipient rejection, legacy errors without retry metadata and interrupted attempts require manual review/resend. No delivery guarantee or exactly-once claim is made. Retry does not execute playbooks. Manual CLI reports without mail are not queued. The existing TUI resend action remains available.
+
+
+### CLI server management
+
+```bash
+sakura servers
+sakura server show example-host
+sakura server test example-host
+sakura server add example-host --address 192.0.2.10 --user admin --os ubuntu --environment test --confirm ADD
+sakura server edit example-host --environment production --confirm EDIT
+sakura server sudo example-host --confirm SAVE
+sakura server remove example-host --confirm REMOVE
+```
+
+CLI registration requires already provisioned key-based SSH access. The existing public key (the same one used by the TUI) must be authorized on the target account, and the target must have Python and sudo. For password-based bootstrap or manual registration use the existing TUI. Unknown SSH host keys require independently verifying the fingerprint on the server console and providing `--fingerprint SHA256:...`; a conflicting known_hosts entry is never silently replaced. The sudo password is requested interactively, not as a command-line argument, and is verified before saving it in Vault. `--port` selects a non-default SSH port; `--sudo-ws` selects the sudo.ws executable when needed.
+
+Connection edits require successful SSH/Python and sudo checks. Renaming moves host_vars and blocks direct references in saved schedules. Removing an inventory entry retains its host_vars (including encrypted Vault data) and does not revoke SSH access or change the remote machine. Review and archive the retained host_vars manually before reusing a removed alias. An inventory backup is created for changes. Group-target schedules follow inventory membership, so review their scope after adding, removing or regrouping servers.
+
+### Bash completion
+
+```bash
+source <(sakura completion bash)
+```
+
+Add the same line to your Bash startup file if desired. Completion reads only the local CLI definitions, repository playbook names, inventory aliases/groups, saved schedule IDs and supported parameter names. No network calls, playbook runs or password prompts are made during completion. No shell startup file is modified automatically.
