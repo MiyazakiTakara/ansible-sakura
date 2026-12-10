@@ -219,3 +219,23 @@ sakura check --local
 The check command inspects the current repository revision, working tree, tools, inventory, redacted SMTP/key settings, linger, daily/custom timers, latest report status and syntax of all available repository playbooks (missing expected files are failures). It then tests SSH/sudo and runs reviewed diagnostic playbooks on the selected Linux scope, skipping further remote checks for unreachable hosts. Application and backup-verification checks run only for hosts with explicit applicable inventory settings; missing configuration is reported as skipped. `--full` includes Lynis (if installed) and Ubuntu/DNF update audits; these may create temporary audit files and refresh package metadata but do not install updates. Alternatively select `--deep` or `--updates` independently. `--local` does not connect to targets.
 
 Check does not create schedules, execute Apply, delete data, restart services, send SMTP mail or add a report per playbook to history. SSH/sudo testing may update the local saved access-test stamp. Results are printed live, with a final PASS/WARN/FAIL/SKIP count. Exit codes: 0 = no warnings/failures (may include skips), 2 = warning, 1 = failure. A playbook timeout/interruption stops the remaining suite; the controller process is terminated but this does not guarantee immediate remote task termination. Default output lists safe summary metrics; `--details` adds collected detail including potentially internal account, port, path and service names. Review before sharing. Neither mode emits raw Ansible logs or inventory secrets. Check does not prove that mutating playbooks are safe to apply or that applications are functionally ready.
+
+
+### Playbook parameters
+
+From the console, select a configurable playbook and choose **Configure parameters**, or open Settings > Playbook parameters. Select one inventory host, then view, set or reset a supported field. Lists, objects and numbers use JSON. Esc cancels; no execution is triggered by editing.
+
+```bash
+sakura config schema
+sakura config schema --playbook glpi-diagnostyka.yml
+sakura config list --target linux
+sakura config show example-host --playbook glpi-diagnostyka.yml
+sakura config set example-host sakura_glpi_url https://example.invalid/
+sakura config set example-host sakura_glpi_services '["nginx.service"]'
+sakura config set-many example-host '{"sakura_glpi_http_codes":[200,302],"sakura_tls_targets":[{"host":"example.invalid","port":443}]}'
+sakura config reset example-host sakura_glpi_url
+```
+
+All examples use placeholders. The editor manages only `host_vars/<host>/zz-sakura-playbooks.json` in the working inventory. Existing Vault files and unrelated variables are left untouched. The file is private (mode 600); prior managed settings are backed up in `.sakura-automation/parameter-backups/`. A standalone host_vars file with the same alias must be moved manually into the corresponding host directory before editing; Sakura does not automatically migrate or overwrite it. Symlinks and unsafe directory permissions are rejected. The effective Ansible variables are checked after each write and the managed file is rolled back on failure, including when a later-precedence setting overrides the intended value. A reset removes only the managed value; other inventory sources may supply a default.
+
+Only the defined playbook settings are supported, never passwords, SSH connection variables or Apply flags. Do not put credentials or access tokens into endpoint paths; URLs containing credentials, query strings, fragments or templates are rejected. `config list` shows key names and source/status only; `config show` displays validated settings and may contain internal paths and endpoint names. CLI arguments may be recorded in shell history. Existing manually configured values may be overridden by an explicit managed setting, without altering the source file. Configuration is per host; each host is saved independently. A change does not run a playbook, enable a schedule, or modify any target host. It checks syntax/type and inventory resolution, not endpoint availability, paths, services or backup safety. Test the applicable diagnostics using `sakura run` or `sakura check`. Review existing managed parameters if you re-register a deleted inventory alias, since host_vars are retained by inventory removal.
