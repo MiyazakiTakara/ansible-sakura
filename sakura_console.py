@@ -190,6 +190,9 @@ def run_status(runs):
                 return "BŁĄD"
     hosts, tasks = collect({"runs": runs})
     ranks = [row_issues(row, tasks)[0] for row in hosts.values()]
+    return "BŁĄD" if 0 in ranks else "OSTRZEŻENIE" if 1 in ranks else "OK"
+
+
 def wait_with_progress(proc, path, progress):
     started = time.monotonic()
     count, task = 0, "Waiting for Ansible..."
@@ -211,7 +214,6 @@ def wait_with_progress(proc, path, progress):
 
 
 
-    return "BŁĄD" if 0 in ranks else "OSTRZEŻENIE" if 1 in ranks else "OK"
 
 
 class Store:
