@@ -19,8 +19,14 @@ class ConsoleTests(unittest.TestCase):
     def test_config_private_and_roundtrip(self):
         cfg = self.store.config()
         cfg["smtp_password"] = "not-a-real-password"
-        self.store.save(cfg)
-        self.assertEqual(self.store.config(), cfg)
+        ciphertext = "$ANSIBLE_VAULT;1.1;AES256\n123456"
+        with patch.object(console.smtp_vault, "encrypt", return_value=ciphertext) as encrypt, \
+             patch.object(console.smtp_vault, "decrypt", return_value=cfg["smtp_password"]):
+            self.store.save(cfg)
+            self.assertEqual(self.store.config(), cfg)
+            encrypt.assert_called_once_with(self.store, "not-a-real-password")
+        self.assertNotIn("not-a-real-password", (self.store.base / "settings.json").read_text())
+        self.assertEqual(self.store.raw_config()["smtp_password_vault"], ciphertext)
         self.assertEqual((self.store.base / "settings.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.store.base.stat().st_mode & 0o777, 0o700)
 
