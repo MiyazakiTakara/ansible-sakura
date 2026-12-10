@@ -21,7 +21,8 @@ import sys
 import tempfile
 import uuid
 
-from sakura_report_html import local_time, report_html, collect, row_issues, display_status, display_title, display_delivery
+from sakura_report_html import (local_time, report_html, collect, row_issues, display_status,
+                                display_title, display_delivery, maintenance_lines)
 from sakura_report_tui import report_view
 from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, playbook_choices
 from sakura_playbooks import playbook_action
@@ -164,6 +165,11 @@ def render(report):
                                 f'ignored={s.get("ignored",0)}')
         if run.get("note"):
             rows.append(run["note"])
+    hosts, tasks = collect(report)
+    for host, row in sorted(hosts.items()):
+        details = maintenance_lines(row, tasks)
+        if details:
+            rows += ["", host + " | Maintenance details", *details]
     rows += ["", "Report contains selected fields, not raw Ansible logs.",
              "Systemd status does not establish application readiness.",
              "Ubuntu security: candidates from the official -security pocket only."]
