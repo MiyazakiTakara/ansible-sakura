@@ -71,6 +71,11 @@
         cache_valid_time: 3600
         auto_install_module_deps: false
 
+    - name: Capture package baseline
+      ansible.builtin.include_tasks: tasks/package-state.yml
+      vars:
+        sakura_snapshot_phase: before
+
     - name: Instalacja aktualizacji
       ansible.builtin.apt:
         upgrade: safe
@@ -79,6 +84,14 @@
         allow_change_held_packages: false
         auto_install_module_deps: false
       register: upgrade_result
+
+    - name: Report package versions
+      ansible.builtin.include_tasks: tasks/package-state.yml
+      vars:
+        sakura_snapshot_phase: after
+        sakura_preview: "{{ ansible_check_mode }}"
+        sakura_apt_preview: "{{ upgrade_result.stdout_lines | default([]) if ansible_check_mode else none }}"
+        sakura_apt_changed: "{{ upgrade_result.changed if ansible_check_mode else none }}"
 
     - name: Kontrola po instalacji
       when: not ansible_check_mode
