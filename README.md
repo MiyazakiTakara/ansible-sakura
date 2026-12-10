@@ -44,7 +44,11 @@ Open **Playbooks**, choose a file, an explicit inventory target and execution mo
 
 For the existing package and reboot playbooks, **Preview** is the default. Preview uses Ansible check mode for full/selected package updates, simulation for security updates and a reboot-requirement check for reboots. Check mode is not a sandbox. The existing reporting playbooks use **Run report**; audit tasks may refresh APT indexes. **Apply** requires typing APPLY after reviewing the target, verifying backups and the maintenance window. The legacy security playbook is simulation only. Other trusted repository playbooks can be run as written after explicit confirmation; they must not be assumed read-only. Only repository playbooks are listed. Ansible `--limit` is not a sandbox for delegated tasks; review custom playbooks before use. Selected package installation rejects Wazuh and Zabbix package names; maintain those products separately. Ubuntu-only playbooks reject targets containing unsupported hosts. Scheduled installs/reboots are not enabled.
 
-Manual runs appear in Report history and are mailed when SMTP is configured. Generic reports show Ansible task counts (OK, Changed, Failed, Unreachable), not counts of updated packages or restarted services. Raw stdout/stderr are not sent. Detailed package and restart reporting remains a separate improvement.
+Manual runs appear in Report history and are mailed when SMTP is configured. Generic reports show Ansible task counts (OK, Changed, Failed, Unreachable), not counts of updated packages or restarted services. Raw stdout/stderr are not sent.
+
+For full, selected-package and controlled security updates, the report records the difference between installed package versions measured before and after the operation, including additions and removals. The observed delta may include concurrent changes by another package manager; it is not proof of attribution. Full and selected-package previews report planned version changes separately when APT exposes them. Security preview currently does not provide a reliable version plan; the report explicitly says it is unavailable. Preview changes to actual installed versions are treated as errors.
+
+The reboot and update summaries include the measured reboot requirement. Controlled reboot reports include the before/after requirement, whether a reboot occurred and its duration. Full updates and successful controlled reboots list services checked active and systemd failures before/after; selected-package and security updates do not currently perform those service checks. Missing results are shown as missing, not as zero. The measurements do not establish application readiness. Press Enter on a host to inspect these details or read the email. Historical reports remain readable. The additional read-only package snapshot tasks are installed alongside manual playbook copies; no scheduling policy is changed.
 
 
 ## Custom schedules (English console)
@@ -82,7 +86,7 @@ Pierwsza wersja obsługuje jeden dzienny timer użytkownika systemd (domyślnie 
 
 Stan timera sprawdzisz z aplikacji lub `systemctl --user status sakura-ansible-daily.timer`. Logi jednostki: `journalctl --user -u sakura-ansible-daily.service`. Wyłączenie timera nie przerywa już rozpoczętego zadania. Jeden harmonogram na konto systemowe; używaj jednego katalogu roboczego dla tej instalacji. Wspólna blokada chroni operacje uruchamiane przez nowy runner, ale nie bezpośrednie polecenia ansible-playbook poza nim.
 
-Do rozbudowy pozostają szczegółowe raporty instalacji i restartów, retencja, automatyczna kolejka ponowień, kontrole gotowości aplikacji oraz aktualizacje Oracle Linux. Raporty są zachowywane do ręcznego usunięcia. Poczta i timery wymagają lokalnej konfiguracji.
+Do rozbudowy pozostają retencja, automatyczna kolejka ponowień, kontrole gotowości aplikacji oraz aktualizacje Oracle Linux. Raporty są zachowywane do ręcznego usunięcia. Poczta i timery wymagają lokalnej konfiguracji.
 
 ## Vault
 

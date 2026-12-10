@@ -22,6 +22,11 @@
       changed_when: false
       when: not ansible_check_mode
 
+    - name: Capture package baseline
+      ansible.builtin.include_tasks: tasks/package-state.yml
+      vars:
+        sakura_snapshot_phase: before
+
     - name: Symulacja lub instalacja z jednorazowa polityka security
       ansible.builtin.command:
         argv:
@@ -124,6 +129,12 @@
       register: security_run
       changed_when: "'SAKURA_PACKAGE_STATE_CHANGED=yes' in security_run.stdout_lines"
       check_mode: false
+
+    - name: Report package versions
+      ansible.builtin.include_tasks: tasks/package-state.yml
+      vars:
+        sakura_snapshot_phase: after
+        sakura_preview: "{{ not (security_install | bool) or ansible_check_mode }}"
 
     - name: Raport aktualizacji
       ansible.builtin.debug:

@@ -66,6 +66,9 @@ class ManualPlaybookTests(unittest.TestCase):
         with patch.object(pb, "manual_scope", return_value={"node-a"}), \
                 patch.object(self.store, "run_one", return_value={
                     "task": pb.FULL, "rc": 0, "events": [
+                        {"type": "package_delta", "host": "node-a", "preview": True,
+                         "actual": [], "planned": []},
+                        {"type": "maintenance", "host": "node-a", "reboot_required": False},
                         {"type": "stats", "hosts": {"node-a": stats}}]}) as run:
             report = pb.run_manual(self.store, pb.FULL, "node-a", "Preview", [], {"node-a"})
         self.assertEqual(report["status"], "OK")

@@ -39,6 +39,57 @@ def number(value):
 
 
 TASK_NAMES = {"health": "Diagnostics", "audit": "Update audit"}
+PACKAGE_TASKS = {"aktualizacje-instalacja.yml", "aktualizacje-pakiety.yml",
+                 "aktualizacje-security-kontrolowane.yml"}
+MAINTENANCE_TASKS = PACKAGE_TASKS | {"restart-kontrolowany.yml"}
+
+
+def maintenance_lines(row, tasks):
+    if not tasks & MAINTENANCE_TASKS:
+        return []
+    lines = []
+    delta = row.get("package_delta")
+    if tasks & PACKAGE_TASKS:
+        def versions(label, values):
+            if values is None:
+                return [label + ": not available"]
+            return [f"{label}: {len(values)}"] + [
+                f'  {item["name"]}: {item["old"] or "(not installed)"} -> {item["new"] or "(removed)"}'
+                for item in values]
+        if delta is None:
+            lines.append("Package version measurements: not recorded")
+        else:
+            if delta.get("preview") is True:
+                lines += versions("Planned package changes", delta.get("planned"))
+            lines += versions("Observed package changes during run", delta.get("actual"))
+    info = row.get("maintenance")
+    if info is None:
+        return lines + ["Reboot and service measurements: not recorded"]
+
+    def yesno(value):
+        return "Yes" if value is True else "No" if value is False else "Not recorded"
+
+    if info.get("rebooted") is not None:
+        lines += ["Reboot required before: " + yesno(info.get("reboot_required_before")),
+                  "Reboot performed: " + yesno(info.get("rebooted"))]
+        if info.get("rebooted"):
+            lines.append("Reboot duration: " + number(info.get("reboot_seconds")) + " s")
+    lines.append("Reboot required at end: " + yesno(info.get("reboot_required")))
+    checked = info.get("services_checked")
+    if checked is None:
+        lines.append("Post-operation service checks: not recorded / not performed")
+    else:
+        lines.append(f"Services verified active: {len(checked)}")
+        lines.extend("  " + unit for unit in checked)
+    for label, key in (("Failed services before", "failed_before"),
+                       ("Failed services after", "failed_after")):
+        units = info.get(key)
+        if units is not None:
+            lines.append(f"{label}: {len(units)}")
+            lines.extend("  " + unit for unit in units)
+    return lines
+
+
 
 
 def display_status(value):
@@ -72,7 +123,7 @@ def collect(report):
             if host is None:
                 continue
             row = hosts.setdefault(host, {})
-            if kind in ("health", "audit"):
+            if kind in ("health", "audit", "package_delta", "maintenance"):
                 row[kind] = event
             elif kind == "service":
                 row.setdefault("services", []).append(event["status"])
@@ -163,7 +214,14 @@ def row_issues(row, tasks):
     service_warning = ("health" in tasks and
                        (len({s.partition(": ")[0] for s in row.get("services", [])}) != 3 or
                         any(not s.endswith(": active") for s in row.get("services", []))))
-    warning = bool(missing or health.get("warning") or service_warning or audit_warning(audit))
+    delta = row.get("package_delta", {})
+    maintenance = row.get("maintenance", {})
+    if delta.get("preview") is True and delta.get("actual"):
+        errors.add("Package state changed during preview")
+    warning = bool(missing or health.get("warning") or service_warning or audit_warning(audit)
+                   or maintenance.get("reboot_required") is True)
+    if maintenance.get("reboot_required") is True:
+        missing.append("Reboot required")
     rank = 0 if errors else 1 if warning else 2
     return rank, sorted(errors) + missing
 
@@ -283,6 +341,13 @@ def report_html(report):
                             '</p>')
     sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Hosts</h2>')
     sections.append(fleet_table(hosts, tasks) if hosts else '<p>No measurements.</p>')
+    if tasks & MAINTENANCE_TASKS:
+        sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Maintenance details</h2>')
+        for host, row in ordered_hosts(hosts, tasks):
+            details = maintenance_lines(row, tasks)
+            sections.append('<p style="font-weight:bold;margin:8px 0 3px">' + e(host) + '</p>')
+            sections.append('<div style="font-size:0.9em;overflow-wrap:anywhere;word-break:break-word">' +
+                            '<br>'.join(e(line) for line in details) + '</div>')
     legend = ["! = warning; ? = no data."]
     if "health" in tasks:
         legend.append("Services: active/checked (SSH, cron, journald), not application readiness.")

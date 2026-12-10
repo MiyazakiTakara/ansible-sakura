@@ -1,0 +1,94 @@
+---
+- name: Read installed package versions
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv:
+      - dpkg-query
+      - -W
+      - '-f=${binary:Package}\t${db:Status-Status}\t${Version}\n'
+  register: sakura_package_snapshot
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Keep package baseline
+  ansible.builtin.set_fact:
+    sakura_package_before: "{{ sakura_package_snapshot.stdout }}"
+  when: sakura_snapshot_phase == 'before'
+  no_log: true
+
+- name: Compare installed versions and APT plan
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - |
+        import json
+        import re
+        import sys
+
+        data = json.load(sys.stdin)
+        package = r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?"
+        version = r"[A-Za-z0-9.+:~\-]+"
+
+        def installed(snapshot):
+            result = {}
+            for line in snapshot.splitlines():
+                name, status, value = line.split("\t")
+                if status != "installed":
+                    continue
+                if not re.fullmatch(package, name) or not re.fullmatch(version, value):
+                    raise ValueError("Invalid package metadata")
+                if name in result:
+                    raise ValueError("Duplicate package name")
+                result[name] = value
+            return result
+
+        before = installed(data["before"])
+        after = installed(data["after"])
+        actual = [
+            {"name": name, "old": before.get(name), "new": after.get(name)}
+            for name in sorted(before.keys() | after.keys())
+            if before.get(name) != after.get(name)
+        ]
+
+        def apt_plan(lines, changed):
+            if lines is None:
+                return None
+            result = []
+            for line in lines:
+                if line.startswith("Inst "):
+                    match = re.match(
+                        rf"^Inst ({package})(?: \[({version})\])? \(({version})(?:\s|\))",
+                        line,
+                    )
+                    if not match:
+                        return None
+                    name, old, new = match.groups()
+                    result.append({"name": name, "old": old, "new": new})
+                elif line.startswith(("Remv ", "Purg ")):
+                    match = re.match(rf"^(?:Remv|Purg) ({package}) \[({version})\](?:\s|$)", line)
+                    if not match:
+                        return None
+                    name, old = match.groups()
+                    result.append({"name": name, "old": old, "new": None})
+            if result:
+                if len({item["name"] for item in result}) != len(result):
+                    return None
+                return result
+            return [] if changed is False else None
+
+        print(json.dumps({"actual": actual, "planned": apt_plan(data["plan"], data["changed"])}))
+    stdin: "{{ {'before': sakura_package_before, 'after': sakura_package_snapshot.stdout, 'plan': sakura_apt_preview | default(none), 'changed': sakura_apt_changed | default(none)} | to_json }}"
+  register: sakura_package_report
+  when: sakura_snapshot_phase == 'after'
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Sakura package changes
+  ansible.builtin.debug:
+    msg:
+      preview: "{{ sakura_preview }}"
+      versions: "{{ sakura_package_report.stdout | from_json }}"
+  when: sakura_snapshot_phase == 'after'

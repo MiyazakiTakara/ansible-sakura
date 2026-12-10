@@ -98,6 +98,22 @@ for source in "$src"/playbooks/*.yml; do
         cp -- "$source" "$destination"
     fi
 done
+# Manual copies of the package playbooks also need their reporting include.
+if [[ -L "$target/tasks" || ( -e "$target/tasks" && ! -d "$target/tasks" ) ]]; then
+    echo "Nie obsluguje dowiazania lub pliku: $target/tasks" >&2
+    exit 1
+fi
+mkdir -p "$target/tasks"
+destination="$target/tasks/package-state.yml"
+if [[ -L "$destination" ]]; then
+    echo "Pomijam dowiazanie: $destination"
+elif [[ ! -e "$destination" ]]; then
+    cp "$src/playbooks/tasks/package-state.yml" "$destination"
+elif [[ "$refresh" == --refresh-playbooks ]]; then
+    [[ -f "$destination" ]] || { echo "Nieprawidlowy plik: $destination" >&2; exit 1; }
+    cp -- "$destination" "$target/backups/package-state.yml-$stamp"
+    cp -- "$src/playbooks/tasks/package-state.yml" "$destination"
+fi
 write_launcher() {
     local name=$1 temp
     shift
