@@ -1,0 +1,150 @@
+"""Manual playbook execution from the console, using the existing report runner."""
+import json
+import re
+import subprocess
+
+from sakura_jobs import inventory_command, inventory_targets, playbook_choices
+
+
+FULL = "aktualizacje-instalacja.yml"
+PACKAGES = "aktualizacje-pakiety.yml"
+SECURITY = "aktualizacje-security-kontrolowane.yml"
+REBOOT = "restart-kontrolowany.yml"
+LEGACY_SECURITY = "aktualizacje-security.yml"
+CONTROLLED = (FULL, PACKAGES, SECURITY, REBOOT)
+REPORTING = ("diagnostyka.yml", "aktualizacje-audyt-szczegolowy.yml", "aktualizacje-audyt.yml")
+
+
+def modes(filename):
+    if filename in CONTROLLED:
+        return ("Preview", "Apply")
+    if filename == LEGACY_SECURITY:
+        return ("Preview",)
+    if filename in REPORTING:
+        return ("Run report",)
+    return ("Run as written",)
+
+
+def manual_arguments(filename, mode, packages=()):
+    if mode not in modes(filename):
+        raise ValueError("Invalid execution mode for this playbook.")
+    variables = {}
+    args = []
+    if filename in CONTROLLED or filename == LEGACY_SECURITY:
+        variables["target_hosts"] = "ubuntu"
+    if filename in CONTROLLED:
+        variables["allow_production"] = mode == "Apply"
+    if filename in (FULL, PACKAGES) and mode == "Preview":
+        args.append("--check")
+    if filename == SECURITY:
+        variables["security_install"] = mode == "Apply"
+    if filename == REBOOT:
+        variables["reboot_now"] = mode == "Apply"
+    if filename == PACKAGES:
+        if not packages or any(not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", p) for p in packages):
+            raise ValueError("Enter package names separated by spaces (no wildcards or options).")
+        if mode == "Apply" and any(re.match(r"^(wazuh|zabbix)(-|$)", p) for p in packages):
+            raise ValueError("Wazuh and Zabbix packages require their separate maintenance procedure.")
+        variables["packages"] = list(packages)
+    if variables:
+        args += ["-e", json.dumps(variables)]
+    return args
+
+
+def parse_hosts(output):
+    """Parse only the host lists emitted by Ansible --list-hosts."""
+    lines = output.splitlines()
+    found = set()
+    seen = False
+    for i, line in enumerate(lines):
+        match = re.fullmatch(r"\s*hosts \((\d+)\):\s*", line)
+        if not match:
+            continue
+        seen = True
+        count = int(match[1])
+        names = [name.strip() for name in lines[i+1:i+1+count]]
+        if len(names) != count or len(set(names)) != count or any(
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", name) for name in names):
+            raise ValueError("Could not validate Ansible host list.")
+        found.update(names)
+    if not seen or not found:
+        raise ValueError("No matching hosts for this playbook.")
+    return found
+
+
+def manual_scope(store, filename, target, mode, packages=()):
+    from sakura_console import REPO
+    if filename not in dict(playbook_choices()):
+        raise ValueError("Playbook not found in the repository.")
+    groups, hosts = inventory_targets(store)
+    if target not in groups + hosts:
+        raise ValueError("Choose an existing, unambiguous inventory host or group.")
+    inventory = str(store.root / "inventory.ini")
+    expected = parse_hosts(inventory_command(store, "ansible", "all", "-i", inventory,
+                                             "--limit", target, "--list-hosts"))
+    args = manual_arguments(filename, mode, packages)
+    actual = parse_hosts(inventory_command(store, "ansible-playbook", "-i", inventory,
+                                           str(REPO / "playbooks" / filename),
+                                           "--limit", target, *args, "--list-hosts"))
+    if actual != expected:
+        raise ValueError("Playbook does not cover every selected host. Choose a compatible target.")
+    return expected
+
+
+def run_manual(store, filename, target, mode, packages, confirmed_hosts):
+    from sakura_console import now, run_status
+    with store.lock():
+        started = now()
+        cfg = store.config()
+        task = dict(playbook_choices()).get(filename) or filename
+        try:
+            expected = manual_scope(store, filename, target, mode, packages)
+            if expected != confirmed_hosts:
+                raise ValueError("Inventory changed since confirmation. Review the target again.")
+            result = store.run_one(task, cfg, False, target=target, playbook=filename,
+                                   extra_args=manual_arguments(filename, mode, packages))
+            found = {host for event in result["events"] if event["type"] == "stats"
+                     for host in event["hosts"]}
+            if found != expected:
+                result["rc"] = result["rc"] or 1
+                result["note"] = "Execution did not cover exactly the selected hosts."
+                for host in sorted(expected - found):
+                    result["events"].append({"type": "failure", "host": host, "ignored": False})
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            result = {"task": task, "rc": 1, "events": [],
+                      "note": str(exc) if isinstance(exc, ValueError) else "Unable to run: " + type(exc).__name__}
+        report = {"title": filename + " | " + mode, "target": target,
+                  "started": started, "finished": now(), "runs": [result],
+                  "status": run_status([result]), "delivery": {"status": "Nie wysłano"}}
+        return store.save_report(report, cfg)
+
+
+def playbook_action(ui, store, filename, show_report):
+    groups, hosts = inventory_targets(store)
+    targets = [("Group: " + x, x) for x in groups] + [("Host: " + x, x) for x in hosts]
+    if not targets:
+        raise ValueError("No selectable inventory targets.")
+    target = targets[ui.menu("Target", [label for label, _ in targets])][1]
+    choices = modes(filename)
+    mode = choices[ui.menu("Execution mode", list(choices))]
+    packages = ui.input("Packages", "Package names separated by spaces").split() if filename == PACKAGES else []
+    ui.busy("Checking playbook and target...")
+    expected = manual_scope(store, filename, target, mode, packages)
+    details = [filename, "Mode: " + mode, "Target: " + target,
+               "Hosts (" + str(len(expected)) + "):", *sorted(expected)]
+    if packages:
+        details += ["Packages: " + ", ".join(packages)]
+    if mode in ("Apply", "Run as written"):
+        details += ["", "This can change servers or restart services.",
+                    "Verify backups, maintenance window and playbook contents."]
+    elif mode == "Preview":
+        details += ["", "No package installation or reboot is requested.",
+                    "Ansible check mode is not a sandbox; read checks may still run."]
+    else:
+        details += ["", "This report may refresh APT indexes."]
+    ui.message("Review execution", "\n".join(details))
+    token = "APPLY" if mode in ("Apply", "Run as written") else "RUN"
+    if ui.input("Confirm execution", "Type " + token + " to execute (Esc: cancel)") != token:
+        return
+    ui.busy("Running playbook. Results will be saved locally.")
+    show_report(ui, run_manual(store, filename, target, mode, packages, expected))
