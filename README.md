@@ -32,7 +32,7 @@ Aplikacja w katalogu roboczym jest dowiązaniem do repozytorium. Nowe lub brakuj
 
 ## Obsługa
 
-Menu obsługiwane jest strzałkami, Enter i Esc. Dodawanie przez SSH: podaj IP i użytkownika, zweryfikuj odcisk klucza SSH na zaufanej konsoli, podaj wspólne hasło SSH i sudo, wybierz nazwę i środowisko. Aplikacja dodaje klucz publiczny do authorized_keys, sprawdza Ansible ping i sudo (id -u), szyfruje hasło i zapisuje inventory. Możliwa jest również rejestracja ręczna. Dla istniejących maszyn użyj „Haslo sudo / Vault”. Usunięcie hosta usuwa również jego plik Sakura Vault, lecz nie usuwa klucza SSH z serwera. Anulowanie po przygotowaniu SSH może pozostawić klucz na hoście.
+Menu obsługiwane jest strzałkami, Enter i Esc. Dodawanie przez SSH: podaj IP i użytkownika, zweryfikuj odcisk klucza SSH na zaufanej konsoli, podaj wspólne hasło SSH i sudo, wybierz nazwę i środowisko. Aplikacja dodaje klucz publiczny do authorized_keys, sprawdza Ansible ping i sudo (id -u), szyfruje hasło i zapisuje inventory. Możliwa jest również rejestracja ręczna. Dla istniejących maszyn użyj „Haslo sudo / Vault”. Usunięcie hosta z inventory zachowuje jego host_vars, zaszyfrowany Vault i dostęp SSH; bezpośrednie odwołania w zapisanych harmonogramach blokują usunięcie. Anulowanie po przygotowaniu SSH może pozostawić klucz na hoście.
 
 Edycja serwera: zmień nazwę, adres IPv4, użytkownika, port SSH lub środowisko. Zmiana nazwy przenosi `host_vars` i zachowuje zaszyfrowane hasło. Zmiana danych połączenia wymaga poprawnego klucza hosta, działającego dostępu kluczem SSH, a dla hosta z zapisanym hasłem również ponownego podania hasła sudo. Wpis inventory jest zapisywany po pozytywnych testach. Dla kontrolera lokalnego pola SSH nie są edytowane.
 
@@ -86,7 +86,7 @@ Pierwsza wersja obsługuje jeden dzienny timer użytkownika systemd (domyślnie 
 
 Stan timera sprawdzisz z aplikacji lub `systemctl --user status sakura-ansible-daily.timer`. Logi jednostki: `journalctl --user -u sakura-ansible-daily.service`. Wyłączenie timera nie przerywa już rozpoczętego zadania. Jeden harmonogram na konto systemowe; używaj jednego katalogu roboczego dla tej instalacji. Wspólna blokada chroni operacje uruchamiane przez nowy runner, ale nie bezpośrednie polecenia ansible-playbook poza nim.
 
-Do rozbudowy pozostają retencja, automatyczna kolejka ponowień, kontrole gotowości aplikacji oraz aktualizacje Oracle Linux. Raporty są zachowywane do ręcznego usunięcia. Poczta i timery wymagają lokalnej konfiguracji.
+Retencja i ponowienia wysyłki są opcjonalne (domyślnie wyłączone); dostępne są kontrole gotowości skonfigurowanych aplikacji i kontrolowane aktualizacje Oracle Linux. Poczta i timery wymagają lokalnej konfiguracji.
 
 ## Vault
 
@@ -341,3 +341,7 @@ source <(sakura completion bash)
 ```
 
 Add the same line to your Bash startup file if desired. Completion reads only the local CLI definitions, repository playbook names, inventory aliases/groups, saved schedule IDs and supported parameter names. No network calls, playbook runs or password prompts are made during completion. No shell startup file is modified automatically.
+
+### Release candidate and operational acceptance
+
+See [RELEASE-CANDIDATE.md](RELEASE-CANDIDATE.md) for the threat model, controller test coverage, installation/upgrade notes and remaining production acceptance gates. Inventory host names may not collide with any group names. SSH and sudo tests must resolve exactly one host. TUI inventory mutations and configuration writes share the runner lock with CLI and scheduled execution; an open editing session may temporarily block a scheduled run, which fails rather than executing concurrently. The operator must review retained host_vars before reusing a removed alias. These local protections do not replace operating-system permissions or compensate for a compromised controller.
