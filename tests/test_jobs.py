@@ -56,6 +56,38 @@ class JobsTests(unittest.TestCase):
             self.assertEqual(jobs.choose_playbook(ui, "daily"), "daily")
             self.assertIn("Daily report (combined, legacy)", ui.menu.call_args.args[1])
 
+    def test_schedule_label_uses_actual_timer_state(self):
+        for props, expected in (
+                ({"LoadState": "not-found"}, "Disabled"),
+                ({"LoadState": "loaded", "ActiveState": "active",
+                  "UnitFileState": "enabled"}, "Enabled"),
+                ({"LoadState": "loaded", "ActiveState": "inactive",
+                  "UnitFileState": "disabled"}, "Disabled"),
+                ({"LoadState": "loaded", "ActiveState": "inactive",
+                  "UnitFileState": "enabled"}, "Enabled (inactive)"),
+                ({"LoadState": "loaded", "ActiveState": "active",
+                  "UnitFileState": "disabled"}, "Active (not enabled)"),
+                ({"LoadState": "loaded", "ActiveState": "failed",
+                  "UnitFileState": "enabled"}, "Failed"),
+                ({"error": "systemd query failed"}, "Unknown"),
+                ({}, "Unknown")):
+            with self.subTest(props=props), patch.object(jobs, "timer_properties", return_value=props):
+                self.assertEqual(jobs.schedule_label("test"), expected)
+        with patch.object(jobs, "timer_properties", side_effect=subprocess.TimeoutExpired("systemctl", 30)):
+            self.assertEqual(jobs.schedule_label("test"), "Unknown")
+
+    def test_job_label_refreshes_when_timer_changes(self):
+        with patch.object(jobs, "timer_properties", side_effect=[
+                {"LoadState": "loaded", "ActiveState": "active", "UnitFileState": "enabled"},
+                {"LoadState": "loaded", "ActiveState": "inactive", "UnitFileState": "disabled"}]) as props:
+            self.assertEqual(jobs.job_label(self.job),
+                             "[Enabled] Morning audit | ubuntu | weekdays 07:15")
+            self.assertEqual(jobs.job_label(self.job),
+                             "[Disabled] Morning audit | ubuntu | weekdays 07:15")
+            self.assertEqual(props.call_count, 2)
+            props.assert_called_with(jobs.unit_name(self.job))
+
+
     def test_roundtrip(self):
         jobs.save_job(self.store, self.job)
         self.assertEqual(jobs.jobs(self.store), [self.job])
