@@ -22,7 +22,7 @@ Raporty i harmonogram są częścią Sakura Ansible, a nie osobnymi produktami.
 
 ## Backlog playbooków — wybór z 10.12.2026
 
-Status: 28 pozycji zaakceptowanych do planu rozwoju. Nie są to zadania wdrożone ani aktywne harmonogramy. Kolejność grup i warunki odbioru poniżej stanowią propozycję realizacji, nie zgodę na zmiany produkcyjne.
+Status: 28 plików przygotowanych na gałęzi rozwojowej; odbiór i wdrożenie jeszcze nieukończone. Nie są to aktywne harmonogramy. Kolejność grup i warunki odbioru poniżej stanowią propozycję realizacji, nie zgodę na zmiany produkcyjne.
 
 ### A. Diagnostyka systemu (6)
 
@@ -79,4 +79,4 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - Raporty muszą odróżniać wynik poprawny, ostrzeżenie, błąd, brak pomiaru i brak zastosowania. Nie zapisywać surowego wyjścia zawierającego sekrety, pełnych konfiguracji lub danych uwierzytelniających.
 - Pozostałe prace z dotychczasowego planu (gotowość aplikacji, szyfrowanie poświadczeń SMTP, retencja i ponowienia wysyłki) pozostają w zakresie rozwoju. Rozbudowę CLI odłożyć do osobnego etapu.
 
-**Zakres bieżącej zmiany:** wyłącznie dokumentacja planu. Bez implementacji playbooków, zmian harmonogramów, uruchamiania zadań lub wdrożenia na serwerach.
+**Stan odbioru:** kod 28 playbooków i integracja raportów na gałęzi rozwojowej. Pola pozostają odznaczone do zakończenia testów w homelabie. Bez wdrożenia produkcyjnego i bez zmian harmonogramów.
