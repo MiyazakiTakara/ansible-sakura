@@ -211,6 +211,44 @@ def assert_disabled(job):
         raise ValueError("Disable the schedule before editing or deleting it.")
 
 
+def playbook_choices():
+    """Discover the same repository files that the runner uses.
+
+    Keep the existing reporting task IDs for compatibility. Other files are
+    visible, but are not executable by the reporting scheduler until reviewed.
+    """
+    from sakura_console import REPO, TASKS
+    allowed = {filename: kind for kind, (_, filename) in TASKS.items()
+               if filename and kind in KINDS}
+    return [(path.name, allowed.get(path.name))
+            for path in sorted((REPO / "playbooks").iterdir(), key=lambda p: p.name.casefold())
+            if path.suffix.lower() in (".yml", ".yaml") and path.name.isprintable()
+            and not path.is_symlink() and path.is_file()]
+
+
+def choose_playbook(ui, previous=None):
+    options = playbook_choices()
+    # Existing custom daily jobs remain editable, without offering a synthetic
+    # playbook to new jobs. The independent daily schedule is unchanged.
+    if previous == "daily":
+        options.insert(0, ("Daily report (combined, legacy)", "daily"))
+    if not options:
+        raise ValueError("No playbooks found in the repository.")
+    labels = [filename if kind else filename + " [not schedulable]"
+              for filename, kind in options]
+    start = next((i for i, (_, kind) in enumerate(options)
+                  if kind and kind == previous),
+                 next((i for i, (_, kind) in enumerate(options) if kind), 0))
+    while True:
+        index = ui.menu("Playbook", labels, start=start,
+                        hint="Select a playbook. Only reviewed reporting playbooks can be scheduled.")
+        filename, task = options[index]
+        if task:
+            return task
+        ui.message("Not schedulable", filename + "\nThis playbook has not been approved for the reporting scheduler.")
+        start = index
+
+
 def edit_job(ui, store, old=None):
     old = old or {}
     groups, hosts = inventory_targets(store)
@@ -218,7 +256,7 @@ def edit_job(ui, store, old=None):
     if not targets:
         raise ValueError("No selectable inventory targets.")
     name = ui.input("Job", "Name", old.get("name", ""))
-    task = list(KINDS)[ui.menu("Task", list(KINDS.values()), start=list(KINDS).index(old.get("task", "daily")))]
+    task = choose_playbook(ui, old.get("task"))
     target = targets[ui.menu("Target", [x[0] for x in targets],
                             start=next((i for i, x in enumerate(targets) if x[1] == old.get("target")), 0))][1]
     frequency = list(DAYS)[ui.menu("Frequency", ["Every day", "Monday–Friday", "Every Monday"],

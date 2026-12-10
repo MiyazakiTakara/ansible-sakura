@@ -26,6 +26,36 @@ class JobsTests(unittest.TestCase):
         self.job = {"id": "012345abcdef", "name": "Morning audit", "task": "audit",
                     "target": "ubuntu", "frequency": "weekdays", "time": "07:15"}
 
+    def test_playbook_discovery_uses_real_files_and_marks_unreviewed(self):
+        directory = self.root / "playbooks"
+        directory.mkdir()
+        for filename in ("diagnostyka.yml", "aktualizacje-audyt-szczegolowy.yml",
+                         "new-report.yaml", "restart.yml", "README.md"):
+            (directory / filename).write_text("---\n")
+        (directory / "directory.yml").mkdir()
+        (directory / "linked.yml").symlink_to(directory / "diagnostyka.yml")
+        with patch.object(core, "REPO", self.root):
+            self.assertEqual(jobs.playbook_choices(), [
+                ("aktualizacje-audyt-szczegolowy.yml", "audit"),
+                ("diagnostyka.yml", "health"),
+                ("new-report.yaml", None),
+                ("restart.yml", None)])
+            (directory / "later.yml").write_text("---\n")
+            self.assertIn(("later.yml", None), jobs.playbook_choices())
+
+    def test_playbook_menu_blocks_unreviewed_and_keeps_legacy_daily(self):
+        ui = MagicMock()
+        with patch.object(jobs, "playbook_choices", return_value=[
+                ("diagnostyka.yml", "health"), ("restart.yml", None)]):
+            ui.menu.side_effect = [1, 0]
+            self.assertEqual(jobs.choose_playbook(ui), "health")
+            ui.message.assert_called_once()
+            self.assertEqual(ui.menu.call_args_list[0].args[1],
+                             ["diagnostyka.yml", "restart.yml [not schedulable]"])
+            ui.menu.side_effect = [0]
+            self.assertEqual(jobs.choose_playbook(ui, "daily"), "daily")
+            self.assertIn("Daily report (combined, legacy)", ui.menu.call_args.args[1])
+
     def test_roundtrip(self):
         jobs.save_job(self.store, self.job)
         self.assertEqual(jobs.jobs(self.store), [self.job])
