@@ -5,6 +5,7 @@ import subprocess
 
 from sakura_jobs import inventory_command, inventory_targets, playbook_choices
 from sakura_report_html import OPERATIONS_READ_ONLY, OPERATIONS_CONTROLLED
+import sakura_maintenance_gate as gate
 
 
 FULL = "aktualizacje-instalacja.yml"
@@ -102,11 +103,32 @@ def run_manual(store, filename, target, mode, packages, confirmed_hosts, progres
         started = now()
         cfg = store.config()
         task = dict(playbook_choices()).get(filename) or filename
+        guarded = filename in gate.PROTECTED and mode == "Apply"
+        checks = []
+        attempted = False
+        execution_target = target
         try:
             expected = manual_scope(store, filename, target, mode, packages)
             if expected != confirmed_hosts:
                 raise ValueError("Inventory changed since confirmation. Review the target again.")
-            result = store.run_one(task, cfg, False, target=target, playbook=filename,
+            if guarded:
+                if len(expected) != 1:
+                    raise ValueError("Guarded Apply requires one host. Use Preview for a group.")
+                execution_target = next(iter(expected))
+                if manual_scope(store, filename, execution_target, mode, packages) != expected:
+                    raise ValueError("Host scope changed before maintenance.")
+                plan, problems = gate.plan(store, execution_target)
+                checks.extend(gate.run_phase(store, cfg, execution_target, plan, problems, "Before", progress))
+                if not gate.passed(checks):
+                    raise ValueError("Application preflight blocked Apply. No maintenance executed.")
+                if (manual_scope(store, filename, target, mode, packages) != expected
+                        or manual_scope(store, filename, execution_target, mode, packages) != expected
+                        or gate.plan(store, execution_target) != (plan, problems)):
+                    checks.append(gate.record(execution_target, "configuration", "Before", "ERROR",
+                                              "Scope or application settings changed"))
+                    raise ValueError("Configuration changed after preflight. No maintenance executed.")
+            attempted = True
+            result = store.run_one(task, cfg, False, target=execution_target, playbook=filename,
                                    extra_args=manual_arguments(filename, mode, packages),
                                    progress=progress, **({'timeout': timeout} if timeout is not None else {}))
             found = {host for event in result["events"] if event["type"] == "stats"
@@ -116,12 +138,33 @@ def run_manual(store, filename, target, mode, packages, confirmed_hosts, progres
                 result["note"] = "Execution did not cover exactly the selected hosts."
                 for host in sorted(expected - found):
                     result["events"].append({"type": "failure", "host": host, "ignored": False})
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (ValueError, OSError, subprocess.SubprocessError, TypeError, KeyError) as exc:
             result = {"task": task, "rc": 1, "events": [],
                       "note": str(exc) if isinstance(exc, ValueError) else "Unable to run: " + type(exc).__name__}
+        if guarded and attempted:
+            if result["rc"] == 124:
+                checks.append(gate.record(execution_target, "remaining checks", "After", "UNKNOWN",
+                                          "Maintenance interrupted or timed out; verify remote state manually"))
+            else:
+                try:
+                    current = gate.plan(store, execution_target)
+                    if current != (plan, problems):
+                        checks.append(gate.record(execution_target, "configuration", "After", "ERROR",
+                                                  "Application settings changed; comparison unavailable"))
+                    else:
+                        checks.extend(gate.run_phase(store, cfg, execution_target, plan, problems, "After", progress))
+                except (ValueError, OSError, subprocess.SubprocessError, TypeError, KeyError):
+                    checks.append(gate.record(execution_target, "configuration", "After", "ERROR",
+                                              "Post-maintenance checks unavailable"))
         report = {"title": filename + " | " + mode, "target": target,
                   "started": started, "finished": now(), "runs": [result],
                   "status": run_status([result]), "delivery": {"status": "Nie wysłano"}}
+        if guarded:
+            report["application_checks"] = checks
+            report["maintenance_attempted"] = attempted
+            if (not attempted or not gate.passed(checks)
+                    or not any(item["phase"] == "After" for item in checks)):
+                report["status"] = "BŁĄD"
         return store.save_report(report, cfg if notify else {**cfg, 'smtp_host': ''}) if save else report
 
 
@@ -136,8 +179,13 @@ def playbook_action(ui, store, filename, show_report):
     packages = ui.input("Packages", "Package names separated by spaces").split() if filename == PACKAGES else []
     ui.busy("Checking playbook and target...")
     expected = manual_scope(store, filename, target, mode, packages)
+    if filename in gate.PROTECTED and mode == "Apply" and len(expected) != 1:
+        raise ValueError("Guarded Apply requires one host. Use Preview for a group.")
     details = [filename, "Mode: " + mode, "Target: " + target,
                "Hosts (" + str(len(expected)) + "):", *sorted(expected)]
+    if filename in gate.PROTECTED and mode == "Apply":
+        details += ["", "Application checks must pass before maintenance.",
+                    "The same checks run again afterward. No automatic rollback."]
     if packages:
         details += ["Packages: " + ", ".join(packages)]
     if filename in OPERATIONS_CONTROLLED:
