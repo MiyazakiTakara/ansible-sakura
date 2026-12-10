@@ -278,3 +278,17 @@ sakura status
 Creating a task saves it disabled. Enabling runs the existing unattended test and refuses an error result. Warnings are allowed. The schedule uses the existing dedicated SSH key, report history and SMTP configuration. A test or scheduled execution can send email. Every execution revalidates the exact current inventory scope and required parameters; certificate and application checks require explicit valid settings for every selected host. Missing settings cause an error report without executing the playbook. A group target follows current inventory membership; choose a specific host for fixed scope. Avoid overlapping run times because Sakura's existing single-job lock rejects simultaneous runs.
 
 The thirteen new choices are extended diagnostics, journal, OOM, systemd, SSH, sudo, listening ports, Wazuh agent, TLS certificates, Nginx, MySQL/MariaDB, Wazuh manager and GLPI. LibreNMS requires a validated poller freshness check first. Discovery, six newly added application checks, destructive/administrative operations and unverified checks remain manual-only. No timer is created or enabled by the code update itself.
+
+
+### Application readiness before maintenance
+
+```bash
+sakura preflight --target linux
+sakura preflight --target example-host
+```
+
+Preflight runs only configured application diagnostics, plus configured TLS/cron checks. No package operation, report persistence or SMTP delivery occurs. A host is READY only when at least one complete application diagnostic is configured and all selected checks return OK. Missing required settings, warning, incomplete measurement or execution failure blocks readiness. For example, LibreNMS requires a real independently maintained poller successful-run marker; Sakura does not fabricate it. Existing manually configured application parameters are reused.
+
+The same gate is mandatory for Apply through Sakura's CLI and TUI for full, selected-package, controlled security and Oracle Linux DNF updates, plus controlled reboot. Apply is restricted to one host at a time; Preview remains unchanged and may target a compatible group. After preflight succeeds, Sakura revalidates the scope and configured checks before invoking the maintenance playbook. It runs the same diagnostic set afterward, even if maintenance returns an error, unless the run is interrupted/times out or settings change. A non-OK post-check makes the overall result ERROR; the report retains the original package/reboot result and the individual Before/After measurements. There is no automatic rollback or restart. A failed preflight records an error with maintenance attempted = No. The entire guarded sequence holds the existing local job lock; manual changes outside Sakura are not locked.
+
+This is a Sakura controller guard, not a change to the standalone Ansible playbooks. Direct ansible-playbook invocation and arbitrary custom playbooks are outside its scope. It covers only explicitly configured diagnostics, does not discover or verify every application automatically, and HTTP status/greetings are not complete functional tests. Keep backups, access and a maintenance window. No existing timer is modified.
