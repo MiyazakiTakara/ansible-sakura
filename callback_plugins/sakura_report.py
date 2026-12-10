@@ -24,6 +24,25 @@ class CallbackModule(CallbackBase):
             with open(path, "a", encoding="utf-8") as stream:
                 stream.write(json.dumps(data, ensure_ascii=False) + "\n")
 
+    def v2_playbook_on_task_start(self, task, is_conditional):
+        path = os.environ.get("SAKURA_PROGRESS_FILE")
+        if not path:
+            return
+        self.progress_count = getattr(self, "progress_count", 0) + 1
+        name = task.name
+        if task.no_log or not isinstance(name, str) or not name or any(
+                marker in name for marker in ("{{", "{%", "{#")):
+            name = "Task details hidden"
+        else:
+            name = "".join(c if c.isprintable() else " " for c in name)[:160]
+        try:
+            with open(path + ".tmp", "w", encoding="utf-8") as stream:
+                json.dump({"count": self.progress_count, "task": name}, stream)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+
+
     def v2_runner_on_ok(self, result):
         data = result._result
         if result._task.no_log or data.get("_ansible_no_log") or "censored" in data:

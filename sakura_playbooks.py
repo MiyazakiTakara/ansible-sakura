@@ -91,7 +91,7 @@ def manual_scope(store, filename, target, mode, packages=()):
     return expected
 
 
-def run_manual(store, filename, target, mode, packages, confirmed_hosts):
+def run_manual(store, filename, target, mode, packages, confirmed_hosts, progress=None):
     from sakura_console import now, run_status
     with store.lock():
         started = now()
@@ -102,7 +102,8 @@ def run_manual(store, filename, target, mode, packages, confirmed_hosts):
             if expected != confirmed_hosts:
                 raise ValueError("Inventory changed since confirmation. Review the target again.")
             result = store.run_one(task, cfg, False, target=target, playbook=filename,
-                                   extra_args=manual_arguments(filename, mode, packages))
+                                   extra_args=manual_arguments(filename, mode, packages),
+                                   progress=progress)
             found = {host for event in result["events"] if event["type"] == "stats"
                      for host in event["hosts"]}
             if found != expected:
@@ -141,10 +142,26 @@ def playbook_action(ui, store, filename, show_report):
         details += ["", "No package installation or reboot is requested.",
                     "Ansible check mode is not a sandbox; read checks may still run."]
     else:
-        details += ["", "This report may refresh APT indexes."]
-    ui.message("Review execution", "\n".join(details))
-    token = "APPLY" if mode in ("Apply", "Run as written") else "RUN"
-    if ui.input("Confirm execution", "Type " + token + " to execute (Esc: cancel)") != token:
+        if filename == "diagnostyka.yml":
+            details += ["", "Checks base services, disks and system health."]
+        else:
+            details += ["", "This report may refresh APT indexes."]
+    risky = mode in ("Apply", "Run as written")
+    if not ui.message("Review execution", "\n".join(details),
+                      confirm="continue" if risky else "run"):
         return
-    ui.busy("Running playbook. Results will be saved locally.")
-    show_report(ui, run_manual(store, filename, target, mode, packages, expected))
+    if risky and ui.input("Confirm execution", "Type APPLY to execute (Esc: cancel)") != "APPLY":
+        return
+
+    def progress(elapsed, count, task):
+        h, w = ui.frame("Running playbook", "Waiting for Ansible to finish.")
+        if h < 10 or w < 32:
+            ui.put(3, 2, "Enlarge the terminal.")
+        else:
+            ui.put(4, 2, filename)
+            ui.put(5, 2, "Target: " + target + " | " + mode)
+            ui.put(6, 2, f"Elapsed: {elapsed // 60:02d}:{elapsed % 60:02d} | Tasks started: {count}")
+            ui.put(7, 2, "Last started: " + task)
+        ui.s.refresh()
+
+    show_report(ui, run_manual(store, filename, target, mode, packages, expected, progress=progress))
