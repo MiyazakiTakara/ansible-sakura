@@ -1,0 +1,140 @@
+"""Controller-only integration test using a disposable home and local Ansible host."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import sakura_console as core
+
+spec = importlib.util.spec_from_file_location("release_inventory_test", core.REPO / "sakura-inventory.py")
+api = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(api)
+
+BASE = "[ubuntu]\nlab-node ansible_connection=local ansible_become=false\n[oracle_linux]\n[test]\nlab-node\n[production]\n[linux:children]\nubuntu\noracle_linux\n"
+CIPHER = "$ANSIBLE_VAULT;1.1;AES256\n123456\n"
+
+
+class ScopeTests(unittest.TestCase):
+    def test_inventory_rejects_host_group_collision_and_implicit_child(self):
+        for alias in ("linux", "ubuntu", "production", "all", "localhost"):
+            with self.subTest(alias=alias), self.assertRaises(ValueError):
+                api.insert(BASE, alias, {}, ["ubuntu", "test"])
+        with self.assertRaises(ValueError):
+            api.parse(BASE.replace("lab-node", "linux"))
+        text = BASE + "[extra:children]\nimplicit\n"
+        with self.assertRaises(ValueError):
+            api.insert(text, "implicit", {}, ["ubuntu", "test"])
+
+    def test_ping_and_sudo_refuse_multi_host_or_empty_selection(self):
+        for output in ("  hosts (2):\n    node\n    other\n", "  hosts (0):\n",
+                       "  hosts (1):\n    other\n"):
+            for fn, args in ((api.check_ping, ("node", "inventory.ini")),
+                             (api.check_sudo, ("node", "inventory.ini", CIPHER))):
+                with self.subTest(output=output, fn=fn.__name__), \
+                     patch.object(api, "ansible_run", return_value=subprocess.CompletedProcess([], 0, output, "")) as run:
+                    with self.assertRaisesRegex(ValueError, "exactly one"):
+                        fn(*args)
+                    run.assert_called_once()
+                    self.assertIn("--list-hosts", run.call_args.args[0])
+
+    def test_vault_rejects_insecure_file_and_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(api, "ROOT", root):
+                path = api.save_vault("node", CIPHER)
+                path.chmod(0o644)
+                with self.assertRaises(ValueError):
+                    api.saved_ciphertext("node")
+                with self.assertRaises(ValueError):
+                    api.save_vault("node", CIPHER)
+                path.chmod(0o600)
+                path.parent.chmod(0o777)
+                with self.assertRaises(ValueError):
+                    api.save_vault("node", CIPHER)
+                self.assertEqual(path.read_text(), CIPHER)
+
+    def test_backup_directory_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inventory = root / "inventory.ini"
+            inventory.write_text(BASE)
+            outside = root / "outside"
+            outside.mkdir()
+            (root / "backups").symlink_to(outside, target_is_directory=True)
+            with patch.object(api, "ROOT", root), patch.object(api, "INV", inventory):
+                with self.assertRaisesRegex(ValueError, "Unsafe inventory backup"):
+                    api.save(BASE, api.remove(BASE, "lab-node"))
+                self.assertEqual(inventory.read_text(), BASE)
+                self.assertEqual(list(outside.iterdir()), [])
+
+    @unittest.skipUnless(shutil.which("ansible"), "Ansible unavailable")
+    def test_actual_single_host_scope(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inventory = root / "inventory.ini"
+            inventory.write_text(BASE)
+            (root / "ansible.cfg").write_text("[defaults]\n")
+            with patch.object(api, "ROOT", root), patch.object(api, "VAULT_KEY", root / "absent.key"):
+                api.check_exact_host("lab-node", inventory)
+                api.check_ping("lab-node", inventory)
+
+
+@unittest.skipUnless(os.geteuid() != 0 and all(shutil.which(c) for c in
+    ("bash", "git", "ansible", "ansible-playbook", "ansible-vault", "ssh-keyscan")),
+    "Requires non-root Linux, Ansible, Bash and OpenSSH")
+class InstalledControllerTests(unittest.TestCase):
+    def test_installed_cli_end_to_end_without_production(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            home = root / "home"
+            home.mkdir(mode=0o700)
+            target = home / "working directory"
+            target.mkdir(mode=0o700)
+            inventory = target / "inventory.ini"
+            inventory.write_text(BASE)
+            env = dict(os.environ, HOME=str(home), LC_ALL="C.UTF-8")
+            for key in ("ANSIBLE_CONFIG", "ANSIBLE_VAULT_PASSWORD_FILE", "ANSIBLE_VAULT_IDENTITY_LIST",
+                        "SSH_AUTH_SOCK", "SSH_AGENT_PID"):
+                env.pop(key, None)
+
+            def run(args, expected=0):
+                result = subprocess.run(args, cwd=root, env=env, text=True, capture_output=True, timeout=120)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                return result.stdout
+
+            run(["bash", str(core.REPO / "install.sh"), str(target)])
+            executable = str(home / ".local/bin/sakura")
+
+            def sakura(*args, expected=0):
+                return run([executable, *args], expected)
+
+            self.assertIn("lab-node", sakura("servers"))
+            self.assertIn("Connection: local", sakura("server", "show", "lab-node"))
+            self.assertEqual(sakura("__complete", "3", "sakura", "server", "show", "").strip(), "lab-node")
+            sakura("config", "set", "lab-node", "sakura_disk_paths", '["/"]')
+            self.assertIn("sakura_disk_paths | managed", sakura("config", "list", "--target", "linux"))
+            self.assertIn("BLOCKED", sakura("preflight", "--target", "lab-node", expected=1))
+            store = core.Store(target)
+            self.assertEqual(store.reports(), [])
+            output = sakura("run", "diagnostyka-rozszerzona.yml", "--target", "lab-node")
+            self.assertIn("Memory total MiB", output)
+            self.assertIn("Memory total MiB", sakura("report", "--latest"))
+            path, = store.reports()
+            report = store.load_report(path)
+            self.assertEqual(report["delivery"]["status"], "Nie wysłano")
+            self.assertEqual(report["runs"][0]["rc"], 0)
+            cfg = {**core.DEFAULTS, "smtp_host": "mail.example.invalid",
+                   "smtp_user": "synthetic", "smtp_password": "synthetic-only-password"}
+            core.atomic_json(store.base / "settings.json", cfg)
+            sakura("housekeeping", "migrate-smtp")
+            raw = store.raw_config()
+            self.assertNotIn("smtp_password", raw)
+            self.assertTrue(raw["smtp_password_vault"].startswith("$ANSIBLE_VAULT;"))
+            self.assertIn("SMTP password storage: vault", sakura("housekeeping", "status"))
+            self.assertEqual(store.reports(), [path])
+            self.assertEqual(inventory.read_text(), BASE)
