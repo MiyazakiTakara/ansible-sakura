@@ -66,20 +66,16 @@ def encrypted_password(api):
     return api.encrypt_password(password())
 
 
-def new_inventory(api, old, alias, attrs, groups):
-    return api.insert(old, alias, attrs, groups)
-
-
-def add(store, api, args, old, hosts):
+def add(api, args, old):
     confirm(args, "ADD")
     alias = api.valid_name(args.name)
     fresh_alias(api, alias)
     attrs = {"ansible_host": api.valid_ip(args.address), "ansible_user": api.valid_user(args.user)}
     if api.valid_port(args.port) != 22:
-        attrs["ansible_port"] = args.port
+        attrs["ansible_port"] = str(api.valid_port(args.port))
     if args.sudo_ws:
         attrs["ansible_become_exe"] = "/usr/bin/sudo.ws"
-    new = new_inventory(api, old, alias, attrs, [api.OS_GROUPS[args.os], args.environment])
+    new = api.insert(old, alias, attrs, [api.OS_GROUPS[args.os], args.environment])
     verify_ssh(api, attrs, args.fingerprint)
     encrypted = encrypted_password(api)
     with tempfile.NamedTemporaryFile(mode="w", suffix=".ini", dir=api.ROOT) as temp:
@@ -95,8 +91,10 @@ def add(store, api, args, old, hosts):
     except BaseException:
         path.unlink()
         raise
-    api.record_sudo_status(alias, api.parse(new)[1][alias], encrypted, "PASS")
+    recorded = api.record_sudo_status(alias, api.parse(new)[1][alias], encrypted, "PASS")
     print(alias + " added. SSH/Python and sudo verified; encrypted Vault saved. Inventory backup created.")
+    if not recorded:
+        print("Warning: sudo verification stamp could not be saved.")
 
 
 def edit(store, api, args, old, hosts):
@@ -128,7 +126,7 @@ def edit(store, api, args, old, hosts):
     if name == alias and attrs == rec["attrs"] and groups == rec["groups"]:
         print("No changes.")
         return
-    new = new_inventory(api, api.remove(old, alias), name, attrs, groups)
+    new = api.insert(api.remove(old, alias), name, attrs, groups)
     unlock(api)
     encrypted = None
     if changed:
@@ -150,7 +148,7 @@ def command(store, api, args):
     with store.lock():
         old, _, hosts = api.load()
         if action == "add":
-            add(store, api, args, old, hosts)
+            add(api, args, old)
             return 0
         if action == "edit":
             edit(store, api, args, old, hosts)
@@ -178,8 +176,10 @@ def command(store, api, args):
             api.check_ping(alias, api.INV)
             api.check_sudo(alias, api.INV, encrypted)
             api.save_vault(alias, encrypted)
-            api.record_sudo_status(alias, rec, encrypted, "PASS")
+            recorded = api.record_sudo_status(alias, rec, encrypted, "PASS")
             print("Sudo verified and encrypted. No password changed on the remote host.")
+            if not recorded:
+                print("Warning: sudo verification stamp could not be saved.")
         elif action == "remove":
             confirm(args, "REMOVE")
             require_unreferenced(store, alias)
