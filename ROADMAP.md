@@ -105,3 +105,10 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 
 - [x] Rozszerzenie istniejącego mechanizmu o 13 audytów sprawdzonych na flocie; kontrola zakresu i wymaganych parametrów przed wykonaniem, bez operacji administracyjnych.
 - [ ] Odbiór tworzenia, ręcznego uruchomienia i włączenia nowego harmonogramu na kontrolerze. Pozostałe kontrole po odbiorze.
+
+## Poświadczenia SMTP i historia raportów
+
+- [x] Szyfrowanie hasła SMTP istniejącym kluczem Vault, migracja i weryfikacja bez wysyłki maila.
+- [x] Retencja z podglądem, ochroną nieudanych wysyłek i zachowaniem najnowszych raportów; domyślnie wyłączona.
+- [x] Ograniczone ponowienia jednoznacznych błędów sprzed wysłania SMTP; domyślnie wyłączone.
+- [ ] Odbiór migracji i polityki na kontrolerze, test rzeczywistej dostawy SMTP.
