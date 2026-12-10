@@ -18,3 +18,65 @@ Status: plan, bez wdrożenia. Jedna nazwa produktu dla inventory, uruchamiania z
 Używać istniejącego inventory i Vault. Zachować ścieżki i nazwy plików potrzebne do zgodności wstecznej. Nie publikować rzeczywistych adresów hostów, haseł, kluczy, konfiguracji SMTP ani raportów produkcyjnych. Raportowanie nie zastępuje monitoringu ani testów funkcjonalnych aplikacji. Błąd wysyłki nie może powodować ponownej instalacji pakietów. Raporty dowolnych playbooków nie mogą automatycznie rozsyłać ich surowego wyjścia; wymagane jawnie wybrane bezpieczne pola i respektowanie no_log.
 
 Raporty i harmonogram są częścią Sakura Ansible, a nie osobnymi produktami.
+
+
+## Backlog playbooków — wybór z 10.12.2026
+
+Status: 28 pozycji zaakceptowanych do planu rozwoju. Nie są to zadania wdrożone ani aktywne harmonogramy. Kolejność grup i warunki odbioru poniżej stanowią propozycję realizacji, nie zgodę na zmiany produkcyjne.
+
+### A. Diagnostyka systemu (6)
+
+- [ ] `diagnostyka-rozszerzona.yml` — CPU, RAM, SWAP, dyski, inode.
+- [ ] `journal-audyt.yml` — błędy systemowe z ostatnich 24 godzin.
+- [ ] `oom-audyt.yml` — procesy zakończone z powodu braku pamięci.
+- [ ] `systemd-audyt.yml` — uszkodzone usługi i nieaktywne timery, z uwzględnieniem tego, które jednostki powinny być aktywne.
+- [ ] `certyfikaty-audyt.yml` — ważność certyfikatów TLS, kontrola wskazanych endpointów i progów wygaśnięcia.
+- [ ] `mount-audyt.yml` — dostępność oczekiwanych zamontowanych zasobów, z ograniczonym czasem kontroli.
+
+### B. Bezpieczeństwo (6)
+
+- [ ] `ssh-audyt.yml` — konfiguracja bezpieczeństwa SSH.
+- [ ] `sudo-audyt.yml` — użytkownicy z uprawnieniami administracyjnymi.
+- [ ] `porty-audyt.yml` — otwarte porty i nasłuchujące procesy.
+- [ ] `lynis-audyt.yml` — audyt bezpieczeństwa systemu; instalacja narzędzia wymaga osobnej zgody.
+- [ ] `konfiguracja-integralnosc.yml` — wykrywanie zmian konfiguracji względem świadomie zatwierdzonego punktu odniesienia.
+- [ ] `wazuh-agent-audyt.yml` — stan i wersja agenta Wazuh.
+
+### C. Diagnostyka aplikacji (8)
+
+- [ ] `nginx-diagnostyka.yml` — konfiguracja i dostępność HTTP.
+- [ ] `mysql-diagnostyka.yml` — gotowość bazy danych MySQL/MariaDB.
+- [ ] `postgresql-diagnostyka.yml` — gotowość PostgreSQL.
+- [ ] `wazuh-diagnostyka.yml` — komponenty Wazuh.
+- [ ] `moodle-diagnostyka.yml` — Moodle i cron.
+- [ ] `keycloak-diagnostyka.yml` — dostępność SSO.
+- [ ] `librenms-diagnostyka.yml` — poller i dispatcher.
+- [ ] `glpi-diagnostyka.yml` — dostępność GLPI.
+
+Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, rozróżniać dostępność od gotowości oraz służyć również do weryfikacji przed i po aktualizacjach. Nie instalować brakujących zależności ani zmieniać konfiguracji automatycznie.
+
+### D. Kopie zapasowe (2)
+
+- [ ] `backup-konfiguracji.yml` — archiwizacja konfiguracji, z ochroną sekretów i uprawnień, jawnie wskazanym miejscem docelowym i zakresem.
+- [ ] `backup-weryfikacja.yml` — weryfikacja poprawności kopii; rozróżnić kontrolę dostępności, integralności i faktyczne odtworzenie. Nie odtwarzać na produkcji.
+
+### E. Konserwacja i operacje administracyjne (6)
+
+- [ ] `aktualizacje-dnf.yml` — aktualizacje Oracle Linux, audyt/symulacja i jawnie zatwierdzana instalacja bez automatycznego restartu.
+- [ ] `logi-czyszczenie.yml` — kontrolowane czyszczenie logów z zachowaniem uzgodnionej retencji i wymagań audytowych.
+- [ ] `apt-czyszczenie.yml` — czyszczenie cache pakietów, bez automatycznego usuwania zainstalowanych pakietów.
+- [ ] `kernel-czyszczenie.yml` — usuwanie starych kerneli z ochroną aktualnie uruchomionego kernela i wersji awaryjnej.
+- [ ] `usluga-restart.yml` — kontrolowany restart wybranej usługi z kontrolą jej stanu.
+- [ ] `usluga-reload.yml` — przeładowanie wybranej usługi po walidacji konfiguracji, bez automatycznego zastępowania reload przez restart.
+
+### Zasady realizacji backlogu
+
+- Wykorzystywać istniejący katalog `playbooks/`, inventory, Vault, runner, TUI, historię i raporty SMTP. Bez nowej bazy danych, osobnych definicji zadań i dodatkowego silnika automatyzacji.
+- Preferować standardowe moduły Ansible i sprawdzone role, gdy upraszczają implementację; nie kopiować całych zewnętrznych systemów zarządzania.
+- Najpierw testy lokalne i homelab (Proxmox), następnie osobno zatwierdzony test na Akademii (VMware). Ubuntu i Oracle Linux sprawdzać odpowiednio do obsługiwanego zakresu.
+- Diagnostyka i audyty mogą zostać dopuszczone do harmonogramów dopiero po weryfikacji działania i raportowania. Samo dodanie pliku YAML nie nadaje zgody na automatyczne wykonanie.
+- Operacje zmieniające stan systemu, usuwające dane, wykonujące kopie lub wpływające na dostępność usług wymagają określenia zakresu, testów i świadomego dopuszczenia. Dla operacji destrukcyjnych lub aktualizacji stosować podgląd planu tam, gdzie jest możliwy, oraz jawne potwierdzenie wykonania. Nie planować automatycznych aktualizacji ani restartów produkcji.
+- Raporty muszą odróżniać wynik poprawny, ostrzeżenie, błąd, brak pomiaru i brak zastosowania. Nie zapisywać surowego wyjścia zawierającego sekrety, pełnych konfiguracji lub danych uwierzytelniających.
+- Pozostałe prace z dotychczasowego planu (gotowość aplikacji, szyfrowanie poświadczeń SMTP, retencja i ponowienia wysyłki) pozostają w zakresie rozwoju. Rozbudowę CLI odłożyć do osobnego etapu.
+
+**Zakres bieżącej zmiany:** wyłącznie dokumentacja planu. Bez implementacji playbooków, zmian harmonogramów, uruchamiania zadań lub wdrożenia na serwerach.
