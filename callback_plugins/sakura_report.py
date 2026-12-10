@@ -91,6 +91,35 @@ def maintenance_event(msg):
 
 
 
+def operations_event(msg):
+    if not isinstance(msg, dict) or set(msg) != {"status", "metrics"}:
+        return None
+    if msg["status"] not in ("OK", "NA", "UNKNOWN", "WARNING", "ERROR"):
+        return None
+    metrics = msg["metrics"]
+    if not isinstance(metrics, dict) or len(metrics) > 250:
+        return None
+
+    def safe_text(value, limit):
+        return isinstance(value, str) and len(value) <= limit and all(
+            c.isprintable() for c in value) and re.fullmatch(
+                r"[A-Za-z0-9_./ @:+,%()\[\]*?~-]*", value) is not None
+
+    def scalar(value):
+        return (type(value) in (bool, int, float) and
+                (type(value) is bool or -10**18 <= value <= 10**18)) or safe_text(value, 350)
+
+    for key, value in metrics.items():
+        if not safe_text(key, 350) or not key:
+            return None
+        if isinstance(value, list):
+            if len(value) > 250 or not all(scalar(item) for item in value):
+                return None
+        elif not scalar(value):
+            return None
+    return {"status": msg["status"], "metrics": metrics}
+
+
 class CallbackModule(CallbackBase):
     CALLBACK_VERSION = 2.0
     CALLBACK_TYPE = "aggregate"
@@ -128,7 +157,11 @@ class CallbackModule(CallbackBase):
             return
         host = result._host.get_name()
         name = result._task.get_name()
-        if name == "Sakura package changes":
+        if name == "Sakura operations result":
+            event = operations_event(data.get("msg"))
+            if event is not None:
+                self.record({"type": "operations", "host": host, **event})
+        elif name == "Sakura package changes":
             event = package_event(data.get("msg"))
             if event is not None:
                 self.record({"type": "package_delta", "host": host, **event})

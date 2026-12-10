@@ -4,6 +4,7 @@ import re
 import subprocess
 
 from sakura_jobs import inventory_command, inventory_targets, playbook_choices
+from sakura_report_html import OPERATIONS_READ_ONLY, OPERATIONS_CONTROLLED
 
 
 FULL = "aktualizacje-instalacja.yml"
@@ -16,11 +17,11 @@ REPORTING = ("diagnostyka.yml", "aktualizacje-audyt-szczegolowy.yml", "aktualiza
 
 
 def modes(filename):
-    if filename in CONTROLLED:
+    if filename in CONTROLLED or filename in OPERATIONS_CONTROLLED:
         return ("Preview", "Apply")
     if filename == LEGACY_SECURITY:
         return ("Preview",)
-    if filename in REPORTING:
+    if filename in REPORTING or filename in OPERATIONS_READ_ONLY:
         return ("Run report",)
     return ("Run as written",)
 
@@ -30,6 +31,9 @@ def manual_arguments(filename, mode, packages=()):
         raise ValueError("Invalid execution mode for this playbook.")
     variables = {}
     args = []
+    if filename in OPERATIONS_CONTROLLED or filename in OPERATIONS_READ_ONLY:
+        variables["sakura_apply"] = mode == "Apply"
+        variables["allow_production"] = mode == "Apply"
     if filename in CONTROLLED or filename == LEGACY_SECURITY:
         variables["target_hosts"] = "ubuntu"
     if filename in CONTROLLED:
@@ -135,6 +139,9 @@ def playbook_action(ui, store, filename, show_report):
                "Hosts (" + str(len(expected)) + "):", *sorted(expected)]
     if packages:
         details += ["Packages: " + ", ".join(packages)]
+    if filename in OPERATIONS_CONTROLLED:
+        details += ["", "Uses explicit operation settings from inventory host_vars.",
+                    "Review those settings before applying."]
     if mode in ("Apply", "Run as written"):
         details += ["", "This can change servers or restart services.",
                     "Verify backups, maintenance window and playbook contents."]
@@ -142,7 +149,9 @@ def playbook_action(ui, store, filename, show_report):
         details += ["", "No package installation or reboot is requested.",
                     "Ansible check mode is not a sandbox; read checks may still run."]
     else:
-        if filename == "diagnostyka.yml":
+        if filename in OPERATIONS_READ_ONLY:
+            details += ["", "Runs the selected checks using inventory settings."]
+        elif filename == "diagnostyka.yml":
             details += ["", "Checks base services, disks and system health."]
         else:
             details += ["", "This report may refresh APT indexes."]

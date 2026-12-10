@@ -42,6 +42,26 @@ TASK_NAMES = {"health": "Diagnostics", "audit": "Update audit"}
 PACKAGE_TASKS = {"aktualizacje-instalacja.yml", "aktualizacje-pakiety.yml",
                  "aktualizacje-security-kontrolowane.yml"}
 MAINTENANCE_TASKS = PACKAGE_TASKS | {"restart-kontrolowany.yml"}
+OPERATIONS_READ_ONLY = {"diagnostyka-rozszerzona.yml", "journal-audyt.yml", "oom-audyt.yml", "systemd-audyt.yml", "certyfikaty-audyt.yml", "mount-audyt.yml", "ssh-audyt.yml", "sudo-audyt.yml", "porty-audyt.yml", "lynis-audyt.yml", "konfiguracja-integralnosc.yml", "wazuh-agent-audyt.yml", "nginx-diagnostyka.yml", "mysql-diagnostyka.yml", "postgresql-diagnostyka.yml", "wazuh-diagnostyka.yml", "moodle-diagnostyka.yml", "keycloak-diagnostyka.yml", "librenms-diagnostyka.yml", "glpi-diagnostyka.yml", "backup-weryfikacja.yml"}
+OPERATIONS_CONTROLLED = {"backup-konfiguracji.yml", "aktualizacje-dnf.yml", "logi-czyszczenie.yml", "apt-czyszczenie.yml", "kernel-czyszczenie.yml", "usluga-restart.yml", "usluga-reload.yml"}
+OPERATIONS_TASKS = OPERATIONS_READ_ONLY | OPERATIONS_CONTROLLED
+
+
+def operations_lines(row, tasks):
+    if not tasks & OPERATIONS_TASKS:
+        return []
+    data = row.get("operations")
+    if data is None:
+        return ["Operations measurements: not recorded"]
+    state = {"NA": "Not applicable", "UNKNOWN": "Unknown / incomplete"}.get(data["status"], data["status"])
+    lines = ["Check result: " + state]
+    for key, value in data["metrics"].items():
+        if isinstance(value, list):
+            lines.append(f"{key}: {len(value)}")
+            lines.extend("  " + str(item) for item in value)
+        else:
+            lines.append(f"{key}: {value}")
+    return lines
 
 
 def maintenance_lines(row, tasks):
@@ -123,7 +143,7 @@ def collect(report):
             if host is None:
                 continue
             row = hosts.setdefault(host, {})
-            if kind in ("health", "audit", "package_delta", "maintenance"):
+            if kind in ("health", "audit", "package_delta", "maintenance", "operations"):
                 row[kind] = event
             elif kind == "service":
                 row.setdefault("services", []).append(event["status"])
@@ -222,6 +242,16 @@ def row_issues(row, tasks):
                    or maintenance.get("reboot_required") is True)
     if maintenance.get("reboot_required") is True:
         missing.append("Reboot required")
+    if tasks & OPERATIONS_TASKS:
+        operation = row.get("operations")
+        if operation is None:
+            errors.add("Operations measurements missing")
+        elif operation["status"] == "ERROR":
+            errors.add("Operations check failed")
+        elif operation["status"] != "OK":
+            warning = True
+            missing.append({"NA": "Not applicable", "UNKNOWN": "Incomplete measurement",
+                            "WARNING": "Operations warning"}[operation["status"]])
     rank = 0 if errors else 1 if warning else 2
     return rank, sorted(errors) + missing
 
@@ -341,10 +371,10 @@ def report_html(report):
                             '</p>')
     sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Hosts</h2>')
     sections.append(fleet_table(hosts, tasks) if hosts else '<p>No measurements.</p>')
-    if tasks & MAINTENANCE_TASKS:
-        sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Maintenance details</h2>')
+    if tasks & (MAINTENANCE_TASKS | OPERATIONS_TASKS):
+        sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Execution details</h2>')
         for host, row in ordered_hosts(hosts, tasks):
-            details = maintenance_lines(row, tasks)
+            details = maintenance_lines(row, tasks) + operations_lines(row, tasks)
             sections.append('<p style="font-weight:bold;margin:8px 0 3px">' + e(host) + '</p>')
             sections.append('<div style="font-size:0.9em;overflow-wrap:anywhere;word-break:break-word">' +
                             '<br>'.join(e(line) for line in details) + '</div>')
