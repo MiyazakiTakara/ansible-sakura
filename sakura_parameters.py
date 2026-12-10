@@ -94,7 +94,7 @@ def validate(key, value):
         "path": lambda x: valid_path(x),
         "paths": lambda x: list_of(x, valid_path),
         "etcpaths": lambda x: list_of(x, lambda p: valid_path(p) and p.startswith("/etc/")),
-        "backupdir": lambda x: valid_path(x) and x.startswith("/var/backups/"),
+        "backupdir": lambda x: valid_path(x) and re.fullmatch(r"/var/backups/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", x),
         "service": lambda x: valid_unit(x, "service"),
         "services": lambda x: list_of(x, lambda p: valid_unit(p, "service")),
         "timers": lambda x: list_of(x, lambda p: valid_unit(p, "timer")),

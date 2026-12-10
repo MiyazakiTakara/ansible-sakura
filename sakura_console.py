@@ -524,7 +524,7 @@ def settings_options(cfg):
     return ["Email / SMTP: " + ("configured" if cfg["smtp_host"] else "not configured"),
             "Send test email",
             "Automation SSH key: " + ("configured" if cfg["ssh_key"] else "not configured"),
-            "Report directory"]
+            "Report directory", "Playbook parameters"]
 
 
 def settings_action(ui, store, i):
@@ -564,6 +564,9 @@ def settings_action(ui, store, i):
         ui.message("Automation", "Saved. Existing SSH key was not modified.")
     elif i == 3:
         ui.message("Reports", str(store.history) + "\nJSON files are stored locally.")
+    elif i == 4:
+        from sakura_parameters import parameters_ui
+        parameters_ui(ui, store)
 
 
 def tab_menu(ui, active, selected, options, hint):
@@ -651,8 +654,16 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                 server_actions[selected](ui)
             elif tab == "Playbooks":
                 if playbooks:
-                    playbook_action(ui, store, playbooks[selected],
-                                    lambda screen, report: report_view(screen, report, render))
+                    from sakura_parameters import PLAYBOOK_FIELDS, parameters_ui
+                    filename = playbooks[selected]
+                    action = 0
+                    if filename in PLAYBOOK_FIELDS:
+                        action = ui.menu(filename, ["Run playbook", "Configure parameters", "Back"])
+                    if action == 0:
+                        playbook_action(ui, store, filename,
+                                        lambda screen, report: report_view(screen, report, render))
+                    elif action == 1:
+                        parameters_ui(ui, store, filename)
                 else:
                     ui.message("Playbooks", "Add a trusted YAML playbook to the repository's playbooks directory.")
             elif tab == "Schedules":

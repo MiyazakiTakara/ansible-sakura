@@ -10,6 +10,7 @@ import uuid
 import sakura_console as core
 import sakura_jobs as jobs
 import sakura_playbooks as pb
+import sakura_parameters as parameters
 from sakura_report_tui import host_detail
 from sakura_report_html import (
     OPERATIONS_READ_ONLY, OPERATIONS_CONTROLLED, collect, row_issues,
@@ -414,6 +415,25 @@ def parser():
     sub.add_parser("tasks", help="list saved schedules")
     sub.add_parser("status", help="show daily and custom schedule state")
     sub.add_parser("settings", help="show redacted configuration status")
+    config = sub.add_parser("config", help="manage validated per-host playbook parameters")
+    config_sub = config.add_subparsers(dest="config_action", required=True)
+    schema = config_sub.add_parser("schema", help="list supported parameters and examples")
+    schema.add_argument("--playbook")
+    listing = config_sub.add_parser("list", help="list configured keys without values")
+    listing.add_argument("--target", default="linux")
+    show = config_sub.add_parser("show", help="show one host's validated effective parameters")
+    show.add_argument("host")
+    show.add_argument("--playbook")
+    setting = config_sub.add_parser("set", help="set one parameter; lists and objects use JSON")
+    setting.add_argument("host")
+    setting.add_argument("key")
+    setting.add_argument("value")
+    multiple = config_sub.add_parser("set-many", help="atomically set parameters using one JSON object")
+    multiple.add_argument("host")
+    multiple.add_argument("values")
+    reset = config_sub.add_parser("reset", help="remove a Sakura-managed parameter")
+    reset.add_argument("host")
+    reset.add_argument("key")
     history = sub.add_parser("history", help="list recent report summaries")
     history.add_argument("--limit", type=int, default=10)
     latest = sub.add_parser("report", help="show latest saved report")
@@ -455,6 +475,42 @@ def parser():
     return p
 
 
+def configuration_command(store, args):
+    action = args.config_action
+    if action == "schema":
+        for line in parameters.schema_lines(args.playbook):
+            print(line)
+        return
+    if action == "list":
+        for host in sorted(target_hosts(store, args.target)):
+            emit(host)
+            rows = parameters.configuration_lines(store, host)
+            for line in rows or ["No explicit supported parameters"]:
+                emit("  " + line)
+        return
+    if action == "show":
+        keys = set(parameters.PLAYBOOK_FIELDS.get(args.playbook, [])) if args.playbook else None
+        if args.playbook and not keys:
+            raise ValueError("No configurable fields for this playbook.")
+        emit(args.host)
+        for line in parameters.configuration_lines(store, args.host, values=True):
+            if keys is None or line.partition(" | ")[0] in keys:
+                print("  " + line)
+        return
+    if action == "set":
+        parameters.set_values(store, args.host, {args.key: parameters.decode(args.key, args.value)})
+    elif action == "set-many":
+        try:
+            values = json.loads(args.values)
+        except (ValueError, RecursionError):
+            raise ValueError("Expected a JSON object of playbook parameters.") from None
+        parameters.set_values(store, args.host, parameters.validate_mapping(values))
+    elif action == "reset":
+        parameters.set_values(store, args.host, remove=[args.key])
+    emit("Saved and verified local inventory for " + args.host + ". No playbook executed.")
+
+
+
 def main(root, inventory_api, argv=None):
     p = parser()
     args = p.parse_args(argv)
@@ -465,6 +521,9 @@ def main(root, inventory_api, argv=None):
         emit("Sakura Ansible " + revision(core.REPO))
         return 0
     store = core.Store(root)
+    if args.command == "config":
+        configuration_command(store, args)
+        return 0
     if args.command == "check":
         return check(store, args, inventory_api)
     if args.command == "ping":
