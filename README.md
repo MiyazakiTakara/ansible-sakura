@@ -278,3 +278,28 @@ sakura status
 Creating a task saves it disabled. Enabling runs the existing unattended test and refuses an error result. Warnings are allowed. The schedule uses the existing dedicated SSH key, report history and SMTP configuration. A test or scheduled execution can send email. Every execution revalidates the exact current inventory scope and required parameters; certificate and application checks require explicit valid settings for every selected host. Missing settings cause an error report without executing the playbook. A group target follows current inventory membership; choose a specific host for fixed scope. Avoid overlapping run times because Sakura's existing single-job lock rejects simultaneous runs.
 
 The thirteen new choices are extended diagnostics, journal, OOM, systemd, SSH, sudo, listening ports, Wazuh agent, TLS certificates, Nginx, MySQL/MariaDB, Wazuh manager and GLPI. LibreNMS requires a validated poller freshness check first. Discovery, six newly added application checks, destructive/administrative operations and unverified checks remain manual-only. No timer is created or enabled by the code update itself.
+
+
+### SMTP Vault and report housekeeping
+
+Existing SMTP configuration remains usable after upgrading. Migrate the current password explicitly without retyping it or sending mail:
+
+```bash
+sakura housekeeping status
+sakura housekeeping migrate-smtp
+sakura housekeeping status
+```
+
+Saving settings also encrypts the password. Sakura uses the existing private `~/.config/sakura-inventory/vault.key` and verifies encryption/decryption before replacing the settings atomically. The ciphertext is stored in `settings.json`, with no plaintext password field. A failed encryption leaves the original settings intact. Do not copy the key alongside backups of encrypted settings. Older backups and filesystem snapshots may contain the legacy plaintext password; review them and rotate the SMTP credential if appropriate. This protects at-rest settings, not against compromise of the controller account that can read the key. A downgrade to software that does not understand the ciphertext requires reconfiguring SMTP; do not restore plaintext backups casually.
+
+Retention and automatic retry are disabled initially. To opt in:
+
+```bash
+sakura housekeeping configure --retention-days 90 --keep-latest 50 --retry on
+sakura housekeeping prune
+sakura housekeeping status
+```
+
+The example keeps reports for at least 90 days and always retains the newest 50 valid reports. The preview does not delete anything. Once enabled, housekeeping runs after existing scheduled report executions; there is no new timer. To remove eligible reports immediately, use `sakura housekeeping prune --apply --confirm PRUNE`. Only private, regularly named and parseable report files qualify. Failed or uncertain mail deliveries are preserved, as are unsafe/invalid files. Disable retention with `--retention-days 0` and retry with `--retry off`.
+
+Safe automatic retries are limited to transient failures before SMTP message submission, with minimum delays of 15 minutes, 1 hour and 4 hours following each failed attempt, at most three retries per report and three attempts per housekeeping run. The actual retry time depends on scheduled runs; `sakura housekeeping retry` processes the same due queue on demand. A changed SMTP destination/account or recipient configuration prevents automatic retry. Failures after submission begins, partial recipient rejection, legacy errors without retry metadata and interrupted attempts require manual review/resend. No delivery guarantee or exactly-once claim is made. Retry does not execute playbooks. Manual CLI reports without mail are not queued. The existing TUI resend action remains available.
