@@ -16,6 +16,7 @@ import smtplib
 import ssl
 import stat
 import subprocess
+import time
 import sys
 import tempfile
 import uuid
@@ -189,6 +190,27 @@ def run_status(runs):
                 return "BŁĄD"
     hosts, tasks = collect({"runs": runs})
     ranks = [row_issues(row, tasks)[0] for row in hosts.values()]
+def wait_with_progress(proc, path, progress):
+    started = time.monotonic()
+    count, task = 0, "Waiting for Ansible..."
+    while True:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            count, task = data["count"], data["task"]
+        except (OSError, ValueError, KeyError):
+            pass
+        try:
+            progress(int(time.monotonic() - started), count, task)
+        except curses.error:
+            # A resize or terminal redraw must not interrupt a running playbook.
+            pass
+        try:
+            return proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            continue
+
+
+
     return "BŁĄD" if 0 in ranks else "OSTRZEŻENIE" if 1 in ranks else "OK"
 
 
@@ -285,7 +307,7 @@ class Store:
             self.deliver(path, report, cfg)
         return report
 
-    def run_one(self, name, cfg, unattended, target=None, *, playbook=None, extra_args=()):
+    def run_one(self, name, cfg, unattended, target=None, *, playbook=None, extra_args=(), progress=None):
         if playbook is not None:
             if unattended or not target or playbook not in dict(playbook_choices()):
                 raise ValueError("Manual execution requires a repository playbook and an explicit target.")
@@ -302,6 +324,10 @@ class Store:
                         "ANSIBLE_HOST_KEY_CHECKING": "True",
                         "ANSIBLE_LOG_PATH": "/dev/null",
                         "SAKURA_REPORT_EVENTS": str(events_file)})
+            env.pop("SAKURA_PROGRESS_FILE", None)
+            progress_file = Path(tmp) / "progress.json"
+            if progress is not None:
+                env["SAKURA_PROGRESS_FILE"] = str(progress_file)
             exe = shutil.which("ansible-playbook")
             if not exe:
                 raise ValueError("ansible-playbook not found.")
@@ -327,7 +353,8 @@ class Store:
                                     start_new_session=True)
             note = ""
             try:
-                rc = proc.wait(timeout=900 if playbook is None else None)
+                rc = (wait_with_progress(proc, progress_file, progress)
+                      if progress is not None else proc.wait(timeout=900 if playbook is None else None))
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 os.killpg(proc.pid, signal.SIGTERM)
                 try:
