@@ -717,10 +717,12 @@ class UI:
             elif key in ('\n', '\r', curses.KEY_ENTER): return idx
             elif key == '\x1b': raise Cancel()
 
-    def message(self, title, body):
+    def message(self, title, body, confirm=None):
         offset = 0
         while True:
-            h, w = self.frame(title, '↑↓ / PgUp / PgDn: scroll   Enter / Esc: back')
+            footer = ('↑↓ / PgUp / PgDn: scroll   Enter: ' + confirm + '   Esc: cancel'
+                      if confirm else '↑↓ / PgUp / PgDn: scroll   Enter / Esc: back')
+            h, w = self.frame(title, footer)
             lines = [part for line in str(body).splitlines() for part in (textwrap.wrap(line, max(1,w-5), replace_whitespace=False) or [''])]
             count = max(1, h-7)
             offset = min(offset, max(0,len(lines)-count))
@@ -729,7 +731,10 @@ class UI:
             self.put(h-3,2,f'Lines {offset+1}–{min(len(lines),offset+count)} / {len(lines)}' if lines else '')
             self.s.refresh()
             key = self.key()
-            if key in ('\n','\r',curses.KEY_ENTER,'\x1b'): return
+            if key == '\x1b':
+                return False
+            if key in ('\n','\r',curses.KEY_ENTER):
+                return True
             if key == curses.KEY_UP: offset = max(0,offset-1)
             if key == curses.KEY_DOWN: offset += 1
             if key == curses.KEY_PPAGE: offset = max(0,offset-count)
