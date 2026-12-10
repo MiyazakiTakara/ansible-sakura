@@ -124,3 +124,10 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] Dodawanie przygotowanych hostów SSH, edycja, zmiana nazwy, test, zapis hasła sudo, usuwanie z inventory.
 - [x] Autouzupełnianie Bash: polecenia, opcje, hosty, grupy, playbooki, identyfikatory harmonogramów i klucze parametrów.
 - [ ] Odbiór rzeczywistych połączeń SSH i sudo na kontrolerze. Bootstrap przez hasło pozostaje dostępny w TUI.
+
+## Kandydat do 1.0
+
+- [x] Ukierunkowany przegląd zabezpieczeń: zakres SSH/sudo, blokady TUI/CLI, uprawnienia Vault i kopii inventory, rewalidacja harmonogramów, kompatybilność raportów.
+- [x] Dodany test integracyjny instalacji i rzeczywistego lokalnego Ansible oraz dokumentacja odbioru (`RELEASE-CANDIDATE.md`).
+- [ ] Zielone CI całego kandydata i odbiór rzeczywistego kontrolera, SMTP, timerów oraz operacji Apply na testowej VM.
+- [ ] Wydanie stabilne 1.0 po akceptacji.
