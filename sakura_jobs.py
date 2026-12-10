@@ -269,12 +269,43 @@ def edit_job(ui, store, old=None):
     ui.message("Saved", f"Job saved for {len(expected)} host(s). Enable it when ready; no schedule was started.")
 
 
+def schedule_label(unit):
+    """Report the actual timer state, not the saved job definition."""
+    try:
+        props = timer_properties(unit)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "Unknown"
+    if "error" in props:
+        return "Unknown"
+    if props.get("LoadState") == "not-found":
+        return "Disabled"
+    if props.get("LoadState") != "loaded":
+        return "Unknown"
+    state = props.get("ActiveState")
+    enabled = props.get("UnitFileState")
+    if state == "active":
+        return "Enabled" if enabled == "enabled" else "Active (not enabled)"
+    if state == "inactive":
+        if enabled == "enabled":
+            return "Enabled (inactive)"
+        if enabled in ("disabled", "masked", "static", "enabled-runtime", "masked-runtime"):
+            return "Disabled"
+    if state == "failed":
+        return "Failed"
+    return "Unknown"
+
+
+def job_label(job):
+    return (f'[{schedule_label(unit_name(job))}] {job["name"]} | '
+            f'{job["target"]} | {job["frequency"]} {job["time"]}')
+
+
 def jobs_ui(ui, store, show_report):
     from sakura_console import systemctl
     while True:
         items = jobs(store)
-        index = ui.menu("Custom schedules", ["Add job"] + [
-            f'{j["name"]} | {j["target"]} | {j["frequency"]} {j["time"]}' for j in items] + ["Back"])
+        index = ui.menu("Custom schedules", ["Add job"] +
+                        [job_label(j) for j in items] + ["Back"])
         if index == 0:
             edit_job(ui, store)
             continue
