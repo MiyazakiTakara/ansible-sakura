@@ -69,7 +69,7 @@
             metrics["Packages planned for removal"]=sorted(packages)
             if apply:
                 rc,_=cmd("apt-get","-y","purge",*packages,mutate=True)
-                if rc: fail("Kernel package removal failed; inspect system")
+                if rc: fail("Kernel package removal failed, inspect system")
                 metrics["Operation applied"]=True
             else:
                 metrics["Result"]="No kernel removed"

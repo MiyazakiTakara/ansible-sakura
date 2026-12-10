@@ -226,9 +226,13 @@ def enable_job(store, job):
         raise ValueError("Unattended test failed. See Report history.")
     for run in report["runs"]:
         found = {host for event in run["events"] if event["type"] == "stats" for host in event["hosts"]}
-        if not expected.issubset(found):
-            raise ValueError("Unattended test did not cover all selected hosts.")
-    install_job(store, job)
+        if expected != found:
+            raise ValueError("Unattended test did not cover exactly the selected hosts.")
+    with store.lock():
+        if load_job(store, job["id"]) != job or selected_hosts(store, job["task"], job["target"]) != expected:
+            raise ValueError("Schedule or inventory changed during unattended test. Review and retry.")
+        assert_disabled(job)
+        install_job(store, job)
     try:
         systemctl("enable", "--now", unit_name(job) + ".timer")
         systemctl("restart", unit_name(job) + ".timer")
@@ -297,8 +301,15 @@ def edit_job(ui, store, old=None):
     when = ui.input("Schedule", "Time (Europe/Warsaw, HH:MM)", old.get("time", "07:00"))
     job = validate({"id": old.get("id", uuid.uuid4().hex[:12]), "name": name, "task": task,
                     "target": target, "frequency": frequency, "time": when})
-    expected = selected_hosts(store, task, target)
-    save_job(store, job)
+    with store.lock():
+        if old:
+            if load_job(store, old["id"]) != old:
+                raise ValueError("Schedule changed during editing. Reopen it.")
+            assert_disabled(old)
+        if any(other["name"] == job["name"] and other["id"] != job["id"] for other in jobs(store)):
+            raise ValueError("Task name already exists.")
+        expected = selected_hosts(store, task, target)
+        save_job(store, job)
     ui.message("Saved", f"Job saved for {len(expected)} host(s). Enable it when ready; no schedule was started.")
 
 
@@ -360,8 +371,9 @@ def jobs_ui(ui, store, show_report):
             enable_job(store, job)
             ui.message("Schedule status", readable_status(unit))
         elif action == 3:
-            unit_paths(job)
-            systemctl("disable", "--now", unit + ".timer")
+            with store.lock():
+                unit_paths(job)
+                systemctl("disable", "--now", unit + ".timer")
             ui.message("Schedule", "Disabled. A running report is not interrupted.")
         elif action == 4:
             assert_disabled(job)
@@ -369,8 +381,12 @@ def jobs_ui(ui, store, show_report):
         elif action == 5:
             assert_disabled(job)
             if ui.yes("Delete job", job["name"]):
-                for path in unit_paths(job):
-                    path.unlink(missing_ok=True)
-                systemctl("daemon-reload")
-                job_path(store, job["id"]).unlink()
+                with store.lock():
+                    if load_job(store, job["id"]) != job:
+                        raise ValueError("Schedule changed. Reopen it before deletion.")
+                    assert_disabled(job)
+                    for path in unit_paths(job):
+                        path.unlink(missing_ok=True)
+                    systemctl("daemon-reload")
+                    job_path(store, job["id"]).unlink()
                 ui.message("Deleted", "Job deleted. Reports remain in history.")

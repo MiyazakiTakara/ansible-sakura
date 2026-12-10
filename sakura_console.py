@@ -697,7 +697,11 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
             if tab == "Servers":
                 if selected == len(server_actions):
                     return
-                server_actions[selected](ui)
+                if selected == 0:
+                    server_actions[selected](ui)
+                else:
+                    with Store(root).lock():
+                        server_actions[selected](ui)
             elif tab == "Playbooks":
                 if playbooks:
                     from sakura_parameters import PLAYBOOK_FIELDS, parameters_ui
@@ -713,7 +717,11 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                 else:
                     ui.message("Playbooks", "Add a trusted YAML playbook to the repository's playbooks directory.")
             elif tab == "Schedules":
-                schedule_action(ui, store, selected)
+                if selected == 3:
+                    with store.lock():
+                        schedule_action(ui, store, selected)
+                else:
+                    schedule_action(ui, store, selected)
             elif tab == "Report history":
                 if paths:
                     history_action(ui, store, paths[selected])
@@ -721,7 +729,11 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                     active = TABS.index("Schedules")
                     selected = 0
             else:
-                settings_action(ui, store, selected)
+                if selected in (0, 2):
+                    with store.lock():
+                        settings_action(ui, store, selected)
+                else:
+                    settings_action(ui, store, selected)
         except (cancel, KeyboardInterrupt):
             pass
         except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
