@@ -1,0 +1,91 @@
+---
+- name: Old Ubuntu kernel cleanup
+  hosts: ubuntu
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Verify explicit production approval
+      ansible.builtin.assert:
+        that:
+          - not (sakura_apply | default(false) | bool) or ansible_check_mode or ('test' in group_names and 'production' not in group_names) or (allow_production | default(false) | bool)
+    - name: Old Ubuntu kernel cleanup
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            apply = cfg["apply"]
+            metrics = {"Mode": "Apply" if apply else "Preview"}
+            status = "OK"
+            def fail(message):
+                metrics["Result"] = message
+                print(json.dumps({"status":"ERROR","metrics":metrics}))
+                sys.exit(0)
+            def cmd(*args, mutate=False):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True,
+                                       timeout=None if mutate else 60,
+                                       env={**os.environ,"LC_ALL":"C","DEBIAN_FRONTEND":"noninteractive"})
+                    return p.returncode,p.stdout
+                except (OSError,subprocess.TimeoutExpired):
+                    return 125,""
+            def require_os(name):
+                if cfg["os"] != name: fail("Unsupported operating system")
+            def safe_unit(name):
+                return isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service",name)
+            require_os("Ubuntu")
+            versions=cfg.get("versions",[])
+            if not isinstance(versions,list) or not versions or len(set(versions))!=len(versions) or any(not isinstance(v,str) or not re.fullmatch(r"[0-9][A-Za-z0-9.+~-]{2,100}",v) for v in versions):
+                fail("Configure exact old kernel release names")
+            running=os.uname().release
+            if running in versions: fail("Running kernel must not be removed")
+            bootable={p.name.removeprefix("vmlinuz-") for p in Path("/boot").glob("vmlinuz-*")
+                      if p.is_file() and (Path("/boot")/("initrd.img-"+p.name.removeprefix("vmlinuz-"))).is_file()}
+            if running not in bootable or not set(versions)<=bootable or len(bootable-set(versions))<2:
+                fail("Cannot verify running kernel plus one remaining fallback")
+            rc,out=cmd("dpkg-query","-W","-f=\x24{binary:Package}\\t\x24{db:Status-Status}\\n")
+            if rc: fail("Package inventory unavailable")
+            installed={x.split("\t")[0] for x in out.splitlines() if x.endswith("\tinstalled")}
+            packages=[]
+            for v in versions:
+                image=[n for n in ("linux-image-"+v,"linux-image-unsigned-"+v) if n in installed]
+                if len(image)!=1: fail("Kernel image package not uniquely identified")
+                packages.extend(image)
+                packages.extend(n for n in ("linux-modules-"+v,"linux-modules-extra-"+v,"linux-headers-"+v) if n in installed)
+            rc,out=cmd("apt-mark","showhold")
+            if rc or set(packages)&set(out.splitlines()): fail("Cannot verify package holds or a selected package is held")
+            rc,out=cmd("apt-get","-s","purge",*packages)
+            if rc: fail("APT removal simulation failed")
+            removed={x.split()[1] for x in out.splitlines() if x.startswith(("Remv ","Purg "))}
+            if removed!=set(packages) or any(x.startswith("Inst ") for x in out.splitlines()):
+                fail("Unexpected dependency changes in removal plan")
+            metrics["Running kernel"]=running
+            metrics["Remaining bootable releases"]=sorted(bootable-set(versions))
+            metrics["Packages planned for removal"]=sorted(packages)
+            if apply:
+                rc,_=cmd("apt-get","-y","purge",*packages,mutate=True)
+                if rc: fail("Kernel package removal failed; inspect system")
+                metrics["Operation applied"]=True
+            else:
+                metrics["Result"]="No kernel removed"
+            
+            print(json.dumps({"status":status,"metrics":metrics}))
+            
+        stdin: "{{ {'versions': sakura_old_kernel_releases | default([])} | combine({'apply': (sakura_apply | default(false) | bool) and not ansible_check_mode, 'os': ansible_facts.distribution}) | to_json }}"
+      register: sakura_result
+      changed_when: (sakura_result.stdout | from_json).metrics.get('Operation applied', false) | bool
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"
+    - name: Stop on failed operation
+      ansible.builtin.assert:
+        that:
+          - (sakura_result.stdout | from_json).status != 'ERROR'
+        fail_msg: "See the Sakura operations result for the reason."

@@ -1,0 +1,68 @@
+---
+- name: Journal retention cleanup
+  hosts: linux
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Verify explicit production approval
+      ansible.builtin.assert:
+        that:
+          - not (sakura_apply | default(false) | bool) or ansible_check_mode or ('test' in group_names and 'production' not in group_names) or (allow_production | default(false) | bool)
+    - name: Journal retention cleanup
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import json, os, re, subprocess, sys
+            from pathlib import Path
+            cfg = json.load(sys.stdin)
+            apply = cfg["apply"]
+            metrics = {"Mode": "Apply" if apply else "Preview"}
+            status = "OK"
+            def fail(message):
+                metrics["Result"] = message
+                print(json.dumps({"status":"ERROR","metrics":metrics}))
+                sys.exit(0)
+            def cmd(*args, mutate=False):
+                try:
+                    p = subprocess.run(args, text=True, capture_output=True,
+                                       timeout=None if mutate else 60,
+                                       env={**os.environ,"LC_ALL":"C","DEBIAN_FRONTEND":"noninteractive"})
+                    return p.returncode,p.stdout
+                except (OSError,subprocess.TimeoutExpired):
+                    return 125,""
+            def require_os(name):
+                if cfg["os"] != name: fail("Unsupported operating system")
+            def safe_unit(name):
+                return isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service",name)
+            days=cfg.get("days")
+            if type(days) is not int or not 30<=days<=3650: fail("Configure journal retention from 30 to 3650 days")
+            rc,out=cmd("journalctl","--disk-usage")
+            if rc: fail("Journal usage query failed")
+            metrics["Retention days"]=days
+            metrics["Scope"]="Archived systemd journal only"
+            if apply:
+                rc,_=cmd("journalctl","--vacuum-time="+str(days)+"d",mutate=True)
+                if rc: fail("Journal vacuum failed")
+                metrics["Operation applied"]=True
+            else:
+                metrics["Result"]="No journals removed"
+            
+            print(json.dumps({"status":status,"metrics":metrics}))
+            
+        stdin: "{{ {'days': sakura_journal_retention_days | default(none)} | combine({'apply': (sakura_apply | default(false) | bool) and not ansible_check_mode, 'os': ansible_facts.distribution}) | to_json }}"
+      register: sakura_result
+      changed_when: (sakura_result.stdout | from_json).metrics.get('Operation applied', false) | bool
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"
+    - name: Stop on failed operation
+      ansible.builtin.assert:
+        that:
+          - (sakura_result.stdout | from_json).status != 'ERROR'
+        fail_msg: "See the Sakura operations result for the reason."
