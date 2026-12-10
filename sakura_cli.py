@@ -123,7 +123,11 @@ def settings_summary(store):
             key = "valid local key file"
         except (ValueError, OSError):
             key = "invalid or unavailable"
-    return {"SMTP": smtp, "Unattended SSH key": key, "Daily time": cfg["time"]}
+    try:
+        when = core.valid_time(cfg["time"])
+    except (ValueError, TypeError):
+        when = "invalid"
+    return {"SMTP": smtp, "Unattended SSH key": key, "Daily time": when}
 
 
 def timer_summary(unit):
@@ -171,9 +175,12 @@ def check_local(store, summary):
     for tool in ("ansible", "ansible-playbook", "ansible-inventory", "ansible-vault", "ssh", "systemctl"):
         summary.add("PASS" if shutil.which(tool) else "FAIL", tool,
                     "available" if shutil.which(tool) else "missing")
-    groups, hosts = jobs.inventory_targets(store)
-    summary.add("PASS" if hosts else "FAIL", "Inventory",
-                f"{len(hosts)} hosts, {len(groups)} groups")
+    try:
+        groups, hosts = jobs.inventory_targets(store)
+        summary.add("PASS" if hosts else "FAIL", "Inventory",
+                    f"{len(hosts)} hosts, {len(groups)} groups")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        summary.add("FAIL", "Inventory", "validation unavailable")
     for key, value in settings_summary(store).items():
         status = "WARN" if any(x in value for x in ("invalid", "failed")) else (
             "SKIP" if value == "not configured" else "PASS")
@@ -279,7 +286,8 @@ def run_check(store, filename, target, expected, summary, details, mode="Run rep
     # Only the explicit reviewed check list is accepted here, never arbitrary Apply.
     allowed = set(GENERAL) | set(APPLICATIONS) | {
         "lynis-audyt.yml", "aktualizacje-audyt-szczegolowy.yml", "aktualizacje-dnf.yml"}
-    if filename not in allowed or mode not in ("Run report", "Preview"):
+    required_mode = "Preview" if filename == "aktualizacje-dnf.yml" else "Run report"
+    if filename not in allowed or mode != required_mode:
         raise ValueError("Unsafe diagnostic selection.")
     try:
         found = pb.manual_scope(store, filename, target, mode)
@@ -302,8 +310,12 @@ def check(store, args, inventory_api):
     choices = check_local(store, summary)
     if args.local:
         return summary.finish()
-    selected = target_hosts(store, args.target)
-    linux = group_hosts(store, "linux")
+    try:
+        selected = target_hosts(store, args.target)
+        linux = group_hosts(store, "linux")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        summary.add("FAIL", "Remote scope", "inventory or target validation failed")
+        return summary.finish()
     if not selected <= linux:
         summary.add("FAIL", "Remote scope", "target includes hosts outside Linux")
         return summary.finish()

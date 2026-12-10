@@ -24,8 +24,9 @@ class CLITests(unittest.TestCase):
         self.api.load.return_value = ("", {}, {"node": {"groups": ["ubuntu"]}})
         self.api.test_host_access.return_value = ("PASS", "PASS")
         self.stdout = io.StringIO()
-        self.addCleanup(contextlib.redirect_stdout(self.stdout).__exit__, None, None, None)
-        contextlib.redirect_stdout(self.stdout).__enter__()
+        redirect = contextlib.redirect_stdout(self.stdout)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
 
     def test_parser_help_version_and_inventory(self):
         with patch.object(cli, "revision", return_value="abcdef0"):
@@ -136,3 +137,35 @@ class CLITests(unittest.TestCase):
                           [], {"node"}, notify=False)
             self.assertEqual(save.call_args.args[1]["smtp_host"], "")
             self.assertEqual(len(self.store.reports()), 1)
+
+    def test_local_only_never_contacts_targets(self):
+        with patch.object(cli, "check_local", return_value={}), \
+             patch.object(cli, "target_hosts") as target, \
+             patch.object(cli, "run_check") as run:
+            self.assertEqual(cli.main(self.root, self.api, ["check", "--local"]), 0)
+            target.assert_not_called()
+            run.assert_not_called()
+            self.api.test_host_access.assert_not_called()
+
+    def test_skip_unreachable_hosts_without_widening_scope(self):
+        choices = dict(jobs.playbook_choices())
+        with patch.object(cli, "check_local", return_value=choices), \
+             patch.object(cli, "target_hosts", return_value={"node", "unreachable"}), \
+             patch.object(cli, "group_hosts", return_value={"node", "unreachable"}), \
+             patch.object(cli, "check_access", return_value={"node"}), \
+             patch.object(cli, "configured_checks", return_value={}), \
+             patch.object(cli, "run_check", return_value=True) as run:
+            args = cli.parser().parse_args(["check"])
+            self.assertEqual(cli.check(self.store, args, self.api), 0)
+        self.assertTrue(run.call_args_list)
+        self.assertTrue(all(c.args[2:4] == ("node", {"node"}) for c in run.call_args_list))
+
+    def test_real_inventory_scope_when_ansible_is_installed(self):
+        import shutil
+        if not shutil.which("ansible-inventory") or not shutil.which("ansible"):
+            self.skipTest("Ansible not installed")
+        self.assertEqual(cli.target_hosts(self.store, "linux"), {"node"})
+        self.assertEqual(cli.group_hosts(self.store, "ubuntu"), {"node"})
+        self.assertEqual(cli.group_hosts(self.store, "oracle_linux"), set())
+        with self.assertRaises(ValueError):
+            cli.target_hosts(self.store, "node:all")
