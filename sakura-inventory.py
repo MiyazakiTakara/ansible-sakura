@@ -1196,6 +1196,10 @@ def tui(screen):
 
 def main():
     require(os.geteuid()!=0,'Run as the non-root Ansible user, without sudo.')
+    if sys.argv[1:] and sys.argv[1:] not in (['--setup-vault'], ['--check-vault']):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from sakura_cli import main as cli_main
+        raise SystemExit(cli_main(ROOT, sys.modules[__name__], sys.argv[1:]))
     for cmd in ('ansible','ansible-inventory','ansible-vault','ssh','ssh-keygen','ssh-keyscan'):
         require(shutil.which(cmd),'Command not found: '+cmd)
     load()
@@ -1211,6 +1215,6 @@ def main():
 
 if __name__=='__main__':
     try: main()
-    except (ValueError,OSError,KeyboardInterrupt,EOFError,curses.error) as e:
+    except (ValueError,OSError,KeyboardInterrupt,EOFError,curses.error,subprocess.SubprocessError,TypeError,KeyError) as e:
         print('Error or interruption:',str(e))
         raise SystemExit(1)

@@ -95,7 +95,8 @@ def manual_scope(store, filename, target, mode, packages=()):
     return expected
 
 
-def run_manual(store, filename, target, mode, packages, confirmed_hosts, progress=None):
+def run_manual(store, filename, target, mode, packages, confirmed_hosts, progress=None,
+               *, save=True, notify=True, timeout=None):
     from sakura_console import now, run_status
     with store.lock():
         started = now()
@@ -107,7 +108,7 @@ def run_manual(store, filename, target, mode, packages, confirmed_hosts, progres
                 raise ValueError("Inventory changed since confirmation. Review the target again.")
             result = store.run_one(task, cfg, False, target=target, playbook=filename,
                                    extra_args=manual_arguments(filename, mode, packages),
-                                   progress=progress)
+                                   progress=progress, **({'timeout': timeout} if timeout is not None else {}))
             found = {host for event in result["events"] if event["type"] == "stats"
                      for host in event["hosts"]}
             if found != expected:
@@ -121,7 +122,7 @@ def run_manual(store, filename, target, mode, packages, confirmed_hosts, progres
         report = {"title": filename + " | " + mode, "target": target,
                   "started": started, "finished": now(), "runs": [result],
                   "status": run_status([result]), "delivery": {"status": "Nie wysłano"}}
-        return store.save_report(report, cfg)
+        return store.save_report(report, cfg if notify else {**cfg, 'smtp_host': ''}) if save else report
 
 
 def playbook_action(ui, store, filename, show_report):
