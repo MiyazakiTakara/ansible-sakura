@@ -49,7 +49,7 @@
                 metrics["Cached DEB bytes after"]=size()
                 metrics["Operation applied"]=True
             else:
-                metrics["Result"]="No files removed; installed packages unaffected"
+                metrics["Result"]="No files removed, installed packages unaffected"
             
             print(json.dumps({"status":status,"metrics":metrics}))
             
