@@ -130,3 +130,51 @@ bash -n install.sh
 ```
 
 Testy lokalne nie zastępują rejestracji rzeczywistego serwera i testu sudo. Uruchom pierwszy raz na maszynie testowej.
+
+
+## New operations playbooks (development branch)
+
+The 28 backlog playbooks use the existing Playbooks tab, report history and SMTP. They are not approved for scheduling yet. No real host data is included in the repository. The diagnostic/audit playbooks do not install missing tools. Lynis uses a private temporary report/log directory, DNF Preview refreshes metadata, and the integrity audit requires an independently approved baseline.
+
+Configure the applicable values in the working inventory's `host_vars/<host>.yml` (or group_vars, outside this repository). Examples below are illustrative and must be adapted to the host. Do not copy production secrets or inventory into Git.
+
+```yaml
+sakura_disk_paths: [/, /var]
+sakura_expected_timers: [apt-daily.timer]
+sakura_expected_mounts: [/mnt/backup]
+sakura_tls_targets:
+  - host: example.invalid
+    port: 443
+sakura_config_sha256: {} # Explicit /etc paths and approved SHA-256 values.
+sakura_nginx_url: https://example.invalid/
+sakura_nginx_http_codes: [200]
+sakura_nginx_services: [nginx.service]
+sakura_mysql_services: [mariadb.service]
+sakura_postgresql_services: [postgresql.service]
+sakura_wazuh_services: [wazuh-manager.service]
+sakura_wazuh_url: https://example.invalid/
+sakura_moodle_url: https://example.invalid/
+sakura_moodle_services: [cron.service]
+sakura_moodle_cron_heartbeat: /var/lib/example/cron-success
+sakura_moodle_cron_heartbeat_max_age: 900
+sakura_keycloak_url: https://example.invalid/realms/example/.well-known/openid-configuration
+sakura_keycloak_services: [keycloak.service]
+sakura_librenms_url: https://example.invalid/
+sakura_librenms_services: [librenms.service]
+sakura_librenms_poller_heartbeat: /var/lib/example/poller-success
+sakura_librenms_poller_heartbeat_max_age: 900
+sakura_glpi_url: https://example.invalid/
+sakura_glpi_http_codes: [200, 302]
+sakura_backup_dir: /var/backups/sakura-config
+sakura_backup_paths: [/etc/nginx]
+sakura_journal_retention_days: 90
+sakura_old_kernel_releases: [] # Explicit old releases, never the running kernel.
+sakura_service_unit: nginx.service
+```
+
+- Application HTTP checks validate TLS and configured expected HTTP codes; no redirects are followed. HTTP status alone does not establish application readiness. Moodle/LibreNMS freshness requires an independently maintained successful-run marker (not a file created merely when a service starts). Local database queries use existing local authentication, without storing database passwords. Missing configuration, absent tools and unsupported checks are reported separately.
+- The configuration archive is stored privately on the target, not transferred off-host. Verification checks the newest archive checksum and tar readability, not restore or disaster recovery. Archive/checksum permissions and location must be reviewed.
+- DNF Preview lists available candidate updates, not a fully resolved transaction. Wazuh/Zabbix names are excluded; dependencies and service availability still require separate review. Ubuntu kernel cleanup requires exact releases, a running kernel and remaining fallback, and an APT simulation with no additional removals. Do not use it as unattended cleanup.
+- Log cleanup only vacuums archived systemd journal logs, after explicit retention selection; it does not delete application logs. APT cleanup only clears cached packages. Reload is limited to Nginx/Apache units with built-in config checks. Service restart/reload requires one named active unit and a post-operation state check; application readiness remains separate.
+- Controlled operations require Preview/Apply and typed APPLY in TUI. Direct Ansible invocations default to preview unless explicitly passed `sakura_apply=true`; outside test inventory, also require `allow_production=true`. No timer or scheduled mutation is introduced. Review effective inventory settings, maintenance window and backups before Apply. Do not use direct Apply on production until lab validation.
+- Reports may include internal account names, ports, service names, paths and package versions. Restrict SMTP recipients and report access. Raw journal entries, full sudo rules, full configuration and command stdout/stderr are not mailed.

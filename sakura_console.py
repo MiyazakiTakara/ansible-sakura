@@ -22,7 +22,8 @@ import tempfile
 import uuid
 
 from sakura_report_html import (local_time, report_html, collect, row_issues, display_status,
-                                display_title, display_delivery, maintenance_lines, MAINTENANCE_TASKS, PACKAGE_TASKS)
+                                display_title, display_delivery, maintenance_lines, MAINTENANCE_TASKS, PACKAGE_TASKS,
+                                OPERATIONS_TASKS, operations_lines)
 from sakura_report_tui import report_view
 from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, playbook_choices
 from sakura_playbooks import playbook_action
@@ -167,9 +168,9 @@ def render(report):
             rows.append(run["note"])
     hosts, tasks = collect(report)
     for host, row in sorted(hosts.items()):
-        details = maintenance_lines(row, tasks)
+        details = maintenance_lines(row, tasks) + operations_lines(row, tasks)
         if details:
-            rows += ["", host + " | Maintenance details", *details]
+            rows += ["", host + (" | Execution details" if tasks & OPERATIONS_TASKS else " | Maintenance details"), *details]
     rows += ["", "Report contains selected fields, not raw Ansible logs.",
              "Systemd status does not establish application readiness.",
              "Ubuntu security: candidates from the official -security pocket only."]
@@ -197,6 +198,10 @@ def run_status(runs):
                 measured = {e["host"] for e in run["events"] if e["type"] == kind}
                 if not set(summaries[0]).issubset(measured):
                     return "BŁĄD"
+        if run["task"] in OPERATIONS_TASKS:
+            measured = {e["host"] for e in run["events"] if e["type"] == "operations"}
+            if not set(summaries[0]).issubset(measured):
+                return "BŁĄD"
         for row in summaries[0].values():
             if any(row.get(key) for key in ("failures", "unreachable", "ignored", "rescued")):
                 return "BŁĄD"
