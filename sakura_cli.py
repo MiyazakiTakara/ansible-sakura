@@ -1,4 +1,5 @@
 """Non-interactive commands using Sakura's existing inventory and report runner."""
+import sys
 import argparse
 import json
 import os
@@ -417,6 +418,35 @@ def parser():
     sub.add_parser("help", help="show this help")
     sub.add_parser("version", help="show the repository revision")
     sub.add_parser("servers", help="list inventory host aliases and groups")
+    server = sub.add_parser("server", help="show, add, edit, test or remove inventory hosts")
+    servers = server.add_subparsers(dest="server_action", required=True)
+    for action in ("show", "test", "sudo", "remove"):
+        item = servers.add_parser(action)
+        item.add_argument("host")
+        if action in ("sudo", "remove"):
+            item.add_argument("--confirm", choices=["SAVE" if action == "sudo" else "REMOVE"], required=True)
+    add = servers.add_parser("add", help="add a host with already provisioned SSH key access")
+    add.add_argument("name")
+    add.add_argument("--address", required=True)
+    add.add_argument("--user", required=True)
+    add.add_argument("--port", default="22")
+    add.add_argument("--os", choices=["ubuntu", "ol"], required=True)
+    add.add_argument("--environment", choices=["test", "production"], required=True)
+    add.add_argument("--fingerprint", help="trusted SHA256 SSH host key fingerprint")
+    add.add_argument("--sudo-ws", action="store_true", help="use /usr/bin/sudo.ws")
+    add.add_argument("--confirm", choices=["ADD"], required=True)
+    modify = servers.add_parser("edit", help="edit a saved host; connection changes require SSH and sudo tests")
+    modify.add_argument("host")
+    modify.add_argument("--name")
+    modify.add_argument("--address")
+    modify.add_argument("--user")
+    modify.add_argument("--port")
+    modify.add_argument("--os", choices=["ubuntu", "ol"])
+    modify.add_argument("--environment", choices=["test", "production"])
+    modify.add_argument("--fingerprint")
+    modify.add_argument("--confirm", choices=["EDIT"], required=True)
+    completion = sub.add_parser("completion", help="print shell completion setup")
+    completion.add_argument("shell", choices=["bash"])
     sub.add_parser("playbooks", help="list playbooks, modes and scheduling approval")
     sub.add_parser("tasks", help="list saved schedules")
     sub.add_parser("status", help="show daily and custom schedule state")
@@ -534,15 +564,26 @@ def configuration_command(store, args):
 
 
 def main(root, inventory_api, argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "__complete":
+        from sakura_completion import complete
+        return complete(root, inventory_api, parser(), raw[1:])
     p = parser()
-    args = p.parse_args(argv)
+    args = p.parse_args(raw)
     if args.command in (None, "help"):
         p.print_help()
         return 0
     if args.command == "version":
         emit("Sakura Ansible " + revision(core.REPO))
         return 0
+    if args.command == "completion":
+        from sakura_completion import BASH
+        print(BASH)
+        return 0
     store = core.Store(root)
+    if args.command == "server":
+        from sakura_server_cli import command
+        return command(store, inventory_api, args)
     if args.command == "housekeeping":
         from sakura_report_lifecycle import command
         return command(store, args)
