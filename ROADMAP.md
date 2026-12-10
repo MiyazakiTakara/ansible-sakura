@@ -80,3 +80,11 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - Pozostałe prace z dotychczasowego planu (gotowość aplikacji, szyfrowanie poświadczeń SMTP, retencja i ponowienia wysyłki) pozostają w zakresie rozwoju. Rozbudowę CLI odłożyć do osobnego etapu.
 
 **Stan odbioru:** kod 28 playbooków i integracja raportów na gałęzi rozwojowej. Pola pozostają odznaczone do zakończenia testów w homelabie. Bez wdrożenia produkcyjnego i bez zmian harmonogramów.
+
+
+## CLI (etap rozpoczęty 10.12.2026)
+
+- [x] Polecenia listowania, stanu, historii, testów dostępu i ręcznego uruchamiania.
+- [x] Polecenia tworzenia, edycji, uruchamiania, włączania, wyłączania i usuwania dopuszczonych harmonogramów.
+- [x] Zbiorcze `sakura check` z kontrolą lokalną, składnią playbooków i diagnostyką wybranej floty, bez Apply i bez SMTP.
+- [ ] Odbiór CLI na rzeczywistym kontrolerze i serwerach; operacje dodawania/edycji serwerów i konfiguracji poświadczeń pozostają na razie w TUI.

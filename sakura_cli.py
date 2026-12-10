@@ -2,16 +2,15 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import uuid
 
 import sakura_console as core
 import sakura_jobs as jobs
 import sakura_playbooks as pb
+from sakura_report_tui import host_detail
 from sakura_report_html import (
     OPERATIONS_READ_ONLY, OPERATIONS_CONTROLLED, collect, row_issues,
     display_status, display_delivery, display_title,
@@ -86,11 +85,11 @@ def group_hosts(store, group):
     groups, _ = jobs.inventory_targets(store)
     if group not in groups:
         return set()
-    output = jobs.inventory_command(store, "ansible", group, "-i",
-                                    str(store.root / "inventory.ini"), "--list-hosts")
-    if re.search(r"(?m)^\s*hosts \(0\):\s*$", output):
-        return set()
-    return pb.parse_hosts(output)
+    output = jobs.inventory_command(store, "ansible-inventory", "-i",
+                                    str(store.root / "inventory.ini"), "--graph", group)
+    _, hosts = jobs.inventory_targets(store)
+    names = {line.strip().rsplit("|--", 1)[-1] for line in output.splitlines()}
+    return names & set(hosts)
 
 
 def configured_checks(store, selected):
@@ -128,7 +127,10 @@ def settings_summary(store):
 
 
 def timer_summary(unit):
-    props = jobs.timer_properties(unit)
+    try:
+        props = jobs.timer_properties(unit)
+    except (OSError, subprocess.SubprocessError):
+        return "WARN", "systemd unavailable"
     if "error" in props:
         return "WARN", "systemd unavailable"
     if props.get("LoadState") == "not-found":
@@ -212,6 +214,7 @@ def check_local(store, summary):
 def check_access(store, inventory_api, selected, summary):
     emit("=== SSH and sudo ===")
     _, _, records = inventory_api.load()
+    reachable = set()
     for host in sorted(selected):
         if host not in records:
             summary.add("FAIL", host, "not supported by the inventory editor")
@@ -219,6 +222,8 @@ def check_access(store, inventory_api, selected, summary):
         try:
             ssh, sudo = inventory_api.test_host_access(host, records[host])
             summary.add("PASS" if ssh == "PASS" else "FAIL", host + " SSH", ssh)
+            if ssh == "PASS":
+                reachable.add(host)
             if sudo.startswith("PASS"):
                 summary.add("PASS", host + " sudo", sudo)
             elif sudo in ("POMIN", "BRAK HASLA"):
@@ -227,6 +232,7 @@ def check_access(store, inventory_api, selected, summary):
                 summary.add("FAIL", host + " sudo", sudo)
         except (ValueError, OSError, subprocess.SubprocessError):
             summary.add("FAIL", host, "access check unavailable")
+    return reachable
 
 
 def report_summary(report, summary, label, expected, details=False):
@@ -245,10 +251,18 @@ def report_summary(report, summary, label, expected, details=False):
         summary.add(state, label + " / " + host,
                     "; ".join([status] + issues).strip("; ") or "completed")
         if details:
-            for line in (core.maintenance_lines(row, tasks) + core.operations_lines(row, tasks)):
-                emit("    " + line)
+            for line in host_detail(host, row, tasks).splitlines()[1:]:
+                if line.strip():
+                    emit("    " + line)
         else:
             metrics = operation.get("metrics", {})
+            if "health" in tasks:
+                health = row.get("health", {})
+                emit(f'    Disk root={health.get("root", "?")}% | base service results={len(row.get("services", []))}')
+            if "audit" in tasks:
+                audit = row.get("audit", {})
+                emit("    " + " ".join(f"{key}={audit.get(key, '?')}" for key in
+                     ("kandydaci", "symulacja_upgrade", "ubuntu_security", "held_candidates", "restart")))
             # Include numeric/boolean summaries, not account/endpoint names or raw lists.
             safe = [f"{key}={len(val) if isinstance(val, list) else val}"
                     for key, val in metrics.items()
@@ -294,17 +308,22 @@ def check(store, args, inventory_api):
         summary.add("FAIL", "Remote scope", "target includes hosts outside Linux")
         return summary.finish()
     emit("=== Remote target: " + args.target + " (" + str(len(selected)) + " hosts) ===")
-    check_access(store, inventory_api, selected, summary)
+    reachable = check_access(store, inventory_api, selected, summary)
+    for host in sorted(selected - reachable):
+        summary.add("SKIP", host + " remaining remote checks", "SSH check failed")
+    scopes = [(args.target, selected)] if reachable == selected else [
+        (host, {host}) for host in sorted(reachable)]
     emit("=== System and security diagnostics ===")
     for filename in GENERAL + (("lynis-audyt.yml",) if args.deep or args.full else ()):
-        if filename in choices and not run_check(store, filename, args.target, selected,
-                                                 summary, args.details):
-            return summary.finish()
+        if filename in choices:
+            for target, hosts in scopes:
+                if not run_check(store, filename, target, hosts, summary, args.details):
+                    return summary.finish()
     if not (args.deep or args.full):
         summary.add("SKIP", "Lynis", "use --deep or --full")
     emit("=== Configured applications and backup verification ===")
     try:
-        configured = configured_checks(store, selected)
+        configured = configured_checks(store, reachable)
     except (ValueError, OSError, subprocess.SubprocessError, TypeError, AttributeError):
         configured = {}
         summary.add("WARN", "Application inventory settings", "could not validate configuration")
@@ -319,7 +338,7 @@ def check(store, args, inventory_api):
         for group, filename, mode in (
                 ("ubuntu", "aktualizacje-audyt-szczegolowy.yml", "Run report"),
                 ("oracle_linux", "aktualizacje-dnf.yml", "Preview")):
-            relevant = selected & group_hosts(store, group)
+            relevant = reachable & group_hosts(store, group)
             if not relevant:
                 summary.add("SKIP", filename, "no compatible selected hosts")
                 continue
@@ -467,7 +486,8 @@ def main(root, inventory_api, argv=None):
         paths = store.reports()
         if not paths:
             raise ValueError("No saved reports.")
-        print(core.render(store.load_report(paths[0])))
+        for line in core.render(store.load_report(paths[0])).splitlines():
+            emit(line)
     elif args.command == "run":
         if args.playbook not in dict(jobs.playbook_choices()):
             raise ValueError("Unknown repository playbook.")
@@ -488,7 +508,8 @@ def main(root, inventory_api, argv=None):
             emit("Applying explicit inventory settings. Verify backups and maintenance scope.")
         report = pb.run_manual(store, args.playbook, args.target, mode, args.packages,
                                expected, notify=args.mail)
-        print(core.render(report))
+        for line in core.render(report).splitlines():
+            emit(line)
         return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
     elif args.command == "createtask":
         with store.lock():
@@ -500,7 +521,8 @@ def main(root, inventory_api, argv=None):
         job = resolve_job(store, args.task)
         jobs.selected_hosts(store, job["task"], job["target"])
         report = store.run(job["task"], target=job["target"], title=job["name"])
-        print(core.render(report))
+        for line in core.render(report).splitlines():
+            emit(line)
         return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
     elif args.command == "enabletask":
         jobs.enable_job(store, resolve_job(store, args.task))
