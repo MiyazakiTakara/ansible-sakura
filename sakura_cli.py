@@ -440,6 +440,18 @@ def parser():
     reset = config_sub.add_parser("reset", help="remove a Sakura-managed parameter")
     reset.add_argument("host")
     reset.add_argument("key")
+    housekeeping = sub.add_parser("housekeeping", help="manage SMTP password storage, report retention and retries")
+    actions = housekeeping.add_subparsers(dest="action", required=True)
+    actions.add_parser("status", help="show policy and counts without exposing credentials")
+    actions.add_parser("migrate-smtp", help="encrypt the existing plaintext SMTP password with Sakura Vault")
+    policy = actions.add_parser("configure", help="set opt-in housekeeping policy")
+    policy.add_argument("--retention-days", type=int)
+    policy.add_argument("--keep-latest", type=int)
+    policy.add_argument("--retry", choices=["on", "off"])
+    prune = actions.add_parser("prune", help="preview retention candidates or explicitly remove them")
+    prune.add_argument("--apply", action="store_true")
+    prune.add_argument("--confirm", choices=["PRUNE"])
+    actions.add_parser("retry", help="retry a bounded batch of due, safe mail failures")
     history = sub.add_parser("history", help="list recent report summaries")
     history.add_argument("--limit", type=int, default=10)
     latest = sub.add_parser("report", help="show latest saved report")
@@ -531,6 +543,9 @@ def main(root, inventory_api, argv=None):
         emit("Sakura Ansible " + revision(core.REPO))
         return 0
     store = core.Store(root)
+    if args.command == "housekeeping":
+        from sakura_report_lifecycle import command
+        return command(store, args)
     if args.command == "config":
         configuration_command(store, args)
         return 0

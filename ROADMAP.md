@@ -111,3 +111,10 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] `sakura preflight` bez zmian na hostach, integracja skonfigurowanych kontroli przed i po Apply aktualizacji oraz restartu.
 - [x] Blokada Apply przy niepełnym pomiarze, pojedynczy host, raport Before/After, bez automatycznego rollbacku.
 - [ ] Odbiór preflight na Akademii i rzeczywisty test Apply wyłącznie w środowisku testowym.
+
+## Poświadczenia SMTP i historia raportów
+
+- [x] Szyfrowanie hasła SMTP istniejącym kluczem Vault, migracja i weryfikacja bez wysyłki maila.
+- [x] Retencja z podglądem, ochroną nieudanych wysyłek i zachowaniem najnowszych raportów; domyślnie wyłączona.
+- [x] Ograniczone ponowienia jednoznacznych błędów sprzed wysłania SMTP; domyślnie wyłączone.
+- [ ] Odbiór migracji i polityki na kontrolerze, test rzeczywistej dostawy SMTP.

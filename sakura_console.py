@@ -27,6 +27,8 @@ from sakura_report_html import (local_time, report_html, collect, row_issues, di
 from sakura_report_tui import report_view
 from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, playbook_choices, REVIEWED_REPORTS
 from sakura_playbooks import playbook_action
+import sakura_smtp_vault as smtp_vault
+import sakura_report_lifecycle as lifecycle
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
@@ -39,7 +41,8 @@ TABS = ("Servers", "Playbooks", "Schedules", "Report history", "Settings")
 UNIT = "sakura-ansible-daily"
 DEFAULTS = {"time": "06:30", "smtp_host": "", "smtp_port": 587,
             "smtp_tls": "starttls", "smtp_user": "", "smtp_password": "",
-            "sender": "", "recipients": "", "ssh_key": ""}
+            "sender": "", "recipients": "", "ssh_key": "",
+            "report_retention_days": 0, "report_keep_latest": 20, "smtp_auto_retry": False}
 
 
 def private_dir(path):
@@ -117,20 +120,34 @@ def send_mail(cfg, subject, body, html_body=None):
         '<pre style="font:14px/1.5 monospace;white-space:pre-wrap">'
         + html.escape(body) + '</pre></body></html>'), subtype="html")
     ctx = ssl.create_default_context()
-    if cfg["smtp_tls"] == "ssl":
-        client = smtplib.SMTP_SSL(cfg["smtp_host"], int(cfg["smtp_port"]), timeout=20, context=ctx)
-    else:
-        client = smtplib.SMTP(cfg["smtp_host"], int(cfg["smtp_port"]), timeout=20)
-    with client:
-        if cfg["smtp_tls"] == "starttls":
-            client.ehlo()
-            client.starttls(context=ctx)
-            client.ehlo()
-        if cfg["smtp_user"]:
-            client.login(cfg["smtp_user"], cfg["smtp_password"])
-        refused = client.send_message(msg)
-        if refused:
-            raise ValueError("Some recipients rejected the message.")
+    submitted = accepted = False
+    try:
+        if cfg["smtp_tls"] == "ssl":
+            client = smtplib.SMTP_SSL(cfg["smtp_host"], int(cfg["smtp_port"]), timeout=20, context=ctx)
+        else:
+            client = smtplib.SMTP(cfg["smtp_host"], int(cfg["smtp_port"]), timeout=20)
+        with client:
+            if cfg["smtp_tls"] == "starttls":
+                client.ehlo()
+                client.starttls(context=ctx)
+                client.ehlo()
+            if cfg["smtp_user"]:
+                client.login(cfg["smtp_user"], cfg["smtp_password"])
+            submitted = True
+            refused = client.send_message(msg)
+            if refused:
+                raise ValueError("Some recipients rejected the message.")
+            accepted = True
+    except (OSError, smtplib.SMTPException) as exc:
+        if accepted:
+            return
+        if not submitted and not isinstance(exc, ssl.SSLError):
+            transient = (isinstance(exc, smtplib.SMTPResponseException)
+                         and 400 <= exc.smtp_code < 500)
+            network = (isinstance(exc, OSError) and not isinstance(exc, smtplib.SMTPException))
+            if transient or network or isinstance(exc, smtplib.SMTPServerDisconnected):
+                raise lifecycle.RetryableMailError("SMTP failed before message submission.") from None
+        raise
 
 
 def render(report):
@@ -246,15 +263,22 @@ class Store:
         self.base = private_dir(self.root / ".sakura-automation")
         self.history = private_dir(self.base / "reports")
 
-    def config(self):
-        path = self.base / "settings.json"
+    def raw_config(self):
         try:
-            return {**DEFAULTS, **private_read(path)}
+            raw = private_read(self.base / "settings.json")
         except FileNotFoundError:
-            return DEFAULTS.copy()
+            return {}
+        if not isinstance(raw, dict):
+            raise ValueError("Invalid settings format.")
+        return raw
+
+    def config(self):
+        return {**DEFAULTS, **smtp_vault.decode(self, self.raw_config())}
 
     def save(self, cfg):
-        atomic_json(self.base / "settings.json", cfg)
+        lifecycle.validate_policy({**DEFAULTS, **cfg})
+        encoded = smtp_vault.encode(self, cfg, self.raw_config())
+        atomic_json(self.base / "settings.json", encoded)
 
     @contextlib.contextmanager
     def lock(self):
@@ -274,12 +298,24 @@ class Store:
     def load_report(self, path):
         return private_read(path)
 
-    def deliver(self, path, report, cfg):
+    def deliver(self, path, report, cfg, *, retry=False):
+        previous = report.get("delivery", {})
+        attempts = previous["attempts"] + 1 if retry else 1
+        identity = lifecycle.fingerprint(cfg)
+        # A crash during SMTP submission must not trigger an automatic duplicate.
+        report["delivery"] = {"status": "Błąd wysyłki: InterruptedAttempt", "at": now(),
+                              "attempts": attempts, "fingerprint": identity, "retryable": False}
+        atomic_json(path, report)
         try:
             send_mail(cfg, f'[Sakura Ansible] {display_status(report["status"])}: {display_title(report["title"])}', render(report), html_body=report_html(report))
-            report["delivery"] = {"status": "Wysłano", "at": now()}
+            report["delivery"]["status"] = "Wysłano"
         except (ValueError, OSError, smtplib.SMTPException) as exc:
-            report["delivery"] = {"status": "Błąd wysyłki: " + type(exc).__name__, "at": now()}
+            report["delivery"]["status"] = "Błąd wysyłki: " + type(exc).__name__
+            if isinstance(exc, lifecycle.RetryableMailError) and attempts < lifecycle.MAX_ATTEMPTS:
+                report["delivery"]["retryable"] = True
+                report["delivery"]["retry_after"] = (lifecycle.utcnow() + dt.timedelta(
+                    seconds=lifecycle.DELAYS[attempts-1])).isoformat(timespec="seconds")
+        report["delivery"]["at"] = now()
         atomic_json(path, report)
         return report["delivery"]["status"]
 
@@ -710,6 +746,12 @@ def main():
     else:
         report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
     print(display_title(report["title"]), display_status(report["status"]), display_delivery(report["delivery"]["status"]))
+    if args.scheduled or args.scheduled_job:
+        try:
+            lifecycle.maintain(store)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            print("Housekeeping failed; saved report retained. Run sakura housekeeping status.", file=sys.stderr)
+            return 1
     return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
 
 
