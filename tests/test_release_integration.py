@@ -188,7 +188,8 @@ class InstalledControllerTests(unittest.TestCase):
 
             def run(args, expected=0):
                 result = subprocess.run(args, cwd=root, env=env, text=True, capture_output=True, timeout=120)
-                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertIn(result.returncode, expected if isinstance(expected, tuple) else (expected,),
+                              result.stdout + result.stderr)
                 return result.stdout
 
             run(["bash", str(core.REPO / "install.sh"), str(target)])
@@ -221,4 +222,21 @@ class InstalledControllerTests(unittest.TestCase):
             self.assertTrue(raw["smtp_password_vault"].startswith("$ANSIBLE_VAULT;"))
             self.assertIn("SMTP password storage: vault", sakura("housekeeping", "status"))
             self.assertEqual(store.reports(), [path])
+            self.assertIn("comprehensive", sakura("reports", "list"))
+            plan_output = sakura("reports", "plan", "health", "--target", "lab-node")
+            self.assertIn("oom-audyt.yml | lab-node | lab-node", plan_output)
+            self.assertEqual(store.reports(), [path])
+            output = sakura("reports", "run", "health", "--target", "lab-node", expected=(0, 1))
+            self.assertIn("Report ID:", output)
+            self.assertEqual(len(store.reports()), 2)
+            profile_path = next(p for p in store.reports() if p != path)
+            composite = store.load_report(profile_path)
+            self.assertEqual(composite["profile"]["id"], "health")
+            self.assertEqual(composite["delivery"]["status"], "Nie wysłano")
+            self.assertEqual(len(composite["runs"]), 6)
+            self.assertTrue(all(r["expected_hosts"] == ["lab-node"] for r in composite["runs"]))
+            self.assertFalse(any(r.get("not_run") for r in composite["runs"]))
+            detailed = next(r for r in composite["runs"] if r["playbook"] == "diagnostyka-rozszerzona.yml")
+            self.assertEqual(detailed["rc"], 0)
+            self.assertTrue(any("Memory total MiB" in e.get("metrics", {}) for e in detailed["events"]))
             self.assertEqual(inventory.read_text(), BASE)

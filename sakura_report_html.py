@@ -185,8 +185,14 @@ def collect(report):
         hosts.setdefault(host, {}).setdefault("operation_runs", []).append(entry)
     # Scope is explicit for new multi-check reports. Historical reports keep the
     # previous fleet-wide interpretation when any execution lacks scope.
-    if report["runs"] and all("expected_hosts" in run for run in report["runs"]):
+    profile = report.get("profile")
+    if profile:
+        for host in profile["uncovered_hosts"]:
+            hosts.setdefault(host, {})["profile_no_checks"] = True
+    if profile or (report["runs"] and all("expected_hosts" in run for run in report["runs"])):
         for host, row in hosts.items():
+            if profile:
+                row["profile_mode"] = True
             row["scoped_tasks"] = {run["task"] for run in report["runs"]
                                    if host in run["expected_hosts"] or
                                    run["task"] in row.get("stats", {})}
@@ -199,6 +205,7 @@ RECAP_COLUMNS = (("OK", "ok"), ("Changed", "changed"), ("Failed", "failures"),
 
 
 def recap_value(row, tasks, key):
+    tasks = row.get("scoped_tasks", tasks)
     values = [row.get("stats", {}).get(task, {}).get(key)
               for task in tasks - TASK_NAMES.keys()]
     if not values or any(type(v) is not int or v < 0 for v in values):
@@ -206,7 +213,8 @@ def recap_value(row, tasks, key):
     return str(sum(values))
 
 def summary_value(hosts, field, key):
-    values = [row.get(field, {}).get(key) for row in hosts.values()]
+    values = [row.get(field, {}).get(key) for row in hosts.values()
+              if field not in TASK_NAMES or field in row.get("scoped_tasks", {field})]
     if not values or any(type(v) is not int or v < 0 for v in values):
         return "?"
     return str(sum(values))
@@ -265,7 +273,7 @@ def row_issues(row, tasks):
     for task in tasks - TASK_NAMES.keys():
         if not row.get("stats", {}).get(task, {}).get("ok"):
             errors.add(task + ": no successful task recorded")
-    missing = []
+    missing = ["No applicable profile checks"] if row.get("profile_no_checks") else []
     for task in sorted(tasks):
         if task in TASK_NAMES and task not in row:
             missing.append(TASK_NAMES[task] + ": missing measurement")
@@ -295,6 +303,8 @@ def row_issues(row, tasks):
             operation = measurements[0]
             if operation["status"] == "ERROR":
                 errors.add(prefix + "Operations check failed")
+            elif operation["status"] == "NA" and row.get("profile_mode"):
+                continue
             elif operation["status"] != "OK":
                 warning = True
                 missing.append(prefix + {"NA": "Not applicable", "UNKNOWN": "Incomplete measurement",
@@ -392,6 +402,15 @@ def report_html(report):
     ]
     if report.get("target"):
         sections.append('<p style="margin:0 0 5px">Target: ' + e(report["target"]) + '</p>')
+    profile = report.get("profile")
+    if profile:
+        sections.append('<p style="margin:0 0 5px">Profile: ' + e(profile["id"]) +
+                        ' · Skipped host/check pairs: ' + str(len(profile["skipped"])) + '</p>')
+        if profile["uncovered_hosts"]:
+            sections.append('<p style="margin:0 0 5px">No applicable checks: ' +
+                            e(", ".join(profile["uncovered_hosts"])) + '</p>')
+        if profile["refreshes_apt_metadata"]:
+            sections.append('<p style="margin:0 0 5px">APT metadata refresh only; no package installation.</p>')
     if "maintenance_attempted" in report:
         sections.append('<p style="margin:0 0 5px">Maintenance attempted: ' +
                         ("Yes" if report["maintenance_attempted"] else "No") + '</p>')
@@ -399,12 +418,14 @@ def report_html(report):
                     for run in report["runs"])
     errors = sum(row_issues(row, tasks)[0] == 0 for row in hosts.values())
     warnings = sum(row_issues(row, tasks)[0] == 1 for row in hosts.values())
-    sections.append('<p style="margin:0 0 5px"><strong>Hosts reported: ' + str(len(hosts)) +
+    sections.append('<p style="margin:0 0 5px"><strong>' +
+                    ("Selected hosts: " if profile else "Hosts reported: ") + str(len(hosts)) +
                     '</strong> · Errors: ' + str(errors) + ' · Warnings: ' + str(warnings) +
                     ' · Completed playbooks: ' +
                     f'{completed}/{len(report["runs"])}</p>')
     if "audit" in tasks:
-        restarts = [row.get("audit", {}).get("restart") for row in hosts.values()]
+        restarts = [row.get("audit", {}).get("restart") for row in hosts.values()
+                    if "audit" in row.get("scoped_tasks", {"audit"})]
         required = str(sum(restarts)) if restarts and all(type(v) is bool for v in restarts) else "?"
         sections.append('<p style="margin:0 0 8px">APT: <strong>' +
                         summary_value(hosts, "audit", "symulacja_upgrade") +
@@ -414,7 +435,8 @@ def report_html(report):
                         ' · Reboots: ' + required + '</p>')
     if status == "BŁĄD":
         sections.append('<p style="margin:4px 0"><strong>Report may be incomplete.</strong> '
-                        'Host count reflects collected results only.</p>')
+                        + ("Review planned, completed and skipped checks in history." if profile else
+                           "Host count reflects collected results only.") + '</p>')
     for run in report["runs"]:
         if run["rc"] or run.get("note") or not any(x["type"] == "stats" and x["hosts"] for x in run["events"]):
             sections.append('<p style="margin:4px 0"><strong>' + e(TASK_NAMES.get(run["task"], run["task"])) +
@@ -424,14 +446,16 @@ def report_html(report):
                             '</p>')
     sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Hosts</h2>')
     sections.append(fleet_table(hosts, tasks) if hosts else '<p>No measurements.</p>')
-    if tasks & (MAINTENANCE_TASKS | OPERATIONS_TASKS):
+    if not profile and tasks & (MAINTENANCE_TASKS | OPERATIONS_TASKS):
         sections.append('<h2 style="font-size:16px;margin:12px 0 5px;color:#71344f">Execution details</h2>')
         for host, row in ordered_hosts(hosts, tasks):
             details = maintenance_lines(row, tasks) + operations_lines(row, tasks)
             sections.append('<p style="font-weight:bold;margin:8px 0 3px">' + e(host) + '</p>')
             sections.append('<div style="font-size:0.9em;overflow-wrap:anywhere;word-break:break-word">' +
                             '<br>'.join(e(line) for line in details) + '</div>')
-    legend = ["! = warning; ? = no data."]
+    legend = ["! = warning; ? = no data."] 
+    if profile:
+        legend.append("Full per-check measurements and skipped checks are in local report history.")
     if "health" in tasks:
         legend.append("Services: active/checked (SSH, cron, journald), not application readiness.")
     if "audit" in tasks:

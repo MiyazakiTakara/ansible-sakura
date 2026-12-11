@@ -95,6 +95,9 @@ def candidates(root, api, parser, words, index):
         return ["bash"]
     if path == ["run"] and count == 0:
         return playbooks()
+    if path in (["reports", "plan"], ["reports", "run"]) and count == 0:
+        from sakura_report_profiles import PROFILES
+        return list(PROFILES)
     if path[:1] in (["runtask"], ["edittask"], ["enabletask"], ["disabletask"], ["deletetask"]) and count == 0:
         return task_ids()
     if path[:1] == ["server"] and len(path) == 2 and path[1] != "add" and count == 0:

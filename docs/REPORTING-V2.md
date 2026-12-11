@@ -84,3 +84,48 @@ work. The assessment is advisory, does not alter report.status, existing
 email rendering, mail delivery policy, preflight or execution permissions.
 It is stored once with the report; retries/resend preserve the snapshot.
 Old reports without assessment remain readable and are not rewritten.
+
+
+## RF-04: composite profiles and execution
+
+Built-in profiles: health, security, applications, backup, comprehensive,
+updates. Explicit code-owned allowlist (no controlled operations, Lynis,
+discovery or arbitrary extra vars). Comprehensive excludes update metadata
+refresh. The separate Ubuntu updates profile refreshes APT metadata without
+installing packages; Oracle Linux is explicitly skipped in that profile.
+Application/backup checks apply only to hosts with explicit relevant settings.
+Partially configured applications are still measured and can return UNKNOWN.
+Unconfigured checks are not claimed as healthy: each skipped host/check pair
+has a reason and hosts with no applicable checks are explicitly reported.
+
+The local plan validates Linux scope and exact repository playbook identity;
+full-scope checks execute as a group, subsets as individual aliases. The runner
+holds the existing lock across plan validation, all executions, assessment,
+storage and optional delivery. Before each execution it revalidates the
+original selected scope, relevant applicability and exact playbook host list.
+Per-run timeout 900s, at most 512 planned executions. Ordinary failed
+diagnostics do not prevent other checks; timeout/interruption or validation
+failure stops later runs, which are marked not_run. Unexpected-host data is
+discarded from the saved profile report. No claim of protection against
+external concurrent edits between validation and execution.
+
+One JSON report per invocation, containing plan, skips, scoped runs and
+assessment. Optional single SMTP delivery; existing individual and daily
+mail templates unchanged. Composite HTML retains the same compact fleet
+summary and points to local report history for full per-check details. The
+plain-text history retains all selected metrics and skipped checks; profile
+emails omit the verbose metric lists. No timer changes in RF-04. Custom
+profiles and scheduler/TUI integration are RF-05; the original scheduler
+allowlist remains unchanged.
+
+Manual commands: sakura reports list; sakura reports plan health --target linux;
+sakura reports run health --target linux [--mail]. Plan is local-only; run
+revalidates plan before execution. No automatic maintenance or public web link.
+
+
+Profile assessments use rules version 2 to record skipped/not-run checks.
+Unlike the unchanged legacy status policy, a genuine producer NA in a
+composite profile is neutral; UNKNOWN is still a warning and missing
+measurements are errors. No applicable checks is reported explicitly, never
+a healthy result for an empty profile. Plan output is prospective; actual
+playbook host resolution is verified immediately before every execution.

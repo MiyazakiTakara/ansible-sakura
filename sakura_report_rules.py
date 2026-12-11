@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from sakura_report_registry import CHECKS, STATES, validate_operation
 
-VERSION = 1
+VERSION = 2
 LEVELS = ("critical", "high", "medium", "low", "info")
 THRESHOLDS = MappingProxyType({"disk": (75, 90), "inode": (75, 90),
                                "memory": (85, 95), "tls": (30, 7)})
@@ -157,6 +157,12 @@ def assessment(report):
         stats = summaries[0] if len(summaries) == 1 else {}
         expected = set(run.get("expected_hosts", stats))
         base = {"run_id": run_id, "check": filename, "host": None, "phase": "run"}
+        if run.get("not_run"):
+            measure(findings, base, "execution.not_run", "high",
+                    "Review the interrupted or changed profile plan before repeating the check.")
+            for host in sorted(expected):
+                checks.append({**base, "host": host, "execution": "not_run", "measurement_status": "UNKNOWN"})
+            continue
         if run["rc"] or len(summaries) != 1 or not stats or expected != set(stats):
             measure(findings, base, "execution.incomplete", "high",
                     "Review execution failure, target coverage or timeout; repeat read-only checks when safe.")
@@ -218,6 +224,16 @@ def assessment(report):
                             measure(findings, source, "measurement.services_incomplete", "medium",
                                     "Verify all three base service measurements.")
             checks.append({**source, "execution": execution, "measurement_status": status})
+    profile = report.get("profile")
+    if profile:
+        for index, skipped in enumerate(profile["skipped"]):
+            checks.append({"run_id": None, "check": skipped["check"], "host": skipped["host"],
+                           "phase": "profile", "skip_index": index, "execution": "skipped",
+                           "measurement_status": "NOT_CONFIGURED" if skipped["reason"] == "not_configured" else "NA"})
+        for host in profile["uncovered_hosts"]:
+            measure(findings, {"run_id": None, "check": None, "host": host, "phase": "profile"},
+                    "profile.no_applicable_checks", "medium",
+                    "Review profile applicability and explicit host configuration.")
     for index, check in enumerate(report.get("application_checks", [])):
         source = {"run_id": None, "check": check["playbook"], "host": check["host"],
                   "phase": check["phase"], "application_index": index}

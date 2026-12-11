@@ -485,6 +485,16 @@ def parser():
     actions.add_parser("retry", help="retry a bounded batch of due, safe mail failures")
     history = sub.add_parser("history", help="list recent report summaries")
     history.add_argument("--limit", type=int, default=10)
+    from sakura_report_profiles import PROFILES
+    profiles = sub.add_parser("reports", help="list, plan and run built-in report profiles")
+    profile_actions = profiles.add_subparsers(dest="profile_action", required=True)
+    profile_actions.add_parser("list", help="list built-in profiles")
+    for action in ("plan", "run"):
+        profile = profile_actions.add_parser(action)
+        profile.add_argument("profile", choices=list(PROFILES))
+        profile.add_argument("--target", required=True)
+        if action == "run":
+            profile.add_argument("--mail", action="store_true", help="send one saved report")
     latest = sub.add_parser("report", help="show latest saved report")
     latest.add_argument("--latest", action="store_true", help="select the latest report (default)")
     ping = sub.add_parser("ping", help="test SSH and sudo")
@@ -597,6 +607,29 @@ def main(root, inventory_api, argv=None):
     if args.command == "preflight":
         from sakura_maintenance_gate import preflight
         return preflight(store, args.target)
+    if args.command == "reports":
+        from sakura_report_profiles import PROFILES, plan, execute
+        if args.profile_action == "list":
+            for name, (title, checks) in PROFILES.items():
+                emit(f"{name} | {title} | {len(checks)} checks")
+            return 0
+        with store.lock():
+            planned = plan(store, args.profile, args.target)
+        emit("Profile: " + planned["id"] + " | Target: " + planned["target"])
+        if planned["refreshes_apt_metadata"]:
+            emit("APT metadata refresh only; no package installation.")
+        for entry in planned["entries"]:
+            emit(entry["check"] + " | " + entry["target"] + " | " + ", ".join(entry["expected_hosts"]))
+        for item in planned["skipped"]:
+            emit("SKIP " + item["host"] + " | " + item["check"] + " | " + item["reason"])
+        if args.profile_action == "plan":
+            return 0
+        report = execute(store, args.profile, args.target, notify=args.mail, confirmed_plan=planned,
+                         progress=lambda check, scope: emit("RUN " + check + " / " + scope))
+        for line in core.render(report).splitlines():
+            emit(line)
+        emit("Report ID: " + report["report_id"])
+        return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
     if args.command == "check":
         return check(store, args, inventory_api)
     if args.command == "ping":
