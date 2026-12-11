@@ -18,7 +18,9 @@ jobs:
       - run: pip install ansible-core==2.20.1 aiosmtpd==1.4.6
       - name: Install lab prerequisites
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends openssh-server sudo openssl iproute2
+          if ! test -x /usr/sbin/sshd || ! command -v sudo >/dev/null || ! command -v openssl >/dev/null || ! command -v ip >/dev/null; then
+            sudo apt-get update -qq
+            sudo env NEEDRESTART_MODE=l apt-get install -y --no-install-recommends openssh-server sudo openssl iproute2
+          fi
       - name: Real SSH, sudo, Vault and SMTP on disposable runner
         run: bash tests/lab/run.sh
