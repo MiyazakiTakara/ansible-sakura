@@ -138,7 +138,7 @@ def unit_files(store, *, strict=False):
         with regular(path) as stream:
             content = stream.read(65537).decode()
         require(len(content) <= 65536, "Oversized Sakura unit.")
-        if not content.startswith(MARKER) or ("--root " + core.unit_quote(store.root, True) + " ") not in content:
+        if not content.startswith(MARKER) or (core.unit_quote("--root", True) + " " + core.unit_quote(store.root, True) + " ") not in content:
             require(not strict, "Unexpected Sakura service for another controller or unmanaged service: " + name)
             continue
         timer = name.removesuffix(".service") + ".timer"
@@ -216,7 +216,7 @@ def verify_path(path):
     return m
 
 
-def create_locked(store):
+def create_locked(store, *, previous_timer_states=None):
     from sakura_smtp_vault import storage_state
     require(storage_state(store.raw_config()) != "legacy plaintext",
             "Migrate the SMTP password to Vault before backing up.")
@@ -245,7 +245,8 @@ def create_locked(store):
         for name, src in units.items():
             add(src, "units/" + name)
             if name.endswith(".timer"):
-                timers[name] = unit_state(name)
+                timers[name] = (previous_timer_states.get(name, {}) if previous_timer_states is not None
+                                else unit_state(name))
         m = {"schema": 1, "id": ident, "created": core.now(), "revision": revision(),
              "root": str(store.root), "files": files, "timers": timers}
         core.atomic_json(path / "manifest.json", m)
@@ -311,6 +312,14 @@ def restore(store, ident, destination):
             (dest / "sakura-inventory.py").symlink_to(core.REPO / "sakura-inventory.py")
             recovered = core.Store(dest)
             recovered.config()
+            from sakura_smtp_vault import invoke
+            for path in sorted((dest / "host_vars").glob("*/sakura-vault.yml")):
+                try:
+                    value = json.loads(invoke(dest, "decrypt", [str(path)]))
+                    require(isinstance(value, dict) and isinstance(value.get("ansible_become_password"), str),
+                            "Invalid host Vault contents.")
+                except (ValueError, TypeError, OSError, subprocess.SubprocessError):
+                    raise ValueError("Recovered host Vault cannot be decrypted with the retained key.") from None
             groups, hosts = jobs.inventory_targets(recovered)
             require(bool(groups or hosts), "Recovered inventory is empty or invalid.")
             profiles.list_custom(recovered)
@@ -330,10 +339,12 @@ def restore(store, ident, destination):
 def paused_timers(store):
     units = unit_files(store, strict=True)
     active = []
+    previous = {}
     for name in units:
         state = unit_state(name)
         require(state.get("LoadState") == "loaded", "Cannot verify systemd state: " + name)
         if name.endswith(".timer"):
+            previous[name] = state
             require(state.get("ActiveState") in ("active", "inactive", "failed"), "Timer is transitioning: " + name)
             if state["ActiveState"] == "active":
                 active.append(name)
@@ -345,7 +356,7 @@ def paused_timers(store):
         for name in units:
             state = unit_state(name)
             require(state.get("ActiveState") in ("inactive", "failed"), "Sakura unit did not stop: " + name)
-        yield
+        yield previous
     finally:
         if active:
             core.systemctl("start", *active)
@@ -362,10 +373,10 @@ def update(store):
         print("Already up to date.")
         return 0
     git("merge-base", "--is-ancestor", before, after)
-    with paused_timers(store):
+    with paused_timers(store) as previous:
         with store.lock():
             require(revision() == before and not git("status", "--porcelain"), "Repository changed during update.")
-            m = create_locked(store)
+            m = create_locked(store, previous_timer_states=previous)
             print("Verified pre-update backup: " + summary(m), flush=True)
             git("merge", "--ff-only", after)
             require(revision() == after and not git("status", "--porcelain"), "Update verification failed.")
@@ -387,7 +398,9 @@ def command(store, args):
             print("Recovered: " + str(dest) + ". Live data and systemd unchanged.")
         return 0
     if args.backup_action in (None, "create"):
-        print("Verified backup: " + summary(create(store)))
+        m = create(store)
+        print("Verified backup: " + summary(m))
+        print("Path: " + str(choose(store, m["id"])))
     elif args.backup_action == "list":
         names = ids(store)
         if not names:

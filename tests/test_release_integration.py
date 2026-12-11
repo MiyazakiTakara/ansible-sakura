@@ -70,6 +70,22 @@ class ScopeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unsafe inventory backup"):
                     api.save(BASE, api.remove(BASE, "lab-node"))
                 self.assertEqual(inventory.read_text(), BASE)
+            sakura("createtask", "--name", "Backup sample", "--playbook", "oom-audyt.yml",
+                   "--target", "lab-node", "--frequency", "daily", "--time", "07:00")
+            sakura("reports", "create", "custom-backup", "--title", "Backup sample", "--checks", "oom-audyt.yml")
+            self.assertIn("Verified backup:", sakura("backup"))
+            self.assertIn("PASS:", sakura("backup", "verify"))
+            self.assertIn("Preview only", sakura("restore"))
+            recovered = home / "recovered"
+            self.assertIn("Recovered:", sakura("restore", "--destination", str(recovered), "--confirm", "RESTORE"))
+            self.assertEqual((recovered / "inventory.ini").read_bytes(), inventory.read_bytes())
+            self.assertEqual((recovered / ".sakura-automation/settings.json").read_bytes(),
+                             (store.base / "settings.json").read_bytes())
+            self.assertEqual(len(core.Store(recovered).reports()), 2)
+            self.assertEqual(len(list((recovered / ".sakura-automation/jobs").glob("*.json"))), 1)
+            self.assertTrue((recovered / ".sakura-automation/profiles/custom-backup.json").is_file())
+            self.assertIn("sakura-inventory.py update", (home / ".local/bin/sakura-update").read_text())
+            self.assertFalse((home / ".config/systemd/user").exists())
                 self.assertEqual(list(outside.iterdir()), [])
 
     @unittest.skipUnless(shutil.which("ansible"), "Ansible unavailable")

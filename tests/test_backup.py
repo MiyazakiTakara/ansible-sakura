@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch, call
@@ -143,3 +144,47 @@ class BackupTests(unittest.TestCase):
         with patch.object(backup, "restore") as restore:
             self.assertEqual(backup.command(self.store, args), 0)
             restore.assert_not_called()
+
+
+    def test_unit_detection_uses_actual_generated_units(self):
+        import sakura_jobs as jobs
+        with patch.object(core, "systemctl"):
+            core.install_timer(self.store, {"time": "06:30"})
+            job = {"id": "0123456789ab", "name": "Lab", "task": "health",
+                   "target": "node", "frequency": "daily", "time": "07:00"}
+            jobs.install_job(self.store, job)
+        files = backup.unit_files(self.store, strict=True)
+        self.assertEqual(len(files), 4)
+        with patch.object(backup, "unit_state", return_value={"ActiveState": "active", "UnitFileState": "enabled"}):
+            m = backup.create(self.store)
+        self.assertEqual(len(m["timers"]), 2)
+        self.assertEqual(len([p for p in m["files"] if p.startswith("units/")]), 4)
+        self.assertTrue(all(v["ActiveState"] == "active" for v in m["timers"].values()))
+
+    @unittest.skipUnless(shutil.which("git"), "Git unavailable")
+    def test_real_fast_forward_creates_snapshot_before_code_change(self):
+        origin = self.home / "origin"
+        clone = self.home / "repo"
+        def git(path, *args):
+            return subprocess.check_output(["git", "-C", str(path), *args],
+                                           text=True, stderr=subprocess.DEVNULL).strip()
+        origin.mkdir()
+        git(origin, "init", "-b", "main")
+        git(origin, "config", "user.email", "test@example.invalid")
+        git(origin, "config", "user.name", "Sakura CI")
+        (origin / "code").write_text("before")
+        git(origin, "add", "code")
+        git(origin, "commit", "-m", "before")
+        before = git(origin, "rev-parse", "HEAD")
+        git(self.home, "clone", str(origin), str(clone))
+        (origin / "code").write_text("after")
+        git(origin, "commit", "-am", "after")
+        after = git(origin, "rev-parse", "HEAD")
+        with patch.object(core, "REPO", clone), patch.object(backup, "revision", side_effect=lambda: git(clone, "rev-parse", "HEAD")):
+            self.assertEqual(backup.update(self.store), 0)
+            m = backup.verify(self.store)
+            self.assertEqual(m["revision"], before)
+            self.assertEqual(git(clone, "rev-parse", "HEAD"), after)
+            self.assertEqual((clone / "code").read_text(), "after")
+            self.assertEqual(backup.update(self.store), 0)
+            self.assertEqual(len(backup.ids(self.store)), 1)
