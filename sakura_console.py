@@ -341,7 +341,12 @@ class Store:
 
     def resend(self, path):
         with self.lock():
-            return self.deliver(path, self.load_report(path), self.config())
+            report, _ = history_details(self, path)
+            try:
+                report_html(report)
+            except HISTORY_ERRORS:
+                raise ValueError("Unreadable report: " + path.name) from None
+            return self.deliver(path, report, self.config())
 
     def run(self, task, unattended=False, target=None, title=None):
         if task not in TASKS:
@@ -642,7 +647,12 @@ def history_action(ui, store, path):
         validate_mail(cfg)
         if ui.yes("Resend report", "Recipients: " + cfg["recipients"]):
             ui.busy("Sending saved report...")
-            ui.message("Mail", display_delivery(store.resend(path)))
+            try:
+                status = store.resend(path)
+            except ValueError as exc:
+                ui.message("Mail", str(exc))
+            else:
+                ui.message("Mail", display_delivery(status))
     elif action == 2:
         ui.message("Technical details", details)
 
