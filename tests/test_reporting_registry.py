@@ -81,3 +81,10 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(registry.validate_operation("custom.yml", good))
         self.assertFalse(registry.validate_operation("oom-audyt.yml", dict(good, status=[])))
         self.assertEqual(registry.adapt_events("diagnostyka.yml", [stats]), ([stats], 0))
+
+    def test_future_heartbeat_remains_unknown_not_discarded(self):
+        for app, label in (("librenms", "Poller"), ("moodle", "Cron")):
+            value = {"HTTP status": 302, label + " heartbeat age seconds": -10,
+                     label + " heartbeat maximum age seconds": 900}
+            self.assertTrue(registry.validate_operation(app + "-diagnostyka.yml",
+                                                        event(value, "UNKNOWN")))

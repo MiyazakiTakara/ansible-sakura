@@ -82,6 +82,7 @@ operation("wazuh-agent-audyt", "security",
 for app in ("nginx", "apache", "wazuh", "moodle", "keycloak", "librenms", "glpi", "semaphore"):
     texts = ["HTTP check", "Service checks"]
     counts = ["HTTP status"]
+    signed = []
     required = ["HTTP status"]
     if app in ("nginx", "apache"):
         texts.append("Configuration syntax")
@@ -93,11 +94,12 @@ for app in ("nginx", "apache", "wazuh", "moodle", "keycloak", "librenms", "glpi"
     if app in ("moodle", "librenms"):
         heartbeat = "Cron heartbeat" if app == "moodle" else "Poller heartbeat"
         texts.append(heartbeat)
-        counts.extend((heartbeat + " age seconds", heartbeat + " maximum age seconds"))
-        required.extend(counts)
+        signed.append(heartbeat + " age seconds")
+        counts.append(heartbeat + " maximum age seconds")
+        required.extend((signed[0], counts[-1]))
     scheduled = ("sakura_" + app + "_url", "sakura_" + app + "_services") if app in (
         "nginx", "wazuh", "glpi") else None
-    operation(app + "-diagnostyka", "application", texts=texts, counts=counts,
+    operation(app + "-diagnostyka", "application", texts=texts, counts=counts, signed=signed,
               patterns=((UNIT, "text"),), required=required, scheduled=scheduled)
 for app in ("mysql", "postgresql"):
     operation(app + "-diagnostyka", "application", patterns=((UNIT, "text"),),
