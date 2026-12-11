@@ -217,6 +217,9 @@ def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=
                 if check in UPDATES and (selected & group_hosts(store, "ubuntu")) != applicable[check]:
                     raise ValueError("Ubuntu scope changed.")
                 if job is not None:
+                    if (load_job(store, job["id"]) != job or
+                            validated_definition(name, store) != (planned["title"], tuple(planned["checks"]))):
+                        raise ValueError("Scheduled profile definition changed.")
                     if selected_hosts(store, TASK_NAMES.get(check, check), scope) != expected:
                         raise ValueError("Scheduled check scope changed.")
                 elif manual_scope(store, check, scope, "Run report") != expected:

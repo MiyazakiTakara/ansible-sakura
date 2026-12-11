@@ -246,8 +246,9 @@ def enable_job(store, job):
         found = {host for event in run["events"] if event["type"] == "stats" for host in event["hosts"]}
         if expected != found:
             raise ValueError("Unattended test did not cover exactly the selected hosts.")
-    if profile and any(c["measurement_status"] == "UNKNOWN" or c["execution"] != "complete"
-                       for c in report["assessment"]["checks"]):
+    if profile and (len(report["assessment"]["checks"]) != len(expected) * len(planned["checks"]) or
+                    any(c["measurement_status"] not in ("OK", "NA", "WARNING", "NOT_RECORDED") or
+                        c["execution"] != "complete" for c in report["assessment"]["checks"])):
         raise ValueError("Unattended profile test has incomplete measurements. See Report history.")
     with store.lock():
         if load_job(store, job["id"]) != job or selected_hosts(store, job["task"], job["target"]) != expected:

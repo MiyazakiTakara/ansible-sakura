@@ -7,10 +7,12 @@ import sakura_jobs as jobs
 def choose_checks(ui, initial):
     selected = list(initial)
     library = sorted(profiles.ALLOWED)
+    index = 0
     while True:
         labels = ["Save selection", "Cancel"] + [
             ("[x] " if name in selected else "[ ] ") + name for name in library]
-        index = ui.menu("Report checks", labels, hint=f"{len(selected)} selected. Enter toggles a check.")
+        index = ui.menu("Report checks", labels, start=index,
+                        hint=f"{len(selected)} selected. Enter toggles a check.")
         if index == 1:
             return None
         if index == 0:
