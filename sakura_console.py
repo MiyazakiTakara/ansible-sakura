@@ -312,6 +312,7 @@ class Store:
                         raise ValueError("Another Sakura Ansible job is running.") from None
                     time.sleep(min(0.25, max(0, deadline - time.monotonic())))
             yield
+        finally:
             os.close(fd)
 
     def reports(self):
@@ -847,9 +848,9 @@ def main():
         job = load_job(store, args.scheduled_job)
         from sakura_jobs import run_job
         report = run_job(store, job, unattended=True)
+    else:
         report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled,
                            wait_for_lock=90 if args.scheduled else 0)
-        report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
     print(display_title(report["title"]), display_status(report["status"]), display_delivery(report["delivery"]["status"]))
     if args.scheduled or args.scheduled_job:
         try:
