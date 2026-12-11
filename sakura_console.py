@@ -29,6 +29,7 @@ from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, play
 from sakura_playbooks import playbook_action
 import sakura_smtp_vault as smtp_vault
 import sakura_report_lifecycle as lifecycle
+import sakura_report_model as report_model
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
@@ -206,6 +207,8 @@ def run_status(runs):
             return "BŁĄD"
         if any(event["type"] in ("failure", "unreachable") for event in run["events"]):
             return "BŁĄD"
+        if "expected_hosts" in run and set(run["expected_hosts"]) != set(summaries[0]):
+            return "BŁĄD"
         if run["task"] in ("health", "audit"):
             measured = {e["host"] for e in run["events"] if e["type"] == run["task"]}
             if not set(summaries[0]).issubset(measured):
@@ -219,8 +222,8 @@ def run_status(runs):
                 if not set(summaries[0]).issubset(measured):
                     return "BŁĄD"
         if run["task"] in OPERATIONS_TASKS:
-            measured = {e["host"] for e in run["events"] if e["type"] == "operations"}
-            if not set(summaries[0]).issubset(measured):
+            measured = [e["host"] for e in run["events"] if e["type"] == "operations"]
+            if set(summaries[0]) != set(measured) or len(measured) != len(set(measured)):
                 return "BŁĄD"
         for row in summaries[0].values():
             if any(row.get(key) for key in ("failures", "unreachable", "ignored", "rescued")):
@@ -345,6 +348,7 @@ class Store:
                     try:
                         result = self.run_one(name, cfg, unattended, target=target) if target else self.run_one(name, cfg, unattended)
                         if expected is not None:
+                            result["expected_hosts"] = sorted(expected)
                             found = {host for event in result["events"] if event["type"] == "stats"
                                      for host in event["hosts"]}
                             if found != expected:
@@ -364,6 +368,7 @@ class Store:
     def save_report(self, report, cfg):
         name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:12]
         path = self.history / (name + ".json")
+        report_model.stamp(report, name)
         atomic_json(path, report)
         if cfg["smtp_host"]:
             self.deliver(path, report, cfg)
@@ -417,6 +422,7 @@ class Store:
                     "ansible_ssh_args": ssh_options, "ansible_ssh_common_args": "",
                     "ansible_ssh_extra_args": "", "ansible_ssh_use_tty": False,
                     "ansible_become_ask_pass": False})]
+            started = now()
             proc = subprocess.Popen(args, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                     start_new_session=True)
@@ -434,7 +440,8 @@ class Store:
                 rc = 124
                 note = "Job timed out or was interrupted."
             events = [json.loads(line) for line in events_file.read_text().splitlines()]
-            return {"task": name, "rc": rc, "events": events, "note": note}
+            return {"task": name, "playbook": filename, "started": started, "finished": now(),
+                    "rc": rc, "events": events, "note": note}
 
 
 def check_key(cfg):

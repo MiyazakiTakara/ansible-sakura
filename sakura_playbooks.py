@@ -131,6 +131,7 @@ def run_manual(store, filename, target, mode, packages, confirmed_hosts, progres
             result = store.run_one(task, cfg, False, target=execution_target, playbook=filename,
                                    extra_args=manual_arguments(filename, mode, packages),
                                    progress=progress, **({'timeout': timeout} if timeout is not None else {}))
+            result["expected_hosts"] = sorted(expected)
             found = {host for event in result["events"] if event["type"] == "stats"
                      for host in event["hosts"]}
             if found != expected:
