@@ -153,10 +153,12 @@ def send_mail(cfg, subject, body, html_body=None):
         raise
 
 
-def render(report, *, compact=False):
+def render(report, *, compact=False, include_delivery=True):
     rows = ["Sakura Ansible | " + display_title(report["title"]),
             "Result: " + display_status(report["status"]),
             "Started: " + local_time(report["started"]), "Finished: " + local_time(report["finished"])]
+    if include_delivery:
+        rows.append("Mail: " + display_delivery(report.get("delivery", {}).get("status", "Unknown")))
     if report.get("target"):
         rows.append("Target: " + report["target"])
     profile = report.get("profile")
@@ -324,7 +326,7 @@ class Store:
         atomic_json(path, report)
         try:
             send_mail(cfg, f'[Sakura Ansible] {display_status(report["status"])}: {display_title(report["title"])}',
-                      render(report, compact=True) if report.get("profile") else render(report),
+                      render(report, compact=bool(report.get("profile")), include_delivery=False),
                       html_body=report_html(report))
             report["delivery"]["status"] = "Wysłano"
         except (ValueError, OSError, smtplib.SMTPException) as exc:
@@ -550,7 +552,7 @@ def schedule_action(ui, store, index):
     if index < 3:
         ui.busy("Running report. Results will be saved locally.")
         report = store.run(("daily", "health", "audit")[index])
-        report_view(ui, report, lambda r: render(r) + "\n\nMail: " + display_delivery(r["delivery"]["status"]))
+        report_view(ui, report, render)
     elif index == 3:
         cfg["time"] = valid_time(ui.input("Schedules", "Time (Europe/Warsaw, HH:MM)", cfg["time"]))
         store.save(cfg)
@@ -568,18 +570,73 @@ def schedule_action(ui, store, index):
         jobs_ui(ui, store, lambda screen, report: report_view(screen, report, render))
 
 
-def report_label(report):
-    delivery = report.get("delivery", {}).get("status", "Nie wysłano")
-    return (local_time(report["started"]) + " | " + display_title(report["title"])
-            + " | " + display_status(report["status"]) + " | " + display_delivery(delivery))
+HISTORY_ERRORS = (ValueError, TypeError, KeyError, AttributeError, IndexError, OSError,
+                  OverflowError, RecursionError)
+
+
+def read_history_report(store, path):
+    """Check the minimum historical report envelope without rewriting it."""
+    try:
+        report = store.load_report(path)
+        if not isinstance(report, dict):
+            raise ValueError()
+        for key in ("title", "status", "started", "finished"):
+            if not isinstance(report[key], str) or not report[key]:
+                raise ValueError()
+        for key in ("started", "finished"):
+            dt.datetime.fromisoformat(report[key])
+        if not isinstance(report["delivery"]["status"], str):
+            raise ValueError()
+        if not isinstance(report["runs"], list):
+            raise ValueError()
+        for run in report["runs"]:
+            if (not isinstance(run["task"], str) or type(run["rc"]) is not int
+                    or not isinstance(run["events"], list)):
+                raise ValueError()
+            for event in run["events"]:
+                if not isinstance(event, dict) or not isinstance(event["type"], str):
+                    raise ValueError()
+        return report
+    except HISTORY_ERRORS:
+        raise ValueError("Unreadable report: " + path.name) from None
+
+
+def report_label(report, *, finished=False):
+    stamp = report["finished"] if finished else local_time(report["started"])
+    return (stamp + " | " + display_title(report["title"])
+            + " | " + display_status(report["status"]) + " | "
+            + display_delivery(report["delivery"]["status"]))
+
+
+def history_entry(store, path, *, finished=False):
+    try:
+        return report_label(read_history_report(store, path), finished=finished), True
+    except HISTORY_ERRORS:
+        return "Unreadable report: " + path.name, False
+
+
+def history_details(store, path):
+    try:
+        report = read_history_report(store, path)
+        details = render(report)
+        return report, details
+    except HISTORY_ERRORS:
+        raise ValueError("Unreadable report: " + path.name) from None
 
 
 def history_action(ui, store, path):
-    report = store.load_report(path)
+    try:
+        report, details = history_details(store, path)
+    except ValueError as exc:
+        ui.message("Report unavailable", str(exc) + "\nThe file has not been changed.")
+        return
     action = ui.menu(display_title(report["title"]), ["View report", "Resend by email", "Technical details", "Back"],
                      hint=display_status(report["status"]) + " | " + display_delivery(report["delivery"]["status"]))
     if action == 0:
-        report_view(ui, report, render)
+        try:
+            report_view(ui, report, lambda _: details)
+        except HISTORY_ERRORS:
+            ui.message("Report unavailable", "Unreadable report: " + path.name + "\nThe file has not been changed.")
     elif action == 1:
         cfg = store.config()
         validate_mail(cfg)
@@ -587,8 +644,7 @@ def history_action(ui, store, path):
             ui.busy("Sending saved report...")
             ui.message("Mail", display_delivery(store.resend(path)))
     elif action == 2:
-        ui.message("Technical details", render(report))
-
+        ui.message("Technical details", details)
 
 def settings_options(cfg):
     return ["Email / SMTP: " + ("configured" if cfg["smtp_host"] else "not configured"),
@@ -708,8 +764,10 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                     hint = "Scheduled diagnostics and audits. No installs or reboots."
                 elif tab == "Report history":
                     paths = store.reports()
-                    options = ["Report profiles"] + [report_label(store.load_report(p)) for p in paths]
-                    hint = f"Saved reports: {len(paths)}"
+                    entries = [history_entry(store, p) for p in paths]
+                    options = ["Report profiles"] + [label for label, _ in entries]
+                    unreadable = sum(not ok for _, ok in entries)
+                    hint = f"Saved reports: {len(paths)} | Unreadable: {unreadable}"
                 else:
                     options = settings_options(cfg)
                     hint = "Local configuration, outside the repository."
