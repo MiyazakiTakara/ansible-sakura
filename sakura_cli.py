@@ -719,14 +719,24 @@ def main(root, inventory_api, argv=None):
     elif args.command == "history":
         if not 1 <= args.limit <= 100:
             raise ValueError("History limit must be from 1 to 100.")
-        for path in store.reports()[:args.limit]:
-            r = store.load_report(path)
-            emit(f'{r["finished"]} | {display_title(r["title"])} | {display_status(r["status"])} | {display_delivery(r["delivery"]["status"])}')
+        paths = store.reports()[:args.limit]
+        if not paths:
+            emit("No saved reports.")
+            return 0
+        unreadable = 0
+        for path in paths:
+            label, ok = core.history_entry(store, path, finished=True)
+            emit(label)
+            unreadable += int(not ok)
+        if unreadable:
+            emit(f"Unreadable reports: {unreadable}. Files retained.")
+            return 1
     elif args.command == "report":
         paths = store.reports()
         if not paths:
             raise ValueError("No saved reports.")
-        for line in core.render(store.load_report(paths[0])).splitlines():
+        _, details = core.history_details(store, paths[0])
+        for line in details.splitlines():
             emit(line)
     elif args.command == "run":
         if args.playbook not in dict(jobs.playbook_choices()):
