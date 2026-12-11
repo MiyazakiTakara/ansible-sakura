@@ -60,6 +60,9 @@ def password_helper(password):
 def ansible_run(args, **kw):
     env = dict(kw.pop('env', os.environ))
     env.update(ANSIBLE_HOST_KEY_CHECKING='True', ANSIBLE_LOG_PATH='/dev/null', ANSIBLE_DEBUG='False', ANSIBLE_VERBOSITY='0')
+    # Match the inventory query runner: this specific upstream import warning
+    # is unrelated to inventory validity. Other warnings/errors remain visible.
+    env['PYTHONWARNINGS'] = 'ignore:DSA is deprecated and support will be removed in a future release'
     if VAULT_KEY.exists():
         read_vault_key()
         env['ANSIBLE_VAULT_PASSWORD_FILE'] = str(VAULT_KEY)
@@ -480,7 +483,12 @@ def save(old, new):
             os.fsync(f.fileno())
         check = ansible_run(['ansible-inventory', '-i', temp, '--list'], capture_output=True, timeout=30)
         require(check.returncode == 0 and not check.stderr.strip(), 'Ansible rejected the new inventory. Check ansible-inventory --graph.')
-        json.loads(check.stdout)
+        effective = json.loads(check.stdout)
+        expected = set(parse(new)[1])
+        actual = {host for group, data in effective.items()
+                  if group != '_meta' and isinstance(data, dict)
+                  for host in data.get('hosts', [])}
+        require(actual == expected, 'Ansible inventory host set differs from proposed inventory.')
         require(INV.is_file() and not INV.is_symlink() and INV.read_text() == old,
                 'Inventory changed during validation.')
         os.replace(temp, INV)
