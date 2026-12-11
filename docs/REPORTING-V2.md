@@ -154,3 +154,50 @@ units. A schedule uses a 30-minute execution budget (each run at most 900s);
 local validation, shutdown and SMTP may consume additional time within the
 existing 40-minute systemd service limit. Runtime scope is revalidated.
 No timers are created or enabled by an upgrade. Existing jobs are unchanged.
+
+
+## RF-06: compatibility and acceptance
+
+Rules version 3 treats incomplete/duplicate/unexpected base service measurements
+as UNKNOWN, and zero successful tasks as a failed execution, even for legacy
+adapters. The existing profile activation gate rejects those assessments.
+Saved older assessments are not recomputed. Legacy report status and mail
+layout remain unchanged.
+
+The CI upgrade/rollback test installs pre-RF revision 8a399ef in a disposable
+checkout/home, generates a real local OOM report, saves a disabled legacy job
+and migrates synthetic SMTP credentials. It upgrades the installed checkout,
+runs a custom profile and saves a disabled composite job, and compares
+legacy report output and original file bytes (report, job, inventory,
+Ansible settings, Vault key and encrypted SMTP settings). It then preserves
+the upgraded directory, restores the pre-upgrade directory, checks out the
+old revision and executes the original diagnostic again. No timer is started.
+
+### Real-controller upgrade and rollback
+
+1. Record the current revision, controller path, enabled/running daily and
+   custom units and their next times. Choose a quiet window. Stop the timers
+   temporarily before taking the snapshot; do not interrupt a running job.
+2. With no running job or external edits, take a protected backup of the
+   working directory including inventory, ansible.cfg, host_vars, reports,
+   settings, jobs and profiles. Protect the Vault key and SSH credentials
+   separately. Record unit files and their state. The backup must not enter
+   Git or an untrusted shared directory.
+3. Upgrade using the existing fast-forward launcher. Check the revision,
+   sakura check --target linux --local, sakura history, sakura tasks,
+   sakura reports list and sakura reports plan routine --target linux.
+4. Run sakura reports run routine --target linux (no mail unless explicitly
+   requested). Inspect report history, each measurement and assessment
+   locally. Check the TUI and old reports. Restore only previously enabled
+   timers after the review; persistent timers may catch up on missed runs.
+5. For rollback, stop new and existing timers and wait for jobs to finish.
+   Archive the upgraded data separately, restore the pre-upgrade snapshot
+   and corresponding code revision and user unit files. Do not leave new
+   profile jobs in the old state: the old scheduler cannot validate them.
+   Recheck permissions, Vault, SSH access and the old report renderer before
+   resuming the original timers. Do not overwrite or discard new history.
+
+This is a documented procedure, not yet a backup/restore utility. The CI
+test exercises the code/data rollback in an isolated home, not real systemd
+activation or the Academy's actual data. Production acceptance of RF-06
+remains outstanding; the real Apply/reboot test was deferred by the owner.

@@ -92,7 +92,7 @@ class RulesTests(unittest.TestCase):
             store.save_report(r, {"smtp_host": ""})
             path, = store.reports()
             saved = store.load_report(path)
-            self.assertEqual(saved["assessment"]["rules_version"], 2)
+            self.assertEqual(saved["assessment"]["rules_version"], 3)
             self.assertEqual(report_html(saved), old_html)
             self.assertEqual(render(saved), old_text)
             with patch("sakura_console.send_mail"), patch("sakura_report_rules.assessment", side_effect=AssertionError):
@@ -126,3 +126,27 @@ class RulesTests(unittest.TestCase):
             {"type": "stats", "hosts": {"node": {"ok": 4}}}]}
         a = assessment(report(r, status="OSTRZEŻENIE"))
         self.assertEqual([x["rule_id"] for x in a["findings"]], ["disk.producer_warning"])
+
+
+    def test_base_service_coverage_requires_exact_distinct_expected_services(self):
+        for services in (["ssh: active", "cron: active"],
+                         ["ssh: active", "cron: active", "cron: active"],
+                         ["ssh: active", "cron: active", "unrelated: active"],
+                         ["ssh: active", "cron: active", "systemd-journald: "]):
+            with self.subTest(services=services):
+                r = {"task": "health", "rc": 0, "events": [
+                    {"type": "health", "host": "node", "root": 30, "warning": False},
+                    *[{"type": "service", "host": "node", "status": s} for s in services],
+                    {"type": "stats", "hosts": {"node": {"ok": 4}}}]}
+                a = assessment(report(r))
+                self.assertEqual(a["checks"][0]["measurement_status"], "UNKNOWN")
+                self.assertIn("measurement.services_incomplete", {x["rule_id"] for x in a["findings"]})
+
+    def test_base_health_zero_success_is_not_complete(self):
+        r = {"task": "health", "rc": 0, "events": [
+            {"type": "health", "host": "node", "root": 30, "warning": False},
+            *[{"type": "service", "host": "node", "status": s + ": active"}
+              for s in ("sshd", "crond", "systemd-journald")],
+            {"type": "stats", "hosts": {"node": {"ok": 0}}}]}
+        a = assessment(report(r))
+        self.assertEqual(a["checks"][0]["execution"], "failed")
