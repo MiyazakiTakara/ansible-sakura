@@ -126,7 +126,7 @@ write_launcher() {
     fi
 }
 write_launcher sakura 'cd -- %q\nexec python3 ./sakura-inventory.py "$@"\n' "$target"
-write_launcher sakura-update 'exec git -C %q pull --ff-only\n' "$src"
+write_launcher sakura-update 'cd -- %q\nexec python3 ./sakura-inventory.py update "$@"\n' "$target"
 
 echo "Gotowe: sakura (aplikacja), sakura-update (aktualizacja kodu)."
 case ":$PATH:" in

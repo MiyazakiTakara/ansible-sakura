@@ -84,3 +84,14 @@ all eight hosts measured). The new registration gate uses the same
 unattended SSH options as scheduled reports; public key enrollment is
 explicitly covered by the registration confirmation. No timer changes,
 key rotation or changes to sshd/sudoers are performed.
+
+
+## Controller snapshot and recovery
+
+The controller backup feature uses a private, allowlisted snapshot and
+verified manifest. It deliberately restores into a new working directory:
+activation, key recovery, systemd review and launcher switching are separate
+administrator actions. Existing timers are paused only for the guarded
+code update; a running report blocks the update. A local snapshot is not
+a substitute for an off-host backup. Real-controller recovery and TUI
+interaction remain acceptance checks before the stable release.
