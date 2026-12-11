@@ -19,6 +19,8 @@ created_addr=0
 created_key=0
 created_rule=0
 known_touched=0
+vault="$HOME/.config/sakura-inventory/vault.key"
+vault_allowed=0
 cleanup() {
     set +e
     if [[ -f "$lab/sshd.pid" ]]; then
@@ -35,11 +37,14 @@ cleanup() {
         fi
     fi
     if (( created_key )); then rm -f "$key" "$key.pub"; fi
+    if (( vault_allowed )); then rm -f "$vault"; fi
     rm -rf "$lab"
 }
 trap cleanup EXIT
 [[ ! -e "$key" && ! -L "$key" && ! -e "$key.pub" && ! -L "$key.pub" ]]
 [[ ! -e "$rule" && ! -L "$rule" ]]
+[[ ! -e "$vault" && ! -L "$vault" && ! -L "$(dirname "$vault")" ]]
+vault_allowed=1
 ! id "$user" >/dev/null 2>&1
 [[ ! -L "$HOME/.ssh" && ! -L "$known" ]]
 mkdir -p "$HOME/.ssh"
