@@ -1,5 +1,5 @@
 ---
-- name: Aktualizacja wybranych pakietow Ubuntu
+- name: Update selected Ubuntu packages
   hosts: "{{ target_hosts | default('test:&ubuntu') }}"
   gather_facts: true
   become: true
@@ -8,7 +8,7 @@
   vars:
     packages: []
   tasks:
-    - name: Weryfikacja celu
+    - name: Validate target
       ansible.builtin.assert:
         that:
           - ansible_facts.distribution == 'Ubuntu'
@@ -17,14 +17,14 @@
           - packages is not string
           - packages is not mapping
           - packages | length > 0
-        fail_msg: "Wymagany Ubuntu, lista pakietow i jawna zgoda dla rzeczywistej aktualizacji poza testem."
-    - name: Walidacja nazw
+        fail_msg: "Ubuntu, a package list and explicit approval are required to update outside the test group."
+    - name: Validate package names
       ansible.builtin.assert:
         that:
           - item is string
           - item is match('^[a-z0-9][a-z0-9+.-]+$')
       loop: "{{ packages }}"
-    - name: Odswiezenie indeksow APT
+    - name: Refresh APT indexes
       ansible.builtin.apt:
         update_cache: true
         cache_valid_time: 3600
@@ -34,7 +34,7 @@
       vars:
         sakura_snapshot_phase: before
 
-    - name: Aktualizacja wybranych pakietow
+    - name: Update selected packages
       ansible.builtin.apt:
         name: "{{ packages }}"
         state: latest
@@ -52,18 +52,18 @@
         sakura_apt_preview: "{{ upgrade_result.stdout_lines | default([]) if ansible_check_mode else none }}"
         sakura_apt_changed: "{{ upgrade_result.changed if ansible_check_mode else none }}"
 
-    - name: Wynik
+    - name: Result
       ansible.builtin.debug:
-        msg: "{{ upgrade_result.stdout_lines | default(['APT nie zwrocil dodatkowych informacji.']) }}"
-    - name: Restart wymagany
+        msg: "{{ upgrade_result.stdout_lines | default(['APT returned no additional information.']) }}"
+    - name: Check reboot requirement
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: reboot_status
-    - name: Podsumowanie
+    - name: Summary
       ansible.builtin.debug:
         msg:
-          Serwer: "{{ inventory_hostname }}"
-          Symulacja: "{{ ansible_check_mode }}"
-          Pakiety: "{{ packages }}"
-          Zmiany: "{{ upgrade_result.changed }}"
-          Wymagany_restart: "{{ reboot_status.stat.exists }}"
+          Server: "{{ inventory_hostname }}"
+          Preview: "{{ ansible_check_mode }}"
+          Packages: "{{ packages }}"
+          Changes: "{{ upgrade_result.changed }}"
+          Reboot_required: "{{ reboot_status.stat.exists }}"
