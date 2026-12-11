@@ -15,7 +15,7 @@ import uuid
 import sakura_console as core
 
 ID = r"[0-9]{8}T[0-9]{6}-[a-f0-9]{12}"
-UNIT = r"sakura-ansible-(?:daily|job-[a-f0-9]{12})\.(?:service|timer)"
+UNIT = r"sakura-ansible-(?:daily|backup|job-[a-f0-9]{12})\.(?:service|timer)"
 PART = r"[A-Za-z0-9_.-]{1,255}"
 MARKER = "# Managed by Sakura Ansible\n"
 DATA_DIRS = ("host_vars", "group_vars", "tasks", ".sakura-sudo-status")
@@ -69,7 +69,7 @@ def allowed(name):
     if rest[0] in DATA_DIRS:
         return True
     if rest[0] == ".sakura-automation":
-        return (rest == [".sakura-automation", "settings.json"] or
+        return (len(rest) == 2 and rest[1] in ("settings.json", "backup-policy.json") or
                 len(rest) == 3 and rest[1] in STATE_DIRS and rest[2].endswith(".json"))
     return False
 
@@ -183,9 +183,10 @@ def sources(store):
         if path.exists() or path.is_symlink():
             yield from walk(path)
     directory(store.base, private=True)
-    settings = store.base / "settings.json"
-    if settings.exists() or settings.is_symlink():
-        yield settings
+    for name in ("settings.json", "backup-policy.json"):
+        settings = store.base / name
+        if settings.exists() or settings.is_symlink():
+            yield settings
     for name in STATE_DIRS:
         path = store.base / name
         if path.exists() or path.is_symlink():
@@ -320,6 +321,8 @@ def restore(store, ident, destination):
             (dest / "sakura-inventory.py").symlink_to(core.REPO / "sakura-inventory.py")
             recovered = core.Store(dest)
             recovered.config()
+            from sakura_backup_policy import policy
+            policy(recovered)
             from sakura_smtp_vault import invoke
             for path in sorted((dest / "host_vars").glob("*/sakura-vault.yml")):
                 try:
@@ -357,7 +360,7 @@ def paused_timers(store):
             if state["ActiveState"] == "active":
                 active.append(name)
         else:
-            require(state.get("ActiveState") in ("inactive", "failed"), "A Sakura report is running: " + name)
+            require(state.get("ActiveState") in ("inactive", "failed"), A Sakura job is running:  + name)
     try:
         if active:
             core.systemctl("stop", *active)
@@ -420,4 +423,7 @@ def command(store, args):
                 print(ident + " | invalid manifest")
     elif args.backup_action == "verify":
         print("PASS: " + summary(verify(store, args.backup_id)))
+    else:
+        from sakura_backup_policy import command as policy_command
+        return policy_command(store, args)
     return 0
