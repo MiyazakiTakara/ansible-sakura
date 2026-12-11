@@ -31,6 +31,7 @@ import sakura_smtp_vault as smtp_vault
 import sakura_report_lifecycle as lifecycle
 import sakura_report_model as report_model
 import sakura_report_registry as report_registry
+import sakura_report_rules as report_rules
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
@@ -370,6 +371,7 @@ class Store:
         name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:12]
         path = self.history / (name + ".json")
         report_model.stamp(report, name)
+        report["assessment"] = report_rules.assessment(report)
         atomic_json(path, report)
         if cfg["smtp_host"]:
             self.deliver(path, report, cfg)

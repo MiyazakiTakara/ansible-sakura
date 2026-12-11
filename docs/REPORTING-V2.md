@@ -57,3 +57,30 @@ maintenance adapters retain their original format. The type contract does
 not independently authenticate measurements or establish completeness of
 arbitrary remote application configuration; trusted repository and managed
 hosts remain trust assumptions. No new schedules, UI, or mail format changes.
+
+
+## RF-03: advisory assessment snapshot
+
+New saved reports include an assessment with rules_version, per-run/host
+execution state and producer measurement status, findings and severity counts.
+Each finding references an existing event (run_id/event_index) or an
+application check (application_index/phase) where available. Recommendations
+are fixed text; no raw output or arbitrary remediation commands are copied.
+Legacy adapters without a producer status use NOT_RECORDED. NA is not an
+error; UNKNOWN is not a successful measurement. Missing/duplicate events and
+execution failures have their own findings. Failed executions can contain
+partial observations; these are not evidence of full coverage.
+
+Rules v1: disk/inode 75/90 percent, memory 85/95 percent, certificate
+30/7 days (expired critical). OOM, failed units, SSH/sudo risks, TLS failure,
+agent connectivity, integrity changes, stale heartbeat, Docker health,
+available/security/held updates and reboot requirement have explicit rules.
+A single CPU reading is not an alarm. The backup verification rule notes
+that checksum verification is not a restore test. Other registered checks
+retain producer WARNING/ERROR/UNKNOWN fallback findings. Findings are not
+incident deduplications, SLA estimates or historical comparisons.
+Thresholds are fixed in v1; validated per-host policy overrides are future
+work. The assessment is advisory, does not alter report.status, existing
+email rendering, mail delivery policy, preflight or execution permissions.
+It is stored once with the report; retries/resend preserve the snapshot.
+Old reports without assessment remain readable and are not rewritten.

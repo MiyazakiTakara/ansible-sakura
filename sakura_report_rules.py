@@ -1,0 +1,230 @@
+"""Deterministic, advisory findings over the versioned report (RF-03).
+
+Producer outcome, execution quality and risk severity are different concepts.
+Never authorize maintenance or change the legacy status/mail policy here.
+"""
+import re
+from collections import Counter
+from types import MappingProxyType
+
+from sakura_report_registry import CHECKS, STATES, validate_operation
+
+VERSION = 1
+LEVELS = ("critical", "high", "medium", "low", "info")
+THRESHOLDS = MappingProxyType({"disk": (75, 90), "inode": (75, 90),
+                               "memory": (85, 95), "tls": (30, 7)})
+
+
+def number(value):
+    return type(value) in (int, float) and -10**18 <= value <= 10**18
+
+
+def measure(findings, source, code, severity, recommendation, metric=None):
+    item = {**source, "rule_id": code, "severity": severity, "recommendation": recommendation}
+    if metric is not None:
+        item["metric"] = metric
+    findings.append(item)
+
+
+def metric_rules(findings, source, filename, kind, event):
+    """Use only the registered producer, never infer from arbitrary text."""
+    def add(code, level, action, key=None):
+        measure(findings, source, code, level, action, key)
+
+    def above(key, value, policy, code, action):
+        warn, high = THRESHOLDS[policy]
+        if number(value) and value >= warn:
+            add(code, "high" if value >= high else "medium", action, key)
+
+    if kind == "health":
+        above("root", event.get("root"), "disk", "disk.capacity",
+              "Review filesystem usage and growth; plan capacity or safe cleanup.")
+        return
+    if kind == "audit":
+        if number(event.get("ubuntu_security")) and event["ubuntu_security"] > 0:
+            add("updates.security", "high", "Review official Ubuntu security candidates and plan approved maintenance.", "ubuntu_security")
+        if number(event.get("symulacja_upgrade")) and event["symulacja_upgrade"] > 0:
+            add("updates.available", "medium", "Review simulated package changes and dependencies before approval.", "symulacja_upgrade")
+        elif number(event.get("kandydaci")) and event["kandydaci"] > 0:
+            held = event.get("held_candidates")
+            if type(held) is not int or held != event["kandydaci"]:
+                add("updates.unplanned", "medium", "Review candidates not included in the simulated upgrade.", "kandydaci")
+        if number(event.get("held_candidates")) and event["held_candidates"] > 0:
+            add("updates.held", "info", "Review existing package holds; do not remove them automatically.", "held_candidates")
+        if event.get("restart") is True:
+            add("system.reboot_required", "medium", "Plan an approved maintenance window; do not reboot automatically.", "restart")
+        return
+    if kind == "maintenance":
+        if event.get("reboot_required") is True:
+            add("system.reboot_required", "medium", "Review reboot requirements and schedule approved maintenance.", "reboot_required")
+        return
+    if kind == "package_delta":
+        if event.get("preview") is True and event.get("actual"):
+            add("maintenance.preview_changed", "critical", "Stop further maintenance and verify observed package state.", "actual")
+        return
+    if kind == "service":
+        if isinstance(event.get("status"), str) and not event["status"].endswith(": active"):
+            add("service.base_unhealthy", "high", "Verify the base service and review its status and logs.", "status")
+        return
+    if kind != "operations" or not validate_operation(filename, event):
+        return
+    m = event["metrics"]
+    if filename == "diagnostyka-rozszerzona.yml":
+        for key, value in sorted(m.items()):
+            if key.startswith("Disk percent "):
+                above(key, value, "disk", "disk.capacity", "Review filesystem usage and growth; plan capacity or safe cleanup.")
+            elif key.startswith("Inode percent "):
+                above(key, value, "inode", "disk.inodes", "Review inode consumption and file growth.")
+            elif key == "Memory used percent":
+                above(key, value, "memory", "memory.pressure", "Confirm sustained memory pressure, swap and process usage.")
+    if filename == "certyfikaty-audyt.yml":
+        for key, value in sorted(m.items()):
+            if key.endswith(" days remaining") and number(value) and value <= THRESHOLDS["tls"][0]:
+                add("tls.expiry", "critical" if value <= 0 else "high" if value <= THRESHOLDS["tls"][1] else "medium",
+                    "Verify certificate ownership and arrange renewal before expiry.", key)
+            elif value == "TLS verification or connection failed":
+                add("tls.probe_failed", "high", "Verify endpoint reachability, certificate chain and trust.", key)
+    if filename == "oom-audyt.yml" and m.get("OOM kills last 24h", 0) > 0:
+        add("memory.oom", "high", "Review OOM victims, kernel logs and memory limits.", "OOM kills last 24h")
+    if filename == "journal-audyt.yml" and m.get("Error records last 24h", 0) > 0:
+        add("logs.errors", "medium", "Review affected units and recurring journal errors.", "Error records last 24h")
+    if filename == "systemd-audyt.yml" and m.get("Failed services"):
+        add("service.failed_units", "high", "Identify failed units and assess their impact before restarting anything.", "Failed services")
+    if filename == "ssh-audyt.yml":
+        for key in ("permitrootlogin", "passwordauthentication", "permitemptypasswords"):
+            if m.get(key) == "yes":
+                add("ssh." + key, "high" if key != "passwordauthentication" else "medium",
+                    "Review the effective SSH policy and validate alternate access before any change.", key)
+    if filename == "sudo-audyt.yml":
+        if "UID zero accounts" in m and len(m["UID zero accounts"]) != 1:
+            add("sudo.uid_zero", "high", "Review accounts with UID zero and validate authorization.", "UID zero accounts")
+        if m.get("Unresolved accounts"):
+            add("sudo.unresolved", "medium", "Review unresolved sudo policy checks.", "Unresolved accounts")
+    if filename == "wazuh-agent-audyt.yml" and m.get("Manager connection") in ("disconnected", "pending"):
+        add("wazuh.agent_connection", "high", "Check agent connectivity, service and manager registration.", "Manager connection")
+    if filename == "konfiguracja-integralnosc.yml":
+        for key, value in sorted(m.items()):
+            if value == "Changed":
+                add("integrity.changed", "high", "Compare with the approved configuration and establish whether the change was authorized.", key)
+    if filename in ("moodle-diagnostyka.yml", "librenms-diagnostyka.yml"):
+        label = "Cron" if filename.startswith("moodle") else "Poller"
+        age, limit = label + " heartbeat age seconds", label + " heartbeat maximum age seconds"
+        if number(m.get(age)) and number(m.get(limit)) and m[age] > m[limit]:
+            add("application.stale_heartbeat", "high", "Verify the real successful-run marker and scheduled worker.", age)
+        if number(m.get(age)) and m[age] < 0:
+            add("application.clock_skew", "medium", "Verify the marker timestamp and system clock.", age)
+    if filename == "docker-diagnostyka.yml":
+        for key in ("Expected containers missing", "Expected containers not running", "Unhealthy or dead containers"):
+            if m.get(key):
+                add("docker.container_unhealthy", "high", "Review container state and health checks before taking action.", key)
+    if filename == "backup-weryfikacja.yml" and m.get("Restore test") == "Not performed":
+        add("backup.restore_unverified", "info", "Arrange an isolated restore test; checksum verification alone does not prove recoverability.", "Restore test")
+    # Service checks are emitted by explicit, registered producers.
+    for key, value in sorted(m.items()):
+        if key.startswith("Service ") and key != "Service checks" and value not in ("active", "unknown"):
+            add("service.expected_inactive", "high", "Review the expected unit and assess service impact.", key)
+
+
+def producer_finding(findings, source, status, specific):
+    if status == "UNKNOWN":
+        measure(findings, source, "measurement.incomplete", "medium",
+                "Review missing settings or unavailable measurements and repeat the check.")
+    elif status == "ERROR":
+        measure(findings, source, "check.error", "high",
+                "Review the failed diagnostic and its recorded evidence.")
+    elif status == "WARNING" and not specific:
+        measure(findings, source, "check.warning", "medium",
+                "Review the recorded warning and its scope.")
+
+
+def assessment(report):
+    """Compute one immutable snapshot; sources reference existing report data.
+
+    Never recalculate saved findings on delivery retry or historical display.
+    """
+    findings, checks = [], []
+    for index, run in enumerate(report["runs"], 1):
+        run_id = run.get("run_id", "run-" + str(index).zfill(4))
+        task = run["task"]
+        filename = run.get("playbook") or {"health": "diagnostyka.yml",
+                  "audit": "aktualizacje-audyt-szczegolowy.yml"}.get(task, task)
+        contract = CHECKS.get(filename)
+        events = run["events"]
+        summaries = [e["hosts"] for e in events if e["type"] == "stats"]
+        stats = summaries[0] if len(summaries) == 1 else {}
+        expected = set(run.get("expected_hosts", stats))
+        base = {"run_id": run_id, "check": filename, "host": None, "phase": "run"}
+        if run["rc"] or len(summaries) != 1 or not stats or expected != set(stats):
+            measure(findings, base, "execution.incomplete", "high",
+                    "Review execution failure, target coverage or timeout; repeat read-only checks when safe.")
+        host_events = {}
+        for pos, event in enumerate(events):
+            if event["type"] != "stats" and "host" in event:
+                host_events.setdefault(event["host"], []).append((pos, event))
+        hosts = expected | set(stats) | set(host_events)
+        for host in sorted(hosts):
+            source = {**base, "host": host}
+            per_host = host_events.get(host, [])
+            summary = stats.get(host, {})
+            valid_scope = "expected_hosts" not in run or host in expected
+            failed = (not summary or not valid_scope or
+                      any(summary.get(k) for k in ("failures", "unreachable", "ignored", "rescued")) or
+                      any(e["type"] in ("failure", "unreachable") for _, e in per_host))
+            execution = "failed" if failed else "partial" if run["rc"] or len(summaries) != 1 else "complete"
+            status = "UNKNOWN"
+            required = ()
+            if contract and contract.adapter in ("operations", "health", "audit", "maintenance", "package_delta"):
+                required = (contract.adapter,)
+                if contract.adapter == "package_delta":
+                    required += ("maintenance",)
+            measured = {kind: [(i, e) for i, e in per_host if e["type"] == kind] for kind in required}
+            complete = bool(required) and all(len(items) == 1 for items in measured.values())
+            if failed:
+                measure(findings, source, "execution.host_failed", "high",
+                        "Verify host reachability and Ansible execution; missing data is not a healthy result.")
+            if required and not complete:
+                measure(findings, source, "measurement.missing_or_ambiguous", "high",
+                        "Review missing or duplicate measurements; do not rely on this check.")
+            if complete and valid_scope:
+                if contract.adapter == "operations":
+                    pos, event = measured["operations"][0]
+                    if validate_operation(filename, event):
+                        status = event["status"]
+                        ref = {**source, "event_index": pos}
+                        before = len(findings)
+                        metric_rules(findings, ref, filename, "operations", event)
+                        producer_finding(findings, ref, status, len(findings) > before)
+                    else:
+                        measure(findings, source, "measurement.invalid", "high",
+                                "Review the measurement contract; no valid result is available.")
+                else:
+                    # Legacy callback fields are already filtered; no reconstructed
+                    # producer status is invented for adapters without a status.
+                    status = "NOT_RECORDED"
+                    for kind in required:
+                        pos, event = measured[kind][0]
+                        metric_rules(findings, {**source, "event_index": pos}, filename, kind, event)
+                    if contract.adapter == "health":
+                        for pos, event in per_host:
+                            if event["type"] == "service":
+                                metric_rules(findings, {**source, "event_index": pos}, filename, "service", event)
+                        if len([e for _, e in per_host if e["type"] == "service"]) != 3:
+                            measure(findings, source, "measurement.services_incomplete", "medium",
+                                    "Verify all three base service measurements.")
+            checks.append({**source, "execution": execution, "measurement_status": status})
+    for index, check in enumerate(report.get("application_checks", [])):
+        source = {"run_id": None, "check": check["playbook"], "host": check["host"],
+                  "phase": check["phase"], "application_index": index}
+        status = check["status"]
+        # These records include preflight configuration errors, not just probes.
+        checks.append({**source, "execution": "not_recorded", "measurement_status": status})
+        event = {"type": "operations", "host": check["host"], "status": status, "metrics": check.get("metrics", {})}
+        before = len(findings)
+        metric_rules(findings, source, check["playbook"], "operations", event)
+        producer_finding(findings, source, status, len(findings) > before)
+    if report["status"] == "BŁĄD" and not any(x["severity"] in ("high", "critical") for x in findings):
+        measure(findings, {"run_id": None, "check": None, "host": None, "phase": "report"},
+                "report.error", "high", "Review the report execution summary; the report did not complete successfully.")
+    counts = Counter(item["severity"] for item in findings)
+    return {"rules_version": VERSION, "checks": checks, "findings": findings,
+            "severity_counts": {level: counts[level] for level in LEVELS}}
