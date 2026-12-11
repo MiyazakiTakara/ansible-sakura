@@ -1,5 +1,5 @@
 ---
-- name: Kontrolowany restart zdalnych serwerow Ubuntu
+- name: Controlled reboot of remote Ubuntu servers
   hosts: "{{ target_hosts | default('test:&ubuntu') }}"
   gather_facts: true
   become: true
@@ -8,31 +8,31 @@
   vars:
     reboot_now: false
   tasks:
-    - name: Weryfikacja systemu
+    - name: Validate operating system
       ansible.builtin.assert:
         that:
           - ansible_facts.distribution == 'Ubuntu'
-    - name: Sprawdz znacznik restartu
+    - name: Check reboot-required marker
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: reboot_status
-    - name: Weryfikacja zgody i zdalnego celu
+    - name: Validate approval and remote target
       ansible.builtin.assert:
         that:
           - ('test' in group_names and 'production' not in group_names) or (allow_production | default(false) | bool)
           - (ansible_connection | default('ssh')) in ['ssh', 'paramiko']
           - (ansible_host | default(inventory_hostname)) not in ['localhost', '127.0.0.1', '::1']
-        fail_msg: "Restart wymaga zgody na produkcje i zdalnego polaczenia. Kontroler restartuj osobno."
+        fail_msg: "Reboot requires production approval and a remote connection. Reboot the controller separately."
       when: reboot_status.stat.exists and (reboot_now | bool) and not ansible_check_mode
 
-    - name: Sprawdz stan dpkg
+    - name: Check dpkg state
       ansible.builtin.command: dpkg --audit
       register: dpkg_before
       changed_when: false
       check_mode: false
       failed_when: dpkg_before.rc != 0 or (dpkg_before.stdout | trim | length > 0)
 
-    - name: Zapisz istniejace bledy uslug
+    - name: Capture existing service failures
       ansible.builtin.shell: |
         set -o pipefail
         systemctl --failed --type=service --no-legend --plain --no-pager | awk '{print $1}'
@@ -42,7 +42,7 @@
       changed_when: false
       check_mode: false
 
-    - name: Zapisz dzialajace uslugi infrastruktury
+    - name: Capture running infrastructure services
       ansible.builtin.shell: |
         set -o pipefail
         systemctl list-units --type=service --state=running --no-legend --plain --no-pager | awk '{print $1}'
@@ -52,19 +52,19 @@
       changed_when: false
       check_mode: false
 
-    - name: Wybierz uslugi do kontroli
+    - name: Select services to check
       ansible.builtin.set_fact:
         monitored_services: "{{ services_before.stdout_lines | select('match', '^(ssh|sshd|apache2|nginx|mysql|mariadb|postgresql.*|php.*-fpm|wazuh-.*|zabbix-.*|filebeat|fail2ban|docker|cron|open-vm-tools|redis-server|semaphore)\\.service$') | list }}"
 
-    - name: Restart i kontrola po restarcie
+    - name: Reboot and post-reboot checks
       when: reboot_status.stat.exists and (reboot_now | bool) and not ansible_check_mode
       block:
-        - name: Restart serwera
+        - name: Reboot server
           ansible.builtin.reboot:
             reboot_timeout: 600
             post_reboot_delay: 15
           register: reboot_result
-        - name: Sprawdz ponownie dzialajace uslugi
+        - name: Recheck running services
           ansible.builtin.command:
             argv: [systemctl, is-active, "{{ item }}"]
           loop: "{{ monitored_services }}"
@@ -73,12 +73,12 @@
           retries: 36
           delay: 5
           changed_when: false
-        - name: Sprawdz ponownie dpkg
+        - name: Recheck dpkg
           ansible.builtin.command: dpkg --audit
           register: dpkg_after
           changed_when: false
           failed_when: dpkg_after.rc != 0 or (dpkg_after.stdout | trim | length > 0)
-        - name: Sprawdz nowe bledy uslug
+        - name: Check for new service failures
           ansible.builtin.shell: |
             set -o pipefail
             systemctl --failed --type=service --no-legend --plain --no-pager | awk '{print $1}'
@@ -87,23 +87,23 @@
           register: failed_after
           changed_when: false
           failed_when: failed_after.rc != 0 or (failed_after.stdout_lines | difference(failed_before.stdout_lines) | length > 0)
-        - name: Potwierdz usuniecie znacznika restartu
+        - name: Confirm reboot-required marker was removed
           ansible.builtin.stat:
             path: /var/run/reboot-required
           register: reboot_after
-        - name: Sprawdz wynik restartu
+        - name: Validate reboot result
           ansible.builtin.assert:
             that:
               - not reboot_after.stat.exists
 
-    - name: Podsumowanie
+    - name: Summary
       ansible.builtin.debug:
         msg:
-          Serwer: "{{ inventory_hostname }}"
-          Restart_wymagany_przed: "{{ reboot_status.stat.exists }}"
-          Restart_wykonany: "{{ reboot_result.rebooted | default(false) }}"
-          Czas_restartu_s: "{{ reboot_result.elapsed | default(0) }}"
-          Uslugi_kontrolowane: "{{ monitored_services }}"
-          Bledy_uslug_przed: "{{ failed_before.stdout_lines }}"
-          Bledy_uslug_po: "{{ failed_after.stdout_lines | default([]) if (reboot_result.rebooted | default(false)) else 'NIE DOTYCZY' }}"
-          Restart_wymagany_po: "{{ reboot_after.stat.exists | default(reboot_status.stat.exists) }}"
+          Server: "{{ inventory_hostname }}"
+          Reboot_required_before: "{{ reboot_status.stat.exists }}"
+          Reboot_performed: "{{ reboot_result.rebooted | default(false) }}"
+          Reboot_seconds: "{{ reboot_result.elapsed | default(0) }}"
+          Checked_services: "{{ monitored_services }}"
+          Failed_services_before: "{{ failed_before.stdout_lines }}"
+          Failed_services_after: "{{ failed_after.stdout_lines | default([]) if (reboot_result.rebooted | default(false)) else 'NOT APPLICABLE' }}"
+          Reboot_required_after: "{{ reboot_after.stat.exists | default(reboot_status.stat.exists) }}"
