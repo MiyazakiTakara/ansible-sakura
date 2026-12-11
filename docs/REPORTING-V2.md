@@ -34,3 +34,26 @@ A missing measurement is not success. No new DB or web service for 1.0.
 Detailed authenticated web report views and links in email belong to 1.1.
 Historical comparison/trends and advanced exports follow 1.2+.
 Actual Apply/reboot acceptance at the Academy is deferred by owner decision.
+
+
+## RF-02: registry and typed metric contracts
+
+sakura_report_registry.py registers all 43 current top-level playbooks: 35
+operation-event producers (28 read-only, 7 controlled) and eight legacy
+adapters. The registry supplies the existing operation categories and exact
+13-item schedule allowlist without broadening execution authorization.
+Application readiness requirements and inventory applicability policies
+remain separate; RF-04 will use them when selecting profile scopes.
+
+New operation events are checked against the producing playbook's explicit
+field names, constrained dynamic keys (paths, services, endpoints), scalar
+types, bounds, and core required OK fields. Unknown keys, wrong types and
+incomplete OK payloads are rejected as whole events before report storage.
+The runner records a fixed error with the rejection count, never the rejected
+values; raw callback output is only transient in the existing private job
+directory. Contract revision is recorded in run metadata. Existing callback
+filtering/no_log remains in place. Historical files and legacy health/audit/
+maintenance adapters retain their original format. The type contract does
+not independently authenticate measurements or establish completeness of
+arbitrary remote application configuration; trusted repository and managed
+hosts remain trust assumptions. No new schedules, UI, or mail format changes.

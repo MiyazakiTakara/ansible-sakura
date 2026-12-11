@@ -11,6 +11,7 @@ import sakura_console as core
 import sakura_discovery as discovery
 import sakura_parameters as params
 import sakura_cli as cli
+import sakura_report_registry as registry
 
 
 def simulate(filename, cfg, responses, tools=()):
@@ -27,7 +28,9 @@ def simulate(filename, cfg, responses, tools=()):
          patch("sys.stdin", io.StringIO(json.dumps(cfg))), \
          contextlib.redirect_stdout(result):
         exec(compile(program, filename, "exec"), {})
-    return json.loads(result.getvalue())
+    measurement = json.loads(result.getvalue())
+    assert registry.validate_operation(filename, {"type": "operations", "host": "node", **measurement}), filename
+    return measurement
 
 
 class DiscoveryTests(unittest.TestCase):

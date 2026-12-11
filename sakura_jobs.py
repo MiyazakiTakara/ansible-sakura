@@ -13,21 +13,7 @@ from sakura_report_html import local_time
 PREFIX = "sakura-ansible-job-"
 KINDS = {"daily": "Daily report", "health": "Diagnostics", "audit": "Update audit"}
 # Only diagnostics already exercised on the fleet; new and mutating playbooks remain manual.
-REVIEWED_REPORTS = {
-    "diagnostyka-rozszerzona.yml": (),
-    "journal-audyt.yml": (),
-    "oom-audyt.yml": (),
-    "systemd-audyt.yml": (),
-    "ssh-audyt.yml": (),
-    "sudo-audyt.yml": (),
-    "porty-audyt.yml": (),
-    "wazuh-agent-audyt.yml": (),
-    "certyfikaty-audyt.yml": ("sakura_tls_targets",),
-    "nginx-diagnostyka.yml": ("sakura_nginx_url", "sakura_nginx_services"),
-    "mysql-diagnostyka.yml": ("sakura_mysql_services",),
-    "wazuh-diagnostyka.yml": ("sakura_wazuh_url", "sakura_wazuh_services"),
-    "glpi-diagnostyka.yml": ("sakura_glpi_url", "sakura_glpi_services"),
-}
+from sakura_report_registry import REVIEWED_REPORTS
 KINDS.update({filename: filename for filename in REVIEWED_REPORTS})
 
 DAYS = {"daily": "*-*-*", "weekdays": "Mon..Fri *-*-*", "weekly": "Mon *-*-*"}
