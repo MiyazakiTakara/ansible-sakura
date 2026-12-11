@@ -129,3 +129,28 @@ composite profile is neutral; UNKNOWN is still a warning and missing
 measurements are errors. No applicable checks is reported explicitly, never
 a healthy result for an empty profile. Plan output is prospective; actual
 playbook host resolution is verified immediately before every execution.
+
+
+## RF-05: custom profiles and opt-in scheduling
+
+Custom IDs use custom- plus lowercase letters, digits and hyphens. Definitions
+are private JSON under .sakura-automation/profiles, outside the repository.
+The allowlist is RF-04's explicit diagnostic library. Creating or editing
+does not run any check. Edit/delete is blocked while any saved job references
+the profile, including disabled jobs. Historical report snapshots remain.
+CLI and the Report history / Report profiles menu support list, create,
+inspect, edit, delete, plan and manual run (local or email).
+
+Schedules accept --profile instead of --playbook, and the TUI offers
+Add profile job. They use the existing job/timer lifecycle and unattended SSH
+key. Only the original 13 reviewed checks plus base diagnostics are eligible
+for scheduled profiles. The routine built-in contains five reviewed checks;
+comprehensive and updates remain manual-only. Scheduled profiles require all
+selected checks to apply to all selected hosts, with existing required
+parameter validation. No skipped host/check pair is accepted for scheduling.
+Activation runs an actual unattended profile, validates coverage and
+measurement completeness, and revalidates the job and plan before installing
+units. A schedule uses a 30-minute execution budget (each run at most 900s);
+local validation, shutdown and SMTP may consume additional time within the
+existing 40-minute systemd service limit. Runtime scope is revalidated.
+No timers are created or enabled by an upgrade. Existing jobs are unchanged.

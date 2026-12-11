@@ -187,6 +187,24 @@ def main():
                    stdout=subprocess.DEVNULL)
     print("PASS: generated systemd service and timer syntax")
     jobs.job_path(store, job["id"]).unlink()
+    invoke(api, root, "reports", "create", "custom-lab", "--title", "Lab composite",
+           "--checks", "oom-audyt.yml", "journal-audyt.yml")
+    profile_job = dict(job, id="abcdef012345", name="Lab composite", task="profile-custom-lab")
+    jobs.save_job(store, profile_job)
+    composite = jobs.run_job(store, profile_job, unattended=True)
+    check(composite["status"] != "BŁĄD" and len(composite["runs"]) == 2,
+          "Unattended composite failed")
+    check(all(r["rc"] == 0 and r["expected_hosts"] == ["lab-renamed"] for r in composite["runs"]),
+          "Unattended composite coverage failed")
+    check(composite["profile"]["id"] == "custom-lab", "Wrong saved profile")
+    with patch.object(Path, "home", return_value=fake_home), patch.object(core, "systemctl"):
+        jobs.install_job(store, profile_job)
+        unit_paths = jobs.unit_paths(profile_job)
+    subprocess.run(["systemd-analyze", "verify", *map(str, unit_paths)], check=True,
+                   stdout=subprocess.DEVNULL)
+    jobs.job_path(store, profile_job["id"]).unlink()
+    invoke(api, root, "reports", "delete", "custom-lab", "--confirm", "DELETE")
+    print("PASS: custom profile, actual unattended composite diagnostics and unit syntax")
     invoke(api, root, "server", "remove", "lab-renamed", "--confirm", "REMOVE")
     check(api.vault_path("lab-renamed").read_text() == ciphertext, "Removal lost Vault")
     check(not api.load()[2], "Removed alias still in inventory")

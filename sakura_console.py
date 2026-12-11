@@ -391,8 +391,9 @@ class Store:
         return report
 
     def run_one(self, name, cfg, unattended, target=None, *, playbook=None, extra_args=(), progress=None, timeout=None):
-        if timeout is not None and (playbook is None or progress is not None or not 1 <= timeout <= 3600):
-            raise ValueError('Explicit timeout is only supported for manual runs without progress.')
+        if timeout is not None and (progress is not None or not 1 <= timeout <= 3600 or
+                (playbook is None and (name not in REVIEWED_REPORTS and name != "health" or not target or timeout > 900))):
+            raise ValueError("Invalid execution timeout.")
         if playbook is not None:
             if unattended or not target or playbook not in dict(playbook_choices()):
                 raise ValueError("Manual execution requires a repository playbook and an explicit target.")
@@ -445,7 +446,7 @@ class Store:
             note = ""
             try:
                 rc = (wait_with_progress(proc, progress_file, progress)
-                      if progress is not None else proc.wait(timeout=900 if playbook is None else timeout))
+                      if progress is not None else proc.wait(timeout=900 if playbook is None and timeout is None else timeout))
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 os.killpg(proc.pid, signal.SIGTERM)
                 try:
@@ -709,10 +710,8 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                     hint = "Scheduled diagnostics and audits. No installs or reboots."
                 elif tab == "Report history":
                     paths = store.reports()
-                    options = [report_label(store.load_report(p)) for p in paths]
-                    if not options:
-                        options = ["Go to schedules"]
-                    hint = f"Saved reports: {len(paths)}" if paths else "No reports. Run a playbook."
+                    options = ["Report profiles"] + [report_label(store.load_report(p)) for p in paths]
+                    hint = f"Saved reports: {len(paths)}"
                 else:
                     options = settings_options(cfg)
                     hint = "Local configuration, outside the repository."
@@ -751,11 +750,11 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                 else:
                     schedule_action(ui, store, selected)
             elif tab == "Report history":
-                if paths:
-                    history_action(ui, store, paths[selected])
+                if selected == 0:
+                    from sakura_profiles_tui import profiles_ui
+                    profiles_ui(ui, store, lambda screen, report: report_view(screen, report, render))
                 else:
-                    active = TABS.index("Schedules")
-                    selected = 0
+                    history_action(ui, store, paths[selected - 1])
             else:
                 if selected in (0, 2):
                     with store.lock():
@@ -782,7 +781,8 @@ def main():
     store = Store(args.root)
     if args.scheduled_job:
         job = load_job(store, args.scheduled_job)
-        report = store.run(job["task"], unattended=True, target=job["target"], title=job["name"])
+        from sakura_jobs import run_job
+        report = run_job(store, job, unattended=True)
     else:
         report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
     print(display_title(report["title"]), display_status(report["status"]), display_delivery(report["delivery"]["status"]))

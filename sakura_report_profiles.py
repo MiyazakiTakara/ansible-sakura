@@ -6,8 +6,10 @@ No arbitrary playbook, extra variables, Apply, timer installation or implicit ma
 from types import MappingProxyType
 import re
 import subprocess
+import time
 
-from sakura_report_registry import OPERATIONS_READ_ONLY
+from sakura_report_registry import OPERATIONS_READ_ONLY, REVIEWED_REPORTS
+import sakura_custom_profiles as custom
 
 VERSION = 1
 HEALTH = ("diagnostyka.yml", "diagnostyka-rozszerzona.yml", "oom-audyt.yml",
@@ -28,18 +30,32 @@ PROFILES = MappingProxyType({
     "backup": ("Backup verification", BACKUP),
     "comprehensive": ("Comprehensive infrastructure report", HEALTH + SECURITY + APPLICATIONS + BACKUP),
     "updates": ("Ubuntu update audit (refresh APT metadata)", UPDATES),
+    "routine": ("Routine reviewed diagnostics", ("diagnostyka-rozszerzona.yml",
+                "oom-audyt.yml", "systemd-audyt.yml", "journal-audyt.yml", "wazuh-agent-audyt.yml")),
 })
 ALLOWED = frozenset(HEALTH + SECURITY + APPLICATIONS + BACKUP + UPDATES)
 OPTIONAL = frozenset(APPLICATIONS + BACKUP)
 TASK_NAMES = {"diagnostyka.yml": "health", UPDATES[0]: "audit"}
 MAX_RUNS = 512
 RUN_TIMEOUT = 900
+SCHEDULE_BUDGET = 1800
+SCHEDULE_ALLOWED = frozenset(REVIEWED_REPORTS) | {"diagnostyka.yml"}
 
 
-def validated_definition(name):
-    if not isinstance(name, str) or name not in PROFILES:
+def definitions(store):
+    return {**PROFILES, **{r["id"]: (r["title"], tuple(r["checks"])) for r in custom.list_custom(store)}}
+
+
+def validated_definition(name, store=None):
+    if not custom.valid_id(name):
         raise ValueError("Unknown report profile.")
-    title, checks = PROFILES[name]
+    if name in PROFILES:
+        title, checks = PROFILES[name]
+    elif store is not None and re.fullmatch(custom.CUSTOM_ID, name):
+        rec = custom.load(store, name)
+        title, checks = rec["title"], tuple(rec["checks"])
+    else:
+        raise ValueError("Unknown report profile.")
     if (not checks or len(set(checks)) != len(checks) or not set(checks) <= ALLOWED
             or not set(checks) <= OPERATIONS_READ_ONLY | {"diagnostyka.yml", UPDATES[0]}):
         raise ValueError("Unsafe report profile definition.")
@@ -52,7 +68,7 @@ def plan(store, name, target):
     from sakura_jobs import TARGET, playbook_choices
     from sakura_playbooks import modes
 
-    title, checks = validated_definition(name)
+    title, checks = validated_definition(name, store)
     if not isinstance(target, str) or not re.fullmatch(TARGET, target):
         raise ValueError("Choose one inventory host or group.")
     selected = target_hosts(store, target)
@@ -95,6 +111,21 @@ def plan(store, name, target):
             "refreshes_apt_metadata": UPDATES[0] in checks}
 
 
+def schedule_plan(store, name, target):
+    from sakura_jobs import selected_hosts
+    _, checks = validated_definition(name, store)
+    if not set(checks) <= SCHEDULE_ALLOWED:
+        raise ValueError("Profile contains checks not yet approved for unattended execution.")
+    planned = plan(store, name, target)
+    if planned["skipped"] or planned["uncovered_hosts"] or not planned["entries"]:
+        raise ValueError("Scheduled profiles require all chosen checks to apply to every selected host.")
+    for entry in planned["entries"]:
+        task = TASK_NAMES.get(entry["check"], entry["check"])
+        if selected_hosts(store, task, entry["target"]) != set(entry["expected_hosts"]):
+            raise ValueError("Scheduled profile scope changed.")
+    return planned
+
+
 def unexecuted(entry, note):
     return {"task": TASK_NAMES.get(entry["check"], entry["check"]), "playbook": entry["check"],
             "target": entry["target"], "expected_hosts": entry["expected_hosts"],
@@ -125,7 +156,8 @@ def verify_result(result, entry):
     return unexpected
 
 
-def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=None):
+def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=None,
+            job=None, unattended=False):
     """Execute a fresh or explicitly reviewed plan; save exactly one report.
 
     Scope and applicability are revalidated before each run. A timeout,
@@ -135,12 +167,35 @@ def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=
     from sakura_console import now, run_status
     from sakura_cli import target_hosts, group_hosts, configured_checks
     from sakura_playbooks import manual_scope, manual_arguments
+    from sakura_jobs import load_job, selected_hosts
+    from sakura_console import check_key
 
+    if unattended and job is None:
+        raise ValueError("Unattended profile execution requires a saved schedule.")
     with store.lock():
-        planned = plan(store, name, target)
-        if confirmed_plan is not None and planned != confirmed_plan:
-            raise ValueError("Profile scope changed since review; inspect a new plan.")
         started, cfg = now(), store.config()
+        deadline = time.monotonic() + SCHEDULE_BUDGET if job is not None else None
+        try:
+            if job is not None:
+                if (load_job(store, job["id"]) != job or job["task"] != "profile-" + name
+                        or job["target"] != target):
+                    raise ValueError("Schedule changed.")
+                if unattended:
+                    check_key(cfg)
+                planned = schedule_plan(store, name, target)
+            else:
+                planned = plan(store, name, target)
+            if confirmed_plan is not None and planned != confirmed_plan:
+                raise ValueError("Profile scope changed since review; inspect a new plan.")
+        except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
+            if job is None or confirmed_plan is not None:
+                raise
+            report = {"title": job["name"], "target": target, "started": started,
+                      "finished": now(), "status": "BŁĄD", "runs": [],
+                      "delivery": {"status": "Nie wysłano"}}
+            report["runs"].append({"task": job["task"], "rc": 1, "events": [],
+                                   "note": "Scheduled profile validation failed; no checks executed."})
+            return store.save_report(report, cfg if notify else {**cfg, "smtp_host": ""})
         runs, stop = [], None
         selected = set(planned["expected_hosts"])
         applicable = {check: {host for entry in planned["entries"] if entry["check"] == check
@@ -161,7 +216,13 @@ def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=
                     raise ValueError("Application applicability changed.")
                 if check in UPDATES and (selected & group_hosts(store, "ubuntu")) != applicable[check]:
                     raise ValueError("Ubuntu scope changed.")
-                if manual_scope(store, check, scope, "Run report") != expected:
+                if job is not None:
+                    if (load_job(store, job["id"]) != job or
+                            validated_definition(name, store) != (planned["title"], tuple(planned["checks"]))):
+                        raise ValueError("Scheduled profile definition changed.")
+                    if selected_hosts(store, TASK_NAMES.get(check, check), scope) != expected:
+                        raise ValueError("Scheduled check scope changed.")
+                elif manual_scope(store, check, scope, "Run report") != expected:
                     raise ValueError("Playbook scope changed.")
             except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
                 stop = "Scope or applicability validation failed; further checks not run."
@@ -172,10 +233,19 @@ def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=
                 runs.append(unexecuted(entry, stop))
                 continue
             try:
-                result = store.run_one(TASK_NAMES.get(check, check), cfg, False,
-                                       target=scope, playbook=check,
-                                       extra_args=manual_arguments(check, "Run report"),
-                                       timeout=RUN_TIMEOUT)
+                task = TASK_NAMES.get(check, check)
+                if job is not None:
+                    remaining = int(deadline - time.monotonic())
+                    if remaining < 1:
+                        stop = "Scheduled profile time budget exhausted; further checks not run."
+                        runs.append(unexecuted(entry, stop))
+                        continue
+                    result = store.run_one(task, cfg, unattended, target=scope,
+                                           timeout=min(RUN_TIMEOUT, remaining))
+                else:
+                    result = store.run_one(task, cfg, False, target=scope, playbook=check,
+                                           extra_args=manual_arguments(check, "Run report"),
+                                           timeout=RUN_TIMEOUT)
                 result["playbook"] = check
                 result["task"] = TASK_NAMES.get(check, check)
                 if verify_result(result, entry):
@@ -192,7 +262,7 @@ def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=
                 result["not_run"] = False
             runs.append(result)
         status = run_status(runs, profile=planned)
-        report = {"title": planned["title"], "target": target, "started": started,
+        report = {"title": job["name"] if job else planned["title"], "target": target, "started": started,
                   "finished": now(), "runs": runs, "status": status, "profile": planned,
                   "delivery": {"status": "Nie wysłano"}}
         return store.save_report(report, cfg if notify else {**cfg, "smtp_host": ""})

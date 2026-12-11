@@ -363,3 +363,22 @@ includes health, security and explicitly configured application/backup checks,
 not package updates. The separate updates profile refreshes Ubuntu APT
 metadata only; it never installs packages. No profiles enable timers yet.
 See [reporting framework](docs/REPORTING-V2.md) for scope and limitations.
+
+
+### Custom profiles and schedules
+
+```bash
+sakura reports checks
+sakura reports create custom-morning --title "Morning diagnostics" --checks oom-audyt.yml journal-audyt.yml
+sakura reports show custom-morning
+sakura reports plan custom-morning --target linux
+sakura createtask --name "Morning diagnostics" --profile custom-morning --target linux --frequency daily --time 07:00
+sakura enabletask "Morning diagnostics"
+```
+
+Creating a profile or job never starts a timer. Enabling tests unattended
+execution first. Only previously reviewed diagnostics can be scheduled,
+including the built-in routine profile; comprehensive and updates remain
+manual. All scheduled checks must apply to every selected host. To edit or
+delete a custom profile, first remove or change every referencing job.
+In TUI open Report history / Report profiles or Schedules / Custom schedules.
