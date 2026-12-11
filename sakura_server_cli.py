@@ -5,6 +5,7 @@ import sys
 import tempfile
 
 import sakura_jobs as jobs
+from sakura_language import access_label
 
 
 def require(condition, message):
@@ -173,10 +174,10 @@ def command(store, api, args):
                 print("  " + label + ": " + (value if isinstance(value, str) and
                       re.fullmatch(r"[A-Za-z0-9_.:@-]{1,253}", value) else "(unset or hidden)"))
             vault, result, _ = api.sudo_status(alias, rec)
-            print("  Vault: " + vault + " | sudo: " + result)
+            print("  Vault: " + access_label(vault) + " | sudo: " + access_label(result))
         elif action == "test":
             ssh, sudo = api.test_host_access(alias, rec)
-            print(alias + " | SSH: " + ssh + " | sudo: " + sudo)
+            print(alias + " | SSH: " + access_label(ssh) + " | sudo: " + access_label(sudo))
             from sakura_ssh_access import status
             auto_ssh, auto_sudo = status(api, alias, rec)
             print("  Automation SSH: " + auto_ssh + " | sudo: " + auto_sudo)
