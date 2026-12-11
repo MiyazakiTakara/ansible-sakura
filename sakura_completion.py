@@ -65,6 +65,10 @@ def candidates(root, api, parser, words, index):
         if last in ("--target", "--limit") and action.dest == "target":
             hosts, groups = inventory()
             return hosts + groups
+        if last == "--profile":
+            from sakura_report_profiles import PROFILES
+            from sakura_custom_profiles import local_ids
+            return list(PROFILES) + local_ids(root)
         if last == "--playbook":
             return playbooks(path[:1] in (["createtask"], ["edittask"]))
         if action.nargs != 0:
@@ -95,9 +99,10 @@ def candidates(root, api, parser, words, index):
         return ["bash"]
     if path == ["run"] and count == 0:
         return playbooks()
-    if path in (["reports", "plan"], ["reports", "run"]) and count == 0:
+    if len(path) == 2 and path[0] == "reports" and path[1] in ("plan", "run", "show", "edit", "delete") and count == 0:
         from sakura_report_profiles import PROFILES
-        return list(PROFILES)
+        from sakura_custom_profiles import local_ids
+        return ([] if path[1] in ("edit", "delete") else list(PROFILES)) + local_ids(root)
     if path[:1] in (["runtask"], ["edittask"], ["enabletask"], ["disabletask"], ["deletetask"]) and count == 0:
         return task_ids()
     if path[:1] == ["server"] and len(path) == 2 and path[1] != "add" and count == 0:

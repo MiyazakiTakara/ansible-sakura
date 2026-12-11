@@ -139,7 +139,7 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] RF-02: rejestr kontroli, schematy metryk i adaptery istniejących playbooków (odbiór CI i kontrolera osobno).
 - [x] RF-03: jawne reguły oceny, klasyfikacja i rekomendacje (odbiór CI i kontrolera osobno).
 - [x] RF-04: profile wielosekcyjne, agregacja i kompletność pomiarów (odbiór CI i kontrolera osobno).
-- [ ] RF-05: CLI/TUI, harmonogramy profili i zgodność dotychczasowych maili.
+- [x] RF-05: CLI/TUI, harmonogramy profili i zgodność dotychczasowych maili (odbiór CI i kontrolera osobno).
 - [ ] RF-06: testy migracji, odtwarzania, odbiór i dokumentacja 1.0.
 
 Plan: docs/REPORTING-V2.md. Panel WWW i link do konkretnego szczegółowego

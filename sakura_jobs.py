@@ -22,11 +22,22 @@ IDENT = r"[a-f0-9]{12}"
 TARGET = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}"
 
 
+def profile_name(task):
+    from sakura_custom_profiles import PROFILE_ID
+    if isinstance(task, str) and re.fullmatch("profile-" + PROFILE_ID, task):
+        return task[len("profile-"):]
+    return None
+
+
+def task_label(task):
+    return "Profile: " + profile_name(task) if profile_name(task) else KINDS[task]
+
+
 def validate(job):
     from sakura_console import valid_time
     if not re.fullmatch(IDENT, job["id"]):
         raise ValueError("Invalid job ID.")
-    if job["task"] not in KINDS or job["frequency"] not in DAYS:
+    if (job["task"] not in KINDS and not profile_name(job["task"])) or job["frequency"] not in DAYS:
         raise ValueError("Invalid task or frequency.")
     if not re.fullmatch(TARGET, job["target"]):
         raise ValueError("Choose one inventory host or group.")
@@ -88,6 +99,9 @@ def inventory_targets(store):
 
 
 def selected_hosts(store, task, target):
+    if profile_name(task):
+        from sakura_report_profiles import schedule_plan
+        return set(schedule_plan(store, profile_name(task), target)["expected_hosts"])
     if task not in KINDS or not re.fullmatch(TARGET, target):
         raise ValueError("Invalid task or inventory target.")
     groups, hosts = inventory_targets(store)
@@ -198,6 +212,15 @@ def install_job(store, job):
     systemctl("daemon-reload")
 
 
+def run_job(store, job, unattended=False, confirmed_plan=None):
+    name = profile_name(job["task"])
+    if name:
+        from sakura_report_profiles import execute
+        return execute(store, name, job["target"], notify=True, job=job,
+                       unattended=unattended, confirmed_plan=confirmed_plan)
+    return store.run(job["task"], unattended=unattended, target=job["target"], title=job["name"])
+
+
 def enable_job(store, job):
     from sakura_console import check_key, systemctl
     assert_disabled(job)
@@ -206,17 +229,31 @@ def enable_job(store, job):
                        text=True, capture_output=True, timeout=10)
     if p.returncode or p.stdout.strip() != "yes":
         raise ValueError("Enable user linger before scheduling jobs.")
-    expected = selected_hosts(store, job["task"], job["target"])
-    report = store.run(job["task"], unattended=True, target=job["target"], title=job["name"])
+    profile = profile_name(job["task"])
+    planned = None
+    if profile:
+        from sakura_report_profiles import schedule_plan
+        planned = schedule_plan(store, profile, job["target"])
+        expected = set(planned["expected_hosts"])
+    else:
+        expected = selected_hosts(store, job["task"], job["target"])
+    report = run_job(store, job, unattended=True, confirmed_plan=planned)
     if report["status"] in ("BŁĄD", "ERROR"):
         raise ValueError("Unattended test failed. See Report history.")
+    if profile and (report.get("profile") != planned or len(report["runs"]) != len(planned["entries"])):
+        raise ValueError("Unattended profile test did not match the reviewed plan.")
     for run in report["runs"]:
         found = {host for event in run["events"] if event["type"] == "stats" for host in event["hosts"]}
         if expected != found:
             raise ValueError("Unattended test did not cover exactly the selected hosts.")
+    if profile and any(c["measurement_status"] == "UNKNOWN" or c["execution"] != "complete"
+                       for c in report["assessment"]["checks"]):
+        raise ValueError("Unattended profile test has incomplete measurements. See Report history.")
     with store.lock():
         if load_job(store, job["id"]) != job or selected_hosts(store, job["task"], job["target"]) != expected:
             raise ValueError("Schedule or inventory changed during unattended test. Review and retry.")
+        if profile and schedule_plan(store, profile, job["target"]) != planned:
+            raise ValueError("Profile plan changed during unattended test.")
         assert_disabled(job)
         install_job(store, job)
     try:
@@ -272,14 +309,19 @@ def choose_playbook(ui, previous=None):
         start = index
 
 
-def edit_job(ui, store, old=None):
+def edit_job(ui, store, old=None, profile=None):
     old = old or {}
     groups, hosts = inventory_targets(store)
     targets = [("Group: " + x, x) for x in groups] + [("Host: " + x, x) for x in hosts]
     if not targets:
         raise ValueError("No selectable inventory targets.")
     name = ui.input("Job", "Name", old.get("name", ""))
-    task = choose_playbook(ui, old.get("task"))
+    if profile is not None:
+        task = "profile-" + profile
+    elif profile_name(old.get("task")):
+        task = old["task"]
+    else:
+        task = choose_playbook(ui, old.get("task"))
     target = targets[ui.menu("Target", [x[0] for x in targets],
                             start=next((i for i, x in enumerate(targets) if x[1] == old.get("target")), 0))][1]
     frequency = list(DAYS)[ui.menu("Frequency", ["Every day", "Monday–Friday", "Every Monday"],
@@ -334,22 +376,32 @@ def jobs_ui(ui, store, show_report):
     from sakura_console import systemctl
     while True:
         items = jobs(store)
-        index = ui.menu("Custom schedules", ["Add job"] +
+        index = ui.menu("Custom schedules", ["Add playbook job", "Add profile job"] +
                         [job_label(j) for j in items] + ["Back"])
         if index == 0:
             edit_job(ui, store)
             continue
-        if index > len(items):
+        if index == 1:
+            from sakura_report_profiles import definitions, SCHEDULE_ALLOWED
+            names = [name for name, (_, checks) in definitions(store).items()
+                     if set(checks) <= SCHEDULE_ALLOWED]
+            if not names:
+                ui.message("Profile schedules", "No approved profiles. Create a profile in Report history.")
+                continue
+            name = names[ui.menu("Choose report profile", names)]
+            edit_job(ui, store, profile=name)
+            continue
+        if index > len(items) + 1:
             return
-        job = items[index-1]
+        job = items[index-2]
         unit = unit_name(job)
         action = ui.menu(job["name"], ["Run now", "Schedule status", "Enable schedule",
                                       "Disable schedule", "Edit job", "Delete job", "Back"],
-                         hint=f'{KINDS[job["task"]]} | {job["target"]} | {job["time"]} Europe/Warsaw')
+                         hint=f'{task_label(job["task"])} | {job["target"]} | {job["time"]} Europe/Warsaw')
         if action == 0:
             selected_hosts(store, job["task"], job["target"])
             ui.busy("Running report...")
-            show_report(ui, store.run(job["task"], target=job["target"], title=job["name"]))
+            show_report(ui, run_job(store, job))
         elif action == 1:
             ui.message("Schedule status", readable_status(unit))
         elif action == 2:

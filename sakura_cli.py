@@ -390,7 +390,7 @@ def scheduled_kind(filename):
 
 def show_task(store, job):
     state, detail = timer_summary(jobs.unit_name(job))
-    filename = core.TASKS[job["task"]][1] or "daily"
+    filename = jobs.task_label(job["task"]) if jobs.profile_name(job["task"]) else core.TASKS[job["task"]][1] or "daily"
     emit(f'{job["id"]} | {job["name"]} | {filename} | {job["target"]} | '
          f'{job["frequency"]} {job["time"]} | {state}: {detail}')
 
@@ -405,6 +405,8 @@ def edit_task(store, args, old=None):
             new[key] = value
     if args.playbook:
         new["task"] = scheduled_kind(args.playbook)
+    if getattr(args, "profile", None):
+        new["task"] = "profile-" + args.profile
     jobs.validate(new)
     if any(job["name"] == new["name"] and job["id"] != new["id"] for job in jobs.jobs(store)):
         raise ValueError("Task name already exists.")
@@ -485,13 +487,24 @@ def parser():
     actions.add_parser("retry", help="retry a bounded batch of due, safe mail failures")
     history = sub.add_parser("history", help="list recent report summaries")
     history.add_argument("--limit", type=int, default=10)
-    from sakura_report_profiles import PROFILES
-    profiles = sub.add_parser("reports", help="list, plan and run built-in report profiles")
+    from sakura_report_profiles import ALLOWED
+    profiles = sub.add_parser("reports", help="manage, plan and run report profiles")
     profile_actions = profiles.add_subparsers(dest="profile_action", required=True)
-    profile_actions.add_parser("list", help="list built-in profiles")
+    profile_actions.add_parser("list", help="list built-in and custom profiles")
+    profile_actions.add_parser("checks", help="list available checks and schedule eligibility")
+    show_profile = profile_actions.add_parser("show", help="show profile checks")
+    show_profile.add_argument("profile")
+    for action in ("create", "edit"):
+        item = profile_actions.add_parser(action)
+        item.add_argument("profile")
+        item.add_argument("--title", required=action == "create")
+        item.add_argument("--checks", nargs="+", choices=sorted(ALLOWED), required=action == "create")
+    remove_profile = profile_actions.add_parser("delete")
+    remove_profile.add_argument("profile")
+    remove_profile.add_argument("--confirm", choices=["DELETE"], required=True)
     for action in ("plan", "run"):
         profile = profile_actions.add_parser(action)
-        profile.add_argument("profile", choices=list(PROFILES))
+        profile.add_argument("profile")
         profile.add_argument("--target", required=True)
         if action == "run":
             profile.add_argument("--mail", action="store_true", help="send one saved report")
@@ -519,14 +532,18 @@ def parser():
     run.add_argument("--mail", action="store_true", help="send the saved report through configured SMTP")
     create = sub.add_parser("createtask", help="save a disabled reporting schedule")
     create.add_argument("--name", required=True)
-    create.add_argument("--playbook", required=True)
+    selection = create.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--playbook")
+    selection.add_argument("--profile")
     create.add_argument("--target", required=True)
     create.add_argument("--frequency", choices=list(jobs.DAYS), default="daily")
     create.add_argument("--time", default="07:00")
     edit = sub.add_parser("edittask", help="edit a disabled reporting schedule")
     edit.add_argument("task")
     edit.add_argument("--name")
-    edit.add_argument("--playbook")
+    selection = edit.add_mutually_exclusive_group()
+    selection.add_argument("--playbook")
+    selection.add_argument("--profile")
     edit.add_argument("--target")
     edit.add_argument("--frequency", choices=list(jobs.DAYS))
     edit.add_argument("--time")
@@ -608,13 +625,37 @@ def main(root, inventory_api, argv=None):
         from sakura_maintenance_gate import preflight
         return preflight(store, args.target)
     if args.command == "reports":
-        from sakura_report_profiles import PROFILES, plan, execute
-        if args.profile_action == "list":
-            for name, (title, checks) in PROFILES.items():
-                emit(f"{name} | {title} | {len(checks)} checks")
+        import sakura_report_profiles as profiles
+        import sakura_custom_profiles as custom
+        action = args.profile_action
+        if action == "list":
+            for name, (title, checks) in profiles.definitions(store).items():
+                emit(f"{name} | {title} | {len(checks)} checks | " +
+                     ("schedule eligible" if set(checks) <= profiles.SCHEDULE_ALLOWED else "manual only"))
+            return 0
+        if action == "checks":
+            for name in sorted(profiles.ALLOWED):
+                emit(name + " | " + ("schedule eligible" if name in profiles.SCHEDULE_ALLOWED else "manual only"))
+            return 0
+        if action == "show":
+            title, checks = profiles.validated_definition(args.profile, store)
+            emit(title)
+            for name in checks:
+                emit(name)
+            return 0
+        if action in ("create", "edit", "delete"):
+            with store.lock():
+                old = custom.load(store, args.profile) if action != "create" else None
+                if action == "delete":
+                    custom.delete(store, args.profile, old)
+                    emit("Profile deleted; reports retained.")
+                else:
+                    custom.save(store, args.profile, args.title if args.title is not None else old["title"],
+                                args.checks if args.checks is not None else old["checks"], previous=old)
+                    emit("Profile saved; no schedule was started.")
             return 0
         with store.lock():
-            planned = plan(store, args.profile, args.target)
+            planned = profiles.plan(store, args.profile, args.target)
         emit("Profile: " + planned["id"] + " | Target: " + planned["target"])
         if planned["refreshes_apt_metadata"]:
             emit("APT metadata refresh only; no package installation.")
@@ -624,7 +665,7 @@ def main(root, inventory_api, argv=None):
             emit("SKIP " + item["host"] + " | " + item["check"] + " | " + item["reason"])
         if args.profile_action == "plan":
             return 0
-        report = execute(store, args.profile, args.target, notify=args.mail, confirmed_plan=planned,
+        report = profiles.execute(store, args.profile, args.target, notify=args.mail, confirmed_plan=planned,
                          progress=lambda check, scope: emit("RUN " + check + " / " + scope))
         for line in core.render(report).splitlines():
             emit(line)
@@ -697,7 +738,7 @@ def main(root, inventory_api, argv=None):
     elif args.command == "runtask":
         job = resolve_job(store, args.task)
         jobs.selected_hosts(store, job["task"], job["target"])
-        report = store.run(job["task"], target=job["target"], title=job["name"])
+        report = jobs.run_job(store, job)
         for line in core.render(report).splitlines():
             emit(line)
         return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
