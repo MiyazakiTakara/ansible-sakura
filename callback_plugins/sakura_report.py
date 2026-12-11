@@ -12,6 +12,91 @@ requirements:
   - enabled in configuration
 '''
 
+# Legacy installed playbooks remain supported after a code-only upgrade.
+TASK_LABELS = {
+    "Diagnostyka serwerow Linux": "Linux server diagnostics",
+    "Polaczenie": "Connection",
+    "Czas dzialania": "Uptime",
+    "Przestrzen dyskowa": "Disk space",
+    "Pamiec": "Memory",
+    "Zajetosc partycji root": "Root filesystem usage",
+    "Walidacja pomiaru": "Validate measurement",
+    "Raport": "Report",
+    "Stan podstawowych uslug": "Core service status",
+    "Raport uslug": "Service report",
+    "Audyt aktualizacji Ubuntu": "Ubuntu update audit",
+    "Sprawdz system": "Check operating system",
+    "Odswiezenie indeksow APT": "Refresh APT indexes",
+    "Pobranie informacji o aktualizacjach": "Retrieve update information",
+    "Sprawdz odpowiedz API": "Validate API response",
+    "Przetworzenie danych JSON": "Process JSON data",
+    "Sprawdzenie koniecznosci restartu": "Check whether a reboot is required",
+    "Raport aktualizacji": "Update report",
+    "Aktualizacja wybranych pakietow Ubuntu": "Update selected Ubuntu packages",
+    "Weryfikacja celu": "Validate target",
+    "Walidacja nazw": "Validate package names",
+    "Aktualizacja wybranych pakietow": "Update selected packages",
+    "Wynik": "Result",
+    "Restart wymagany": "Check reboot requirement",
+    "Podsumowanie": "Summary",
+    "Symulacja aktualizacji bezpieczenstwa Ubuntu": "Simulate Ubuntu security updates",
+    "Symulacja zgodnie z konfiguracja unattended-upgrades hosta": "Simulate using the host unattended-upgrades configuration",
+    "Aktualizacja pakietow Ubuntu z kontrola stanu": "Update Ubuntu packages with health checks",
+    "Zweryfikuj blokady pakietow Wazuh i Zabbix": "Verify Wazuh and Zabbix package holds",
+    "Sprawdz stan dpkg": "Check dpkg state",
+    "Zapisz istniejace bledy uslug": "Capture existing service failures",
+    "Zapisz dzialajace uslugi infrastruktury": "Capture running infrastructure services",
+    "Wybierz uslugi do kontroli": "Select services to check",
+    "Instalacja aktualizacji": "Install updates",
+    "Kontrola po instalacji": "Post-installation checks",
+    "Sprawdz ponownie dzialajace uslugi": "Recheck running services",
+    "Sprawdz ponownie dpkg": "Recheck dpkg",
+    "Sprawdz nowe bledy uslug": "Check for new service failures",
+    "Szczegolowy audyt aktualizacji Ubuntu": "Detailed Ubuntu update audit",
+    "Odswiezenie indeksow APT (bez instalacji pakietow)": "Refresh APT indexes (no package installation)",
+    "Odczyt kandydatow APT i symulacja upgrade": "Read APT candidates and simulate upgrade",
+    "Zapis wyniku w pamieci Ansible": "Store audit result in Ansible facts",
+    "Szczegoly pakietow (opcjonalnie)": "Package details (optional)",
+    "Zbiorcze podsumowanie wszystkich wybranych serwerow": "Summary of all selected servers",
+    "Oznacz nieudane audyty jako blad": "Mark unsuccessful audits as failed",
+    "Kontrolowane aktualizacje bezpieczenstwa Ubuntu": "Controlled Ubuntu security updates",
+    "Weryfikacja systemu i zgody na instalacje": "Validate OS and installation approval",
+    "Symulacja lub instalacja z jednorazowa polityka security": "Simulate or install using a temporary security policy",
+    "Sprawdz wymagany restart": "Check reboot requirement",
+    "Kontrolowany restart zdalnych serwerow Ubuntu": "Controlled reboot of remote Ubuntu servers",
+    "Weryfikacja systemu": "Validate operating system",
+    "Sprawdz znacznik restartu": "Check reboot-required marker",
+    "Weryfikacja zgody i zdalnego celu": "Validate approval and remote target",
+    "Restart i kontrola po restarcie": "Reboot and post-reboot checks",
+    "Restart serwera": "Reboot server",
+    "Potwierdz usuniecie znacznika restartu": "Confirm reboot-required marker was removed",
+    "Sprawdz wynik restartu": "Validate reboot result",
+}
+SUMMARY_FIELDS = {
+    "Restart_wykonany": "Reboot_performed",
+    "Restart_wymagany_po": "Reboot_required_after",
+    "Restart_wymagany_przed": "Reboot_required_before",
+    "Czas_restartu_s": "Reboot_seconds",
+    "Wymagany_restart": "Reboot_required",
+    "Symulacja": "Preview",
+    "Tryb": "Mode",
+    "Bledy_uslug_po": "Failed_services_after",
+    "Bledy_uslug_przed": "Failed_services_before",
+    "Uslugi_kontrolowane": "Checked_services",
+    "Zajetosc_root": "Root_usage",
+    "Ostrzezenie": "Warning",
+}
+
+
+def display_task(name):
+    return TASK_LABELS.get(name, name)
+
+
+def summary_value(msg, legacy, default=None):
+    english = SUMMARY_FIELDS[legacy]
+    return msg.get(english, msg.get(legacy, default))
+
+
 def package_event(msg):
     if not isinstance(msg, dict) or type(msg.get("preview")) is not bool:
         return None
@@ -48,11 +133,11 @@ def maintenance_event(msg):
         return None
 
     def boolean(key):
-        value = msg.get(key)
+        value = summary_value(msg, key)
         return value if type(value) is bool else None
 
     def units(key):
-        value = msg.get(key)
+        value = summary_value(msg, key)
         if isinstance(value, list) and all(
                 isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9_.@:\\\-]+\.service", s)
                 for s in value):
@@ -65,7 +150,7 @@ def maintenance_event(msg):
         before = boolean("Restart_wymagany_przed")
         if required is None or before is None:
             return None
-        elapsed = msg.get("Czas_restartu_s")
+        elapsed = summary_value(msg, "Czas_restartu_s")
         preview = None
     else:
         required = boolean("Wymagany_restart")
@@ -75,10 +160,10 @@ def maintenance_event(msg):
         elapsed = None
         preview = boolean("Symulacja")
         if preview is None:
-            mode = msg.get("Tryb")
-            if mode not in ("SYMULACJA", "INSTALACJA"):
+            mode = summary_value(msg, "Tryb")
+            if mode not in ("SYMULACJA", "INSTALACJA", "PREVIEW", "INSTALL"):
                 return None
-            preview = mode == "SYMULACJA"
+            preview = mode in ("SYMULACJA", "PREVIEW")
 
     failed_after = units("Bledy_uslug_po")
     checked = units("Uslugi_kontrolowane") if failed_after is not None and (
@@ -142,7 +227,7 @@ class CallbackModule(CallbackBase):
                 marker in name for marker in ("{{", "{%", "{#")):
             name = "Task details hidden"
         else:
-            name = "".join(c if c.isprintable() else " " for c in name)[:160]
+            name = "".join(c if c.isprintable() else " " for c in display_task(name))[:160]
         try:
             with open(path + ".tmp", "w", encoding="utf-8") as stream:
                 json.dump({"count": self.progress_count, "task": name}, stream)
@@ -156,7 +241,7 @@ class CallbackModule(CallbackBase):
         if result._task.no_log or data.get("_ansible_no_log") or "censored" in data:
             return
         host = result._host.get_name()
-        name = result._task.get_name()
+        name = display_task(result._task.get_name())
         if name == "Sakura operations result":
             event = operations_event(data.get("msg"))
             if event is not None:
@@ -165,19 +250,19 @@ class CallbackModule(CallbackBase):
             event = package_event(data.get("msg"))
             if event is not None:
                 self.record({"type": "package_delta", "host": host, **event})
-        elif name == "Podsumowanie":
+        elif name == "Summary":
             event = maintenance_event(data.get("msg"))
             if event is not None:
                 self.record({"type": "maintenance", "host": host, **event})
-        if name == "Raport":
+        if name == "Report":
             msg = data.get("msg")
             if isinstance(msg, dict):
-                percent = str(msg.get("Zajetosc_root", ""))
+                percent = str(summary_value(msg, "Zajetosc_root", ""))
                 if re.fullmatch(r"\d{1,3}%", percent):
                     self.record({"type": "health", "host": host,
                                  "root": int(percent[:-1]),
-                                 "warning": msg.get("Ostrzezenie") is True})
-        elif name == "Zapis wyniku w pamieci Ansible":
+                                 "warning": summary_value(msg, "Ostrzezenie") is True})
+        elif name == "Store audit result in Ansible facts":
             audit = data.get("ansible_facts", {}).get("sakura_apt_audit", {})
             fields = ("kandydaci", "ubuntu_security", "symulacja_upgrade",
                       "symulacja_nieaktualizowane")
@@ -192,7 +277,7 @@ class CallbackModule(CallbackBase):
     def v2_runner_item_on_ok(self, result):
         if result._task.no_log or result._result.get("_ansible_no_log"):
             return
-        if result._task.get_name() == "Raport uslug":
+        if display_task(result._task.get_name()) == "Service report":
             msg = result._result.get("msg", "")
             if isinstance(msg, str) and re.fullmatch(
                     r"(ssh|sshd|cron|crond|systemd-journald): (active|inactive|failed|activating|deactivating|unknown)", msg):
