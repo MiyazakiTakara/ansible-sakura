@@ -153,12 +153,25 @@ def send_mail(cfg, subject, body, html_body=None):
         raise
 
 
-def render(report):
+def render(report, *, compact=False):
     rows = ["Sakura Ansible | " + display_title(report["title"]),
             "Result: " + display_status(report["status"]),
             "Started: " + local_time(report["started"]), "Finished: " + local_time(report["finished"])]
     if report.get("target"):
         rows.append("Target: " + report["target"])
+    profile = report.get("profile")
+    if profile:
+        rows.append("Profile: " + profile["id"])
+        rows.append(f'Planned executions: {len(profile["entries"])} | Skipped host/check pairs: {len(profile["skipped"])}')
+        if profile["refreshes_apt_metadata"]:
+            rows.append("APT metadata refresh only; no package installation.")
+        if profile["uncovered_hosts"]:
+            rows.append("No applicable checks: " + ", ".join(profile["uncovered_hosts"]))
+        if not compact:
+            rows.extend("Skipped: " + item["host"] + " | " + item["check"] + " | " + item["reason"]
+                        for item in profile["skipped"])
+        else:
+            compact = True
     if "maintenance_attempted" in report:
         rows.append("Maintenance attempted: " + ("Yes" if report["maintenance_attempted"] else "No"))
     for run in report["runs"]:
@@ -191,7 +204,7 @@ def render(report):
             rows.append(run["note"])
     hosts, tasks = collect(report)
     for host, row in sorted(hosts.items()):
-        details = maintenance_lines(row, tasks) + operations_lines(row, tasks)
+        details = [] if compact and profile else maintenance_lines(row, tasks) + operations_lines(row, tasks)
         if details:
             rows += ["", host + (" | Execution details" if tasks & OPERATIONS_TASKS else " | Maintenance details"), *details]
     rows += ["", "Report contains selected fields, not raw Ansible logs.",
@@ -312,7 +325,9 @@ class Store:
                               "attempts": attempts, "fingerprint": identity, "retryable": False}
         atomic_json(path, report)
         try:
-            send_mail(cfg, f'[Sakura Ansible] {display_status(report["status"])}: {display_title(report["title"])}', render(report), html_body=report_html(report))
+            send_mail(cfg, f'[Sakura Ansible] {display_status(report["status"])}: {display_title(report["title"])}',
+                      render(report, compact=True) if report.get("profile") else render(report),
+                      html_body=report_html(report))
             report["delivery"]["status"] = "Wysłano"
         except (ValueError, OSError, smtplib.SMTPException) as exc:
             report["delivery"]["status"] = "Błąd wysyłki: " + type(exc).__name__

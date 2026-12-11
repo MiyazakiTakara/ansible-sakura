@@ -345,3 +345,21 @@ Add the same line to your Bash startup file if desired. Completion reads only th
 ### Release candidate and operational acceptance
 
 See [RELEASE-CANDIDATE.md](RELEASE-CANDIDATE.md) for the threat model, controller test coverage, installation/upgrade notes and remaining production acceptance gates. Inventory host names may not collide with any group names. SSH and sudo tests must resolve exactly one host. TUI inventory mutations and configuration writes share the runner lock with CLI and scheduled execution; an open editing session may temporarily block a scheduled run, which fails rather than executing concurrently. The operator must review retained host_vars before reusing a removed alias. These local protections do not replace operating-system permissions or compensate for a compromised controller.
+
+
+### Built-in report profiles
+
+```bash
+sakura reports list
+sakura reports plan comprehensive --target linux
+sakura reports run health --target linux
+sakura reports run security --target linux --mail
+sakura report --latest
+```
+
+A plan lists exact scopes and skipped checks without connecting to remote
+hosts. A run creates one saved report; use --mail to send it. Comprehensive
+includes health, security and explicitly configured application/backup checks,
+not package updates. The separate updates profile refreshes Ubuntu APT
+metadata only; it never installs packages. No profiles enable timers yet.
+See [reporting framework](docs/REPORTING-V2.md) for scope and limitations.
