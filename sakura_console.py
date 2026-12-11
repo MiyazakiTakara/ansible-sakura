@@ -250,7 +250,7 @@ def run_status(runs, *, profile=None):
     return "BŁĄD" if 0 in ranks else "OSTRZEŻENIE" if 1 in ranks else "OK"
 
 
-def wait_with_progress(proc, path, progress):
+def wait_with_progress(proc, path, progress, *, timeout=None):
     started = time.monotonic()
     count, task = 0, "Waiting for Ansible..."
     while True:
@@ -265,8 +265,11 @@ def wait_with_progress(proc, path, progress):
             # A resize or terminal redraw must not interrupt a running playbook.
             pass
         try:
-            return proc.wait(timeout=0.5)
+            remaining = None if timeout is None else timeout - (time.monotonic() - started)
+            return proc.wait(timeout=0.5 if remaining is None else max(0, min(0.5, remaining)))
         except subprocess.TimeoutExpired:
+            if timeout is not None and time.monotonic() - started >= timeout:
+                raise
             continue
 
 
@@ -353,7 +356,7 @@ class Store:
                 raise ValueError("Unreadable report: " + path.name) from None
             return self.deliver(path, report, self.config())
 
-    def run(self, task, unattended=False, target=None, title=None, *, wait_for_lock=0):
+    def run(self, task, unattended=False, target=None, title=None, *, wait_for_lock=0, progress=None):
         if task not in TASKS:
             raise ValueError("Unknown task.")
         if task in REVIEWED_REPORTS and not target:
@@ -373,7 +376,13 @@ class Store:
             if not runs:
                 for name in names:
                     try:
-                        result = self.run_one(name, cfg, unattended, target=target) if target else self.run_one(name, cfg, unattended)
+                        kwargs = {"target": target} if target else {}
+                        if progress is not None:
+                            label = TASKS[name][1]
+                            progress("Running " + label, 0, 0, "Waiting for Ansible...")
+                            kwargs["progress"] = lambda elapsed, count, task: progress(
+                                "Running " + label, elapsed, count, task)
+                        result = self.run_one(name, cfg, unattended, **kwargs)
                         if expected is not None:
                             result["expected_hosts"] = sorted(expected)
                             found = {host for event in result["events"] if event["type"] == "stats"
@@ -390,6 +399,8 @@ class Store:
             report = {"title": title or TASKS[task][0], "target": target, "started": started,
                       "finished": now(), "runs": runs, "status": run_status(runs),
                       "delivery": {"status": "Nie wysłano"}}
+            if progress is not None:
+                progress("Saving report and handling email delivery")
             return self.save_report(report, cfg)
 
     def save_report(self, report, cfg):
@@ -452,7 +463,7 @@ class Store:
                                     start_new_session=True)
             note = ""
             try:
-                rc = (wait_with_progress(proc, progress_file, progress)
+                rc = (wait_with_progress(proc, progress_file, progress, timeout=900 if playbook is None else None)
                       if progress is not None else proc.wait(timeout=900 if playbook is None and timeout is None else timeout))
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 os.killpg(proc.pid, signal.SIGTERM)
@@ -539,9 +550,29 @@ def install_timer(store, cfg):
     systemctl("daemon-reload")
 
 
-def enable_timer(store):
+def enable_timer(store, progress=None):
     from sakura_daily_schedule import enable
-    enable(store)
+    enable(store, **({"progress": progress} if progress is not None else {}))
+
+
+def schedule_progress(ui, title):
+    def draw(stage, elapsed=None, count=0, task=""):
+        try:
+            h, w = ui.frame(title, "Waiting for operation to finish.")
+            if h < 10 or w < 32:
+                ui.put(3, 2, "Enlarge the terminal.")
+            else:
+                import textwrap
+                lines = textwrap.wrap(stage, w-5)
+                if elapsed is not None:
+                    lines += [f"Elapsed: {elapsed // 60:02d}:{elapsed % 60:02d} | Tasks: {count}"]
+                    lines += textwrap.wrap("Last: " + task, w-5)
+                for index, line in enumerate(lines[:h-6]):
+                    ui.put(3+index, 2, line)
+            ui.s.refresh()
+        except curses.error:
+            pass
+    return draw
 
 def schedule_options(cfg):
     return ["Run daily report now", "Run diagnostics now", "Run update audit now",
@@ -553,8 +584,14 @@ def schedule_options(cfg):
 def schedule_action(ui, store, index):
     cfg = store.config()
     if index < 3:
-        ui.busy("Running report. Results will be saved locally.")
-        report = store.run(("daily", "health", "audit")[index])
+        task = ("daily", "health", "audit")[index]
+        scopes = ("Diagnostics: linux group; update audit: ubuntu group.",
+                  "Diagnostics: linux group.", "Update audit: ubuntu group.")
+        detail = scopes[index] + ("\nAPT metadata may be refreshed; no packages will be installed." if index != 1 else "")
+        detail += "\nReport saved locally. " + ("Email sent through configured SMTP." if cfg["smtp_host"] else "Email not configured.")
+        if not ui.yes("Review report execution", detail):
+            return
+        report = store.run(task, progress=schedule_progress(ui, "Running report"))
         report_view(ui, report, render)
     elif index == 3:
         cfg["time"] = valid_time(ui.input("Schedules", "Time (Europe/Warsaw, HH:MM)", cfg["time"]))
@@ -563,8 +600,7 @@ def schedule_action(ui, store, index):
     elif index == 4:
         ui.message("Schedule status", timer_status())
     elif index == 5:
-        ui.busy("Testing unattended SSH and configuring timer...")
-        enable_timer(store)
+        enable_timer(store, progress=schedule_progress(ui, "Enable daily schedule"))
         ui.message("Schedules", timer_status())
     elif index == 6:
         from sakura_daily_schedule import disable
@@ -606,7 +642,7 @@ def read_history_report(store, path):
 
 
 def report_label(report, *, finished=False):
-    stamp = report["finished"] if finished else local_time(report["started"])
+    stamp = local_time(report["finished"])
     return (stamp + " | " + display_title(report["title"])
             + " | " + display_status(report["status"]) + " | "
             + display_delivery(report["delivery"]["status"]))
@@ -757,20 +793,26 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
         try:
             paths = []
             playbooks = []
+            config_error = False
             tab = TABS[active]
             if tab == "Servers":
                 options = server_options
                 hint = f"Inventory: {count_hosts()} hosts"
             else:
                 store = Store(root)
-                cfg = store.config()
+
                 if tab == "Playbooks":
                     playbooks = [filename for filename, _ in playbook_choices()]
                     options = playbooks or ["No playbooks found"]
                     hint = "Select a playbook for a manual run. No schedule is created."
                 elif tab == "Schedules":
-                    options = schedule_options(cfg)
-                    hint = "Scheduled diagnostics and audits. No installs or reboots."
+                    try:
+                        options = schedule_options(store.config())
+                        hint = "Scheduled diagnostics and audits. No installs or reboots."
+                    except (ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError):
+                        config_error = True
+                        options = ["Configuration unavailable"]
+                        hint = "Check settings and Vault; other tabs remain available."
                 elif tab == "Report history":
                     paths = store.reports()
                     entries = [history_entry(store, p) for p in paths]
@@ -778,13 +820,21 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                     unreadable = sum(not ok for _, ok in entries)
                     hint = f"Saved reports: {len(paths)} | Unreadable: {unreadable}"
                 else:
-                    options = settings_options(cfg)
-                    hint = "Local configuration, outside the repository."
+                    try:
+                        options = settings_options(store.config())
+                        hint = "Local configuration, outside the repository."
+                    except (ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError):
+                        config_error = True
+                        options = ["Configuration unavailable"]
+                        hint = "Check settings and Vault; other tabs remain available."
             selected = min(selected, len(options)-1)
             active, selected, enter = tab_menu(ui, active, selected, options, hint)
             if enter is False:
                 return
             if enter is None:
+                continue
+            if config_error:
+                ui.message("Configuration unavailable", "Check local settings and Vault access before retrying. Other tabs remain available.")
                 continue
             if tab == "Servers":
                 if selected == len(server_actions):

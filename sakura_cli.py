@@ -241,7 +241,9 @@ def check_access(store, inventory_api, selected, summary):
                 summary.add("PASS" if ssh == "PASS" else "FAIL", host + " SSH", access_label(ssh))
                 if ssh == "PASS":
                     reachable.add(host)
-                if sudo.startswith("PASS"):
+                if sudo == "PASS (not saved)":
+                    summary.add("WARN", host + " sudo", "PASS; local test status not saved")
+                elif sudo == "PASS":
                     summary.add("PASS", host + " sudo", access_label(sudo))
                 elif sudo in ("POMIN", "BRAK HASLA"):
                     summary.add("SKIP", host + " sudo", "SSH failed or no stored sudo password")
@@ -566,8 +568,13 @@ def parser():
     edit.add_argument("--target")
     edit.add_argument("--frequency", choices=list(jobs.DAYS))
     edit.add_argument("--time")
-    for command in ("runtask", "enabletask", "disabletask", "deletetask"):
-        action = sub.add_parser(command)
+    for command, description in (
+        ("runtask", "run a saved reporting schedule now"),
+        ("enabletask", "enable a schedule after an unattended test"),
+        ("disabletask", "disable a schedule without interrupting running jobs"),
+        ("deletetask", "delete a disabled schedule, keeping its reports"),
+    ):
+        action = sub.add_parser(command, help=description, description=description)
         action.add_argument("task")
         if command == "deletetask":
             action.add_argument("--confirm", choices=["DELETE"], required=True)
