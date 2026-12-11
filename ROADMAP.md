@@ -135,7 +135,7 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 
 ## Reporting framework — zakres 1.0 (11.12.2026)
 
-- [ ] RF-01: wersjonowany model raportu i rozdzielenie wyników kontroli.
+- [x] RF-01: wersjonowany model raportu i rozdzielenie wyników kontroli (odbiór CI i kontrolera osobno).
 - [ ] RF-02: rejestr kontroli, schematy metryk i adaptery istniejących playbooków.
 - [ ] RF-03: jawne reguły oceny, klasyfikacja i rekomendacje.
 - [ ] RF-04: profile wielosekcyjne, agregacja i kompletność pomiarów.

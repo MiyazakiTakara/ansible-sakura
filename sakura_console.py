@@ -207,6 +207,8 @@ def run_status(runs):
             return "BŁĄD"
         if any(event["type"] in ("failure", "unreachable") for event in run["events"]):
             return "BŁĄD"
+        if "expected_hosts" in run and set(run["expected_hosts"]) != set(summaries[0]):
+            return "BŁĄD"
         if run["task"] in ("health", "audit"):
             measured = {e["host"] for e in run["events"] if e["type"] == run["task"]}
             if not set(summaries[0]).issubset(measured):

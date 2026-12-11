@@ -50,6 +50,7 @@ OPERATIONS_TASKS = OPERATIONS_READ_ONLY | OPERATIONS_CONTROLLED
 
 
 def operations_lines(row, tasks):
+    tasks = row.get("scoped_tasks", tasks)
     if not tasks & OPERATIONS_TASKS:
         return []
     entries = row.get("operation_runs")

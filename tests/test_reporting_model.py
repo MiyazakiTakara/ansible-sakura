@@ -69,3 +69,12 @@ class ReportingModelTests(unittest.TestCase):
         self.assertEqual([e["run_id"] for e in hosts["a"]["operation_runs"]],
                          ["run-0001", "run-0002"])
         self.assertEqual(row_issues(hosts["a"], tasks)[0], 1)
+
+    def test_explicit_scope_mismatch_cannot_pass(self):
+        run = execution("oom-audyt.yml", "a", "OK")
+        run["expected_hosts"] = ["a", "b"]
+        self.assertEqual(run_status([run]), "BŁĄD")
+        r = report(run)
+        hosts, tasks = collect(r)
+        self.assertIn("b", hosts)
+        self.assertEqual(row_issues(hosts["b"], tasks)[0], 0)
