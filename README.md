@@ -446,3 +446,54 @@ bash install.sh "$HOME/ansible-lab" (use the actual working directory).
 The original sakura-update launcher only runs git pull; after refresh it
 invokes the guarded update command. Alternatively call sakura update directly.
 Use an independently secured backup for the initial upgrade to this feature.
+
+
+### Automated controller backups and retention (BR-05 / BR-06)
+
+Scheduling is opt-in. The backup timer is a user systemd unit named
+`sakura-ansible-backup.timer`; its service performs a local, verified
+controller snapshot only. It never connects to inventory hosts, sends mail,
+or changes report schedules. The existing user linger requirement applies.
+Choose a time outside reporting and maintenance windows (Europe/Warsaw).
+The shared execution lock rejects overlapping jobs; a missed/failed backup
+must be investigated in the service journal. Persistent timers catch up after
+downtime. No retry loop is installed.
+
+```bash
+sakura backup status
+sakura backup schedule set --time 02:30
+sakura backup schedule enable --confirm ENABLE
+sakura backup schedule disable
+
+sakura backup retention
+sakura backup retention --days 30 --keep 7 --auto off
+sakura backup prune
+# Only after reviewing the preview:
+sakura backup prune --confirm PRUNE
+# Optional, explicitly enable pruning after successful scheduled snapshots:
+sakura backup retention --days 30 --keep 7 --auto on --confirm PRUNE
+```
+
+The schedule is saved disabled; enabling it first creates and verifies a
+backup. Disable it before changing the time. A configured backup timer is
+included in controller snapshots and is paused/restored by guarded updates
+alongside report timers. Recovered data include the policy but never activate
+systemd units.
+
+Retention defaults to 30 days and at least seven snapshots, with automatic
+pruning OFF. A snapshot is eligible only if it is older than the age limit
+AND outside the newest configured count (minimum two). All snapshots of the
+current controller are verified before deletion; a corrupt snapshot stops
+pruning. Foreign controller snapshots and non-managed directories are not
+deleted. Preview never deletes anything. Manual and pre-update snapshots
+do not trigger pruning; automatic pruning, when explicitly enabled, runs
+only after successful scheduled creation. No per-revision pinning is provided:
+retention may eventually remove old-revision snapshots. Keep independent
+archives for long-term recovery.
+
+`sakura backup status` shows policy, systemd state and latest manifest (not
+a fresh integrity check). For failures, inspect
+`journalctl --user -u sakura-ansible-backup.service`.
+Use `sakura backup verify [ID]` to verify contents. Snapshots still live on
+the controller and are not encrypted as a whole; off-host storage, independent
+key protection and notifications remain separate work.
