@@ -1,5 +1,5 @@
 ---
-- name: Szczegolowy audyt aktualizacji Ubuntu
+- name: Detailed Ubuntu update audit
   hosts: ubuntu
   gather_facts: false
   become: true
@@ -7,7 +7,7 @@
   environment:
     LC_ALL: C
   tasks:
-    - name: Odswiezenie indeksow APT (bez instalacji pakietow)
+    - name: Refresh APT indexes (no package installation)
       ansible.builtin.command:
         argv: [apt-get, update, --error-on=any]
       register: audit_refresh
@@ -15,7 +15,7 @@
       ignore_errors: true
       when: not ansible_check_mode
 
-    - name: Odczyt kandydatow APT i symulacja upgrade
+    - name: Read APT candidates and simulate upgrade
       ansible.builtin.command:
         argv:
           - /usr/bin/python3
@@ -65,7 +65,7 @@
                 plan, re.M
             )
             if not match:
-                raise RuntimeError("Nie rozpoznano podsumowania symulacji APT")
+                raise RuntimeError("Could not parse the APT simulation summary")
             upgraded, installed, removed, not_upgraded = map(int, match.groups())
             held = command("apt-mark", "showhold").splitlines()
             native_arch = command("dpkg", "--print-architecture").strip()
@@ -102,7 +102,7 @@
         ansible_check_mode or
         (audit_refresh is succeeded and not (audit_refresh.unreachable | default(false)))
 
-    - name: Zapis wyniku w pamieci Ansible
+    - name: Store audit result in Ansible facts
       ansible.builtin.set_fact:
         sakura_apt_audit: "{{ audit_read.stdout | from_json }}"
       when:
@@ -111,38 +111,38 @@
         - not (audit_read.unreachable | default(false))
         - audit_read.stdout is defined
 
-    - name: Szczegoly pakietow (opcjonalnie)
+    - name: Package details (optional)
       ansible.builtin.debug:
         var: sakura_apt_audit
       when:
         - audit_details | default(false) | bool
         - sakura_apt_audit is defined
 
-    - name: Zbiorcze podsumowanie wszystkich wybranych serwerow
+    - name: Summary of all selected servers
       ansible.builtin.debug:
         msg: |
-          SERWER | KANDYDACI APT | UPGRADE -s | NIEAKT. W SYM. | UBUNTU SECURITY | HOLD | RESTART
+          SERVER | APT CANDIDATES | UPGRADE -s | NOT UPGRADED | UBUNTU SECURITY | HOLD | REBOOT
           {% for h in ansible_play_hosts_all | sort %}
           {% set r = hostvars[h].sakura_apt_audit | default(none) %}
           {% if r is not none %}
-          {{ h }} | {{ r.kandydaci }} | {{ r.symulacja_upgrade }} | {{ r.symulacja_nieaktualizowane }} | {{ r.ubuntu_security }} | {{ r.apt_hold | length }} | {{ 'TAK' if r.restart else 'NIE' }}
+          {{ h }} | {{ r.kandydaci }} | {{ r.symulacja_upgrade }} | {{ r.symulacja_nieaktualizowane }} | {{ r.ubuntu_security }} | {{ r.apt_hold | length }} | {{ 'YES' if r.restart else 'NO' }}
           {% else %}
-          {{ h }} | BLAD AUDYTU (brak wiarygodnych danych)
+          {{ h }} | AUDIT FAILED (no reliable data)
           {% endif %}
           {% endfor %}
-          Kandydaci APT uwzgledniaja aktywne repozytoria, nie tylko Ubuntu.
-          Ubuntu Security oznacza kandydatow z oficjalnej kieszeni Ubuntu -security,
-          nie pelny wykaz poprawek bezpieczenstwa ani ESM.
-          HOLD oznacza jawne blokady apt-mark; nieaktualizowane w symulacji to osobny licznik.
+          APT candidates include all active repositories, not only Ubuntu.
+          Ubuntu Security counts candidates from the official Ubuntu -security pocket,
+          not the full list of security fixes or ESM updates.
+          HOLD counts explicit apt-mark holds; packages not upgraded in the simulation are counted separately.
           {% if ansible_check_mode %}
-          UWAGA: tryb check, indeksy APT nie byly odswiezane.
+          NOTE: check mode; APT indexes were not refreshed.
           {% endif %}
       run_once: true
       delegate_to: localhost
       become: false
 
-    - name: Oznacz nieudane audyty jako blad
+    - name: Mark unsuccessful audits as failed
       ansible.builtin.assert:
         that:
           - sakura_apt_audit is defined
-        fail_msg: "Nie uzyskano aktualnego raportu APT."
+        fail_msg: "No current APT report was obtained."
