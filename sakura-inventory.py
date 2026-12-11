@@ -772,30 +772,70 @@ class UI:
             elif key in ('\n', '\r', curses.KEY_ENTER): return idx
             elif key == '\x1b': raise Cancel()
 
-    def message(self, title, body, confirm=None):
+    def message(self, title, body, confirm=None, *, choose=False):
         offset = 0
+        selected = False
         while True:
-            footer = ('↑↓ / PgUp / PgDn: scroll   Enter: ' + confirm + '   Esc: cancel'
-                      if confirm else '↑↓ / PgUp / PgDn: scroll   Enter / Esc: back')
+            if choose:
+                footer = 'Left/Right  Enter  Esc: cancel'
+            elif confirm:
+                footer = 'Enter: ' + confirm + '  Esc: cancel'
+            else:
+                footer = 'Enter / Esc: back'
             h, w = self.frame(title, footer)
-            lines = [part for line in str(body).splitlines() for part in (textwrap.wrap(line, max(1,w-5), replace_whitespace=False) or [''])]
-            count = max(1, h-7)
-            offset = min(offset, max(0,len(lines)-count))
+            if h < 9 or w < 32 or (choose and h < 10):
+                self.put(4, 2, 'Enlarge the terminal.')
+                self.s.refresh()
+                if self.key() == '\x1b':
+                    return False
+                selected = False
+                continue
+            lines = [part for line in str(body).splitlines()
+                     for part in (textwrap.wrap(line, w-5, replace_whitespace=False) or [''])]
+            count = h - (8 if choose else 7)
+            offset = min(offset, max(0, len(lines)-count))
+            at_end = offset + count >= len(lines)
+            self.put(3, 2, 'Up/Down, PgUp/PgDn: scroll')
             for i, line in enumerate(lines[offset:offset+count]):
-                self.put(4+i,2,line)
-            self.put(h-3,2,f'Lines {offset+1}–{min(len(lines),offset+count)} / {len(lines)}' if lines else '')
+                self.put(4+i, 2, line)
+            if choose:
+                if not at_end:
+                    selected = False
+                self.put(h-4, 2, ' Cancel ', self.focus if not selected else 0)
+                self.put(h-4, 12, ' Confirm ' if at_end else ' Scroll to end ',
+                         self.focus if selected else 0)
+            status = (f'Lines {offset+1}-{min(len(lines),offset+count)} / {len(lines)}'
+                      if lines else '')
+            self.put(h-3, 2, status)
             self.s.refresh()
             key = self.key()
             if key == '\x1b':
                 return False
-            if key in ('\n','\r',curses.KEY_ENTER):
-                return True
-            if key == curses.KEY_UP: offset = max(0,offset-1)
-            if key == curses.KEY_DOWN: offset += 1
-            if key == curses.KEY_PPAGE: offset = max(0,offset-count)
-            if key == curses.KEY_NPAGE: offset += count
-            if key == curses.KEY_HOME: offset = 0
-            if key == curses.KEY_END: offset = len(lines)
+            if key in ('\n', '\r', curses.KEY_ENTER):
+                if choose:
+                    if not selected:
+                        return False
+                    if at_end:
+                        return True
+                elif not confirm or at_end:
+                    return True
+            elif choose and key in (curses.KEY_LEFT, curses.KEY_RIGHT, '\t', curses.KEY_BTAB):
+                selected = at_end and not selected
+            elif key == curses.KEY_UP:
+                offset = max(0, offset-1)
+            elif key == curses.KEY_DOWN:
+                offset += 1
+            elif key == curses.KEY_PPAGE:
+                offset = max(0, offset-count)
+            elif key == curses.KEY_NPAGE:
+                offset += count
+            elif key == curses.KEY_HOME:
+                offset = 0
+            elif key == curses.KEY_END:
+                offset = len(lines)
+            elif key == curses.KEY_RESIZE:
+                offset = 0
+                selected = False
 
     def input(self, title, label, default='', secret=False):
         value = default
@@ -833,7 +873,7 @@ class UI:
             self.cursor(False)
 
     def yes(self, title, question):
-        return self.menu(title, ['Cancel', 'Confirm'], hint=question) == 1
+        return self.message(title, question, confirm='confirm', choose=True)
 
     def busy(self, text):
         self.frame('Running', 'Waiting for command results.')
@@ -920,17 +960,18 @@ def add_ui(ui):
         ui.busy('Retrieving SSH host key...')
         hostkey = scanned_key(ip)
         if not known_key(ip, hostkey):
-            ui.message('Verify SSH identity',
-                       f'Target: {user}@{ip}\n\nHost key fingerprint:\n{fingerprint(hostkey)}\n\n'
-                       'Compare with the result on a trusted server console:\n'
-                       'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\n'
-                       'Do not confirm if fingerprints differ.')
+            if not ui.message('Verify SSH identity',
+                              f'Target: {user}@{ip}\n\nHost key fingerprint:\n{fingerprint(hostkey)}\n\n'
+                              'Compare with the result on a trusted server console:\n'
+                              'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\n'
+                              'Do not confirm if fingerprints differ.', confirm='continue'):
+                raise Cancel()
             require(ui.input('Confirm fingerprint', 'Enter fingerprint from trusted console (SHA256:...)') == fingerprint(hostkey), 'Fingerprint mismatch. Password was not sent.')
-        ui.message('SSH setup', f'Target: {user}@{ip}\n\n'
-                   'We will add the Ansible public key and test sudo with the same password. '
-                   'Sudo and SSH configuration are not modified.\n\n'
-                   'The access key may remain on the host if registration is cancelled.')
-        if not ui.yes('SSH connection', f'Prepare {user}@{ip}?'): raise Cancel()
+        if not ui.yes('SSH setup', f'Target: {user}@{ip}\n\n'
+                      'Add the Ansible public key and test sudo with the same password. '
+                      'Sudo and SSH configuration are not modified.\n\n'
+                      'The access key may remain on the host if registration is cancelled.'):
+            raise Cancel()
         unlock(ui, create=True)
         password = ui.input('Authentication', 'SSH and sudo password for '+user, secret=True)
         ui.busy('Setting up the account over SSH...')
@@ -954,9 +995,12 @@ def add_ui(ui):
     attrs = {'ansible_host':ip,'ansible_user':data['user']}
     if data['sudo_ws']: attrs['ansible_become_exe']='/usr/bin/sudo.ws'
     new = insert(old,alias,attrs,[OS_GROUPS[data['os']],env])
-    ui.message('Registration details', f'Host: {alias}\nAddress: {ip}\nUser: {data["user"]}\nOS: {data["os"]} {data["version"]}\nEnvironment: {env}\n\nSSH host key:\n{data["hostkey"]}')
-    if not ui.yes('Add',f'Add {alias} and authorize configured automation key? '
-                  'Public keys may remain if saving fails.'): raise Cancel()
+    if not ui.yes('Registration details',
+                  f'Host: {alias}\nAddress: {ip}\nUser: {data["user"]}\nOS: {data["os"]} {data["version"]}\n'
+                  f'Environment: {env}\n\nSSH host key:\n{data["hostkey"]}\n\n'
+                  'Add this host and authorize the configured automation key? '
+                  'Public keys may remain if registration is cancelled or saving fails.'):
+        raise Cancel()
     ui.busy('Verifying host key and SSH...')
     ssh_verify(ip,data['user'],data['hostkey'])
     unlock(ui, create=True)
@@ -1069,10 +1113,12 @@ def verify_edit_target(ui, attrs):
     ui.busy('Verifying new SSH connection...')
     hostkey=scanned_key(ip,port)
     if not known_key(ip,hostkey,port):
-        ui.message('Verify SSH identity',
-                   f'Target: {user}@{ip}:{port}\nFingerprint: {fingerprint(hostkey)}\n\n'
-                   'Compare on a trusted server console:\n'
-                   'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')
+        if not ui.message('Verify SSH identity',
+                          f'Target: {user}@{ip}:{port}\nFingerprint: {fingerprint(hostkey)}\n\n'
+                          'Compare on a trusted server console:\n'
+                          'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub',
+                          confirm='continue'):
+            raise Cancel()
         require(ui.input('Confirm fingerprint','Enter SHA256 fingerprint from console')==fingerprint(hostkey),
                 'Fingerprint mismatch. Inventory unchanged.')
     ui.busy('Testing SSH key and Python...')
@@ -1161,7 +1207,7 @@ def edit_ui(ui):
         ip=ui.input('Edit '+alias,'SSH IPv4 address',attrs.get('ansible_host',alias))
         user=ui.input('Edit '+alias,'SSH user',attrs.get('ansible_user',''))
         port=valid_port(ui.input('Edit '+alias,'Port SSH',attrs.get('ansible_port','22')))
-        attrs['ansible_host']=valid_ip(ip)
+        port=valid_port(ui.input('Edit '+alias,'SSH port',attrs.get('ansible_port','22')))
         attrs['ansible_user']=valid_user(user)
         if port!=22 or 'ansible_port' in attrs:
             attrs['ansible_port']=str(port)
@@ -1185,8 +1231,7 @@ def edit_ui(ui):
         details+='\n\nhost_vars will be moved. Check playbooks referencing the old name.'
     if changed:
         details+='\n\nThe new connection must pass SSH tests. Existing interactive key must be available. The configured automation key will be authorized and tested.'
-    ui.message('Review changes',details)
-    if not ui.yes('Edit','Save changes?'): return
+    if not ui.yes('Review changes', details+'\n\nSave changes?'): return
     unlock(ui)
     encrypted=None
     hostkey=None
@@ -1209,8 +1254,8 @@ def delete_ui(ui):
     old,_,hosts=load()
     alias=select_host(ui,'Select server to remove',hosts)
     require_unreferenced(Store(ROOT), alias)
-    ui.message('Remove',f'{alias}\n\nOnly the inventory entry will be removed. Encrypted Vault, host_vars and SSH access remain intact.')
-    if ui.yes('Remove',f'Remove {alias} from inventory?'):
+    if ui.yes('Remove', f'Remove {alias} from inventory?\n\n'
+              'Only the inventory entry will be removed. Encrypted Vault, host_vars and SSH access remain intact.'):
         unlock(ui)
         ui.busy('Validating and saving inventory...')
         save(old,remove(old,alias))
