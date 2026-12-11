@@ -116,7 +116,9 @@ def restore_units(store, before):
         raise ValueError("Previous daily schedule state could not be verified.")
 
 
-def enable(store):
+def enable(store, progress=None):
+    if progress is not None:
+        progress("Validating configuration and host scope")
     # Take the initial view under the same lock used by inventory/config edits.
     with store.lock():
         tested = snapshot(store)
@@ -125,12 +127,16 @@ def enable(store):
                                 capture_output=True, text=True, timeout=10)
         if linger.returncode or linger.stdout.strip() != "yes":
             raise ValueError("User linger is disabled. Run loginctl enable-linger for this account.")
-    report = store.run("daily", unattended=True)
+    report = store.run("daily", unattended=True, **({"progress": progress} if progress is not None else {}))
+    if progress is not None:
+        progress("Rechecking configuration and host scope")
     verify_test(report, tested[-1])
     with store.lock():
         if snapshot(store) != tested or current_units(store) != previous:
             raise ValueError("Daily schedule configuration or scope changed during test. Review and retry.")
         try:
+            if progress is not None:
+                progress("Installing and verifying daily timer")
             core.install_timer(store, tested[0])
             core.systemctl("enable", TIMER)
             core.systemctl("restart", TIMER)
@@ -139,6 +145,8 @@ def enable(store):
                 raise ValueError("Daily schedule activation could not be verified.")
         except BaseException:
             try:
+                if progress is not None:
+                    progress("Restoring previous daily timer")
                 restore_units(store, previous)
             except Exception:
                 raise ValueError("Daily schedule activation and restoration failed; inspect systemd units before retrying.") from None
