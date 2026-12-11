@@ -30,6 +30,7 @@ from sakura_playbooks import playbook_action
 import sakura_smtp_vault as smtp_vault
 import sakura_report_lifecycle as lifecycle
 import sakura_report_model as report_model
+import sakura_report_registry as report_registry
 
 REPO = Path(__file__).resolve().parent
 TASKS = {
@@ -440,7 +441,12 @@ class Store:
                 rc = 124
                 note = "Job timed out or was interrupted."
             events = [json.loads(line) for line in events_file.read_text().splitlines()]
+            events, rejected = report_registry.adapt_events(filename, events)
+            if rejected:
+                rc = rc or 1
+                note = (note + " " if note else "") + "Report measurement contract rejected " + str(rejected) + " event(s)."
             return {"task": name, "playbook": filename, "started": started, "finished": now(),
+                    "metric_contract_version": report_registry.VERSION,
                     "rc": rc, "events": events, "note": note}
 
 
