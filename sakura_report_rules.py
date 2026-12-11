@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from sakura_report_registry import CHECKS, STATES, validate_operation
 
-VERSION = 2
+VERSION = 3
 LEVELS = ("critical", "high", "medium", "low", "info")
 THRESHOLDS = MappingProxyType({"disk": (75, 90), "inode": (75, 90),
                                "memory": (85, 95), "tls": (30, 7)})
@@ -177,7 +177,7 @@ def assessment(report):
             summary = stats.get(host, {})
             valid_scope = "expected_hosts" not in run or host in expected
             failed = (not summary or not valid_scope or
-                      (task not in ("health", "audit") and not summary.get("ok")) or
+                      not summary.get("ok") or
                       any(summary.get(k) for k in ("failures", "unreachable", "ignored", "rescued")) or
                       any(e["type"] in ("failure", "unreachable") for _, e in per_host))
             execution = "failed" if failed else "partial" if run["rc"] or len(summaries) != 1 else "complete"
@@ -219,8 +219,13 @@ def assessment(report):
                         for pos, event in per_host:
                             if event["type"] == "service":
                                 metric_rules(findings, {**source, "event_index": pos}, filename, "service", event)
-                        if len({e.get("status", "").partition(": ")[0] for _, e in per_host
-                                if e["type"] == "service"}) != 3:
+                        services = [e.get("status", "").partition(": ") for _, e in per_host
+                                    if e["type"] == "service"]
+                        names = {name for name, sep, value in services if sep and value}
+                        if (len(services) != 3 or names not in (
+                                {"ssh", "cron", "systemd-journald"},
+                                {"sshd", "crond", "systemd-journald"})):
+                            status = "UNKNOWN"
                             measure(findings, source, "measurement.services_incomplete", "medium",
                                     "Verify all three base service measurements.")
             checks.append({**source, "execution": execution, "measurement_status": status})

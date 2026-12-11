@@ -47,3 +47,28 @@ For a fresh Linux controller, follow the README prerequisites and run the instal
 - [ ] Confirm upgrade and rollback procedure in the lab; document the final acceptance results and publish a stable release only after approval.
 
 No production tests are required to develop or review this candidate. They are required before calling the release stable.
+
+
+## Reporting framework acceptance
+
+RF-01 through RF-05 were merged; the RF-06 audit adds an installed
+pre-framework upgrade/rollback test and tighter completeness checks for
+scheduled base diagnostics. See docs/REPORTING-V2.md for the upgrade and
+rollback procedure, including the requirement to archive new profile jobs
+before restoring pre-framework state.
+
+Prior real-controller evidence (11 December 2026, revision 8a399ef):
+the SMTP Vault migration was completed, the OOM report was received by mail,
+and a new OOM job passed an unattended activation test and actual manual
+systemd service execution (exit 0, OK/Sent). The previous daily timer ran
+before the migration; a subsequent actual timer-triggered composite run
+has not been verified. Five Linux hosts passed SSH/sudo; application
+readiness was incomplete for LibreNMS, and Semaphore HTTP was not configured.
+These results do not validate the new framework on the real controller.
+
+Remaining before 1.0: controller upgrade and actual profile/report review,
+interactive TUI acceptance, configuration backup/restore mechanism and final
+release review. The owner deferred real package installation and restart
+testing at the Academy. Those operations must not be reported as tested or
+automatically executed. The final release decision must explicitly disclose
+that limitation. No detailed web panel or report links before 1.0.
