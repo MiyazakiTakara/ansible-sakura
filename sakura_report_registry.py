@@ -81,7 +81,7 @@ operation("wazuh-agent-audyt", "security",
           scheduled=())
 for app in ("nginx", "apache", "wazuh", "moodle", "keycloak", "librenms", "glpi", "semaphore"):
     texts = ["HTTP check", "Service checks"]
-    counts = []
+    counts = ["HTTP status"]
     required = ["HTTP status"]
     if app in ("nginx", "apache"):
         texts.append("Configuration syntax")
