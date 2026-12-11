@@ -9,6 +9,7 @@ from pathlib import Path
 import socket
 import ssl
 import subprocess
+import sys
 from unittest.mock import patch
 
 from aiosmtpd.controller import Controller
@@ -131,8 +132,8 @@ def main():
             diagnostic = result.stderr
             for value in ((lab / "password").read_text().strip(), api.read_vault_key()):
                 diagnostic = diagnostic.replace(value, "[redacted]")
-            print("LAB inventory validation rc=" + str(result.returncode), flush=True)
-            print(diagnostic[:1800], flush=True)
+            print("LAB inventory validation rc=" + str(result.returncode), file=sys.stderr, flush=True)
+            print(diagnostic[:1800], file=sys.stderr, flush=True)
         return result
 
     api.ansible_run = trace_inventory
