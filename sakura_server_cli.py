@@ -79,6 +79,9 @@ def add(api, args, old):
     new = api.insert(old, alias, attrs, [api.OS_GROUPS[args.os], args.environment])
     hostkey = verify_ssh(api, attrs, args.fingerprint)
     encrypted = encrypted_password(api)
+    from sakura_ssh_access import configured_key
+    if configured_key(api.ROOT) is not None:
+        print("Registration also authorizes the automation public key. It may remain if inventory saving fails.")
     with tempfile.NamedTemporaryFile(mode="w", suffix=".ini", dir=api.ROOT) as temp:
         temp.write(new)
         temp.flush()
@@ -133,15 +136,16 @@ def edit(store, api, args, old, hosts):
     new = api.insert(api.remove(old, alias), name, attrs, groups)
     unlock(api)
     encrypted = None
+    hostkey = None
     if changed:
-        verify_ssh(api, attrs, args.fingerprint)
+        hostkey = verify_ssh(api, attrs, args.fingerprint)
         path = api.vault_path(alias)
         if path.exists() or path.is_symlink():
             api.saved_ciphertext(alias)
             encrypted = api.encrypt_password(password())
         else:
             raise ValueError("Store and test a sudo password first (server sudo).")
-    api.commit_host_edit(old, new, alias, name, changed, encrypted)
+    api.commit_host_edit(old, new, alias, name, changed, encrypted, hostkey)
     print("Inventory updated. Backup created. Review group-target schedules and external references.")
 
 

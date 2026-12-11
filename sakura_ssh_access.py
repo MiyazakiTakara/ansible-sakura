@@ -116,6 +116,7 @@ def status(api, alias, rec):
         key = configured_key(api.ROOT)
         if key is None:
             return "NOT CONFIGURED", "SKIP"
+        api.verify_effective_connection(alias, api.INV, rec["attrs"])
         api.check_ping(alias, api.INV, automation_key=key)
     except (ValueError, OSError, subprocess.SubprocessError):
         return "FAIL", "SKIP"

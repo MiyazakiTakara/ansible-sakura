@@ -956,7 +956,8 @@ def add_ui(ui):
     if data['sudo_ws']: attrs['ansible_become_exe']='/usr/bin/sudo.ws'
     new = insert(old,alias,attrs,[OS_GROUPS[data['os']],env])
     ui.message('Registration details', f'Host: {alias}\nAddress: {ip}\nUser: {data["user"]}\nOS: {data["os"]} {data["version"]}\nEnvironment: {env}\n\nSSH host key:\n{data["hostkey"]}')
-    if not ui.yes('Add',f'Add {alias} and authorize configured automation key?'): raise Cancel()
+    if not ui.yes('Add',f'Add {alias} and authorize configured automation key? '
+                  'Public keys may remain if saving fails.'): raise Cancel()
     ui.busy('Verifying host key and SSH...')
     ssh_verify(ip,data['user'],data['hostkey'])
     unlock(ui, create=True)
@@ -1077,6 +1078,7 @@ def verify_edit_target(ui, attrs):
                 'Fingerprint mismatch. Inventory unchanged.')
     ui.busy('Testing SSH key and Python...')
     ssh_verify(ip,user,hostkey,port)
+    return hostkey
 
 
 def verify_effective_connection(alias, inventory, attrs):
@@ -1093,7 +1095,7 @@ def verify_effective_connection(alias, inventory, attrs):
             'Connection editing is available only for SSH.')
 
 
-def commit_host_edit(old, new, alias, name, changed=False, encrypted=None):
+def commit_host_edit(old, new, alias, name, changed=False, encrypted=None, hostkey=None):
     moves=host_vars_moves(alias,name)
     old_rec=parse(old)[1][alias]
     new_rec=parse(new)[1][name]
@@ -1120,7 +1122,7 @@ def commit_host_edit(old, new, alias, name, changed=False, encrypted=None):
                 if automation:
                     prepare(sys.modules[__name__], name, f.name, new_rec['attrs'],
                             encrypted if encrypted is not None else saved_ciphertext(name),
-                            install=changed)
+                            install=changed, hostkey=hostkey)
             if encrypted is not None:
                 save_vault(name,encrypted)
                 written=True
@@ -1188,8 +1190,9 @@ def edit_ui(ui):
     if not ui.yes('Edit','Save changes?'): return
     unlock(ui)
     encrypted=None
+    hostkey=None
     if changed:
-        verify_edit_target(ui,attrs)
+        hostkey=verify_edit_target(ui,attrs)
         if vault_path(alias).exists() or vault_path(alias).is_symlink():
             saved_ciphertext(alias)
             unlock(ui,create=True)
@@ -1198,7 +1201,7 @@ def edit_ui(ui):
             encrypted=encrypt_password(password)
             password=None
     ui.busy('Testing access and saving inventory...')
-    commit_host_edit(old,new,alias,name,changed,encrypted)
+    commit_host_edit(old,new,alias,name,changed,encrypted,hostkey)
     ui.message('Saved','Inventory updated. Backup: backups/')
 
 def delete_ui(ui):

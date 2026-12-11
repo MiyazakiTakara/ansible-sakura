@@ -118,6 +118,7 @@ def main():
     (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking = True\nretry_files_enabled = False\n")
     spec = importlib.util.spec_from_file_location("sakura_lab_inventory", core.REPO / "sakura-inventory.py")
     api = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = api
     spec.loader.exec_module(api)
     api.ROOT = root
     api.INV = root / "inventory.ini"
