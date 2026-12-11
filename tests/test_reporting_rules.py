@@ -92,7 +92,7 @@ class RulesTests(unittest.TestCase):
             store.save_report(r, {"smtp_host": ""})
             path, = store.reports()
             saved = store.load_report(path)
-            self.assertEqual(saved["assessment"]["rules_version"], 1)
+            self.assertEqual(saved["assessment"]["rules_version"], 2)
             self.assertEqual(report_html(saved), old_html)
             self.assertEqual(render(saved), old_text)
             with patch("sakura_console.send_mail"), patch("sakura_report_rules.assessment", side_effect=AssertionError):

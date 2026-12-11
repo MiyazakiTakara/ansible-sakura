@@ -121,3 +121,11 @@ allowlist remains unchanged.
 Manual commands: sakura reports list; sakura reports plan health --target linux;
 sakura reports run health --target linux [--mail]. Plan is local-only; run
 revalidates plan before execution. No automatic maintenance or public web link.
+
+
+Profile assessments use rules version 2 to record skipped/not-run checks.
+Unlike the unchanged legacy status policy, a genuine producer NA in a
+composite profile is neutral; UNKNOWN is still a warning and missing
+measurements are errors. No applicable checks is reported explicitly, never
+a healthy result for an empty profile. Plan output is prospective; actual
+playbook host resolution is verified immediately before every execution.

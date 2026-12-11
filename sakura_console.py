@@ -170,8 +170,6 @@ def render(report, *, compact=False):
         if not compact:
             rows.extend("Skipped: " + item["host"] + " | " + item["check"] + " | " + item["reason"]
                         for item in profile["skipped"])
-        else:
-            compact = True
     if "maintenance_attempted" in report:
         rows.append("Maintenance attempted: " + ("Yes" if report["maintenance_attempted"] else "No"))
     for run in report["runs"]:
@@ -213,7 +211,7 @@ def render(report, *, compact=False):
     return "\n".join(rows)
 
 
-def run_status(runs):
+def run_status(runs, *, profile=None):
     if not runs:
         return "BŁĄD"
     for run in runs:
@@ -245,7 +243,7 @@ def run_status(runs):
                 return "BŁĄD"
             if run["task"] not in ("health", "audit") and not row.get("ok"):
                 return "BŁĄD"
-    hosts, tasks = collect({"runs": runs})
+    hosts, tasks = collect({"runs": runs, "profile": profile})
     ranks = [row_issues(row, tasks)[0] for row in hosts.values()]
     return "BŁĄD" if 0 in ranks else "OSTRZEŻENIE" if 1 in ranks else "OK"
 

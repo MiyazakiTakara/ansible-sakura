@@ -191,9 +191,7 @@ def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=
                 result = unexecuted(entry, "Diagnostic execution unavailable.")
                 result["not_run"] = False
             runs.append(result)
-        status = run_status(runs)
-        if status == "OK" and planned["uncovered_hosts"]:
-            status = "OSTRZEŻENIE"
+        status = run_status(runs, profile=planned)
         report = {"title": planned["title"], "target": target, "started": started,
                   "finished": now(), "runs": runs, "status": status, "profile": planned,
                   "delivery": {"status": "Nie wysłano"}}

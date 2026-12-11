@@ -191,6 +191,8 @@ def collect(report):
             hosts.setdefault(host, {})["profile_no_checks"] = True
     if profile or (report["runs"] and all("expected_hosts" in run for run in report["runs"])):
         for host, row in hosts.items():
+            if profile:
+                row["profile_mode"] = True
             row["scoped_tasks"] = {run["task"] for run in report["runs"]
                                    if host in run["expected_hosts"] or
                                    run["task"] in row.get("stats", {})}
@@ -301,6 +303,8 @@ def row_issues(row, tasks):
             operation = measurements[0]
             if operation["status"] == "ERROR":
                 errors.add(prefix + "Operations check failed")
+            elif operation["status"] == "NA" and row.get("profile_mode"):
+                continue
             elif operation["status"] != "OK":
                 warning = True
                 missing.append(prefix + {"NA": "Not applicable", "UNKNOWN": "Incomplete measurement",
@@ -414,7 +418,8 @@ def report_html(report):
                     for run in report["runs"])
     errors = sum(row_issues(row, tasks)[0] == 0 for row in hosts.values())
     warnings = sum(row_issues(row, tasks)[0] == 1 for row in hosts.values())
-    sections.append('<p style="margin:0 0 5px"><strong>Hosts reported: ' + str(len(hosts)) +
+    sections.append('<p style="margin:0 0 5px"><strong>' +
+                    ("Selected hosts: " if profile else "Hosts reported: ") + str(len(hosts)) +
                     '</strong> · Errors: ' + str(errors) + ' · Warnings: ' + str(warnings) +
                     ' · Completed playbooks: ' +
                     f'{completed}/{len(report["runs"])}</p>')
@@ -430,7 +435,8 @@ def report_html(report):
                         ' · Reboots: ' + required + '</p>')
     if status == "BŁĄD":
         sections.append('<p style="margin:4px 0"><strong>Report may be incomplete.</strong> '
-                        'Host count reflects collected results only.</p>')
+                        + ("Review planned, completed and skipped checks in history." if profile else
+                           "Host count reflects collected results only.") + '</p>')
     for run in report["runs"]:
         if run["rc"] or run.get("note") or not any(x["type"] == "stats" and x["hosts"] for x in run["events"]):
             sections.append('<p style="margin:4px 0"><strong>' + e(TASK_NAMES.get(run["task"], run["task"])) +

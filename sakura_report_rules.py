@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from sakura_report_registry import CHECKS, STATES, validate_operation
 
-VERSION = 1
+VERSION = 2
 LEVELS = ("critical", "high", "medium", "low", "info")
 THRESHOLDS = MappingProxyType({"disk": (75, 90), "inode": (75, 90),
                                "memory": (85, 95), "tls": (30, 7)})

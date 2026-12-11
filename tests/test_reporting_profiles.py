@@ -154,3 +154,29 @@ class ProfilesTests(unittest.TestCase):
         hosts, tasks = collect({"runs": runs})
         self.assertEqual(recap_value(hosts["a"], tasks, "ok"), "2")
         self.assertEqual(recap_value(hosts["b"], tasks, "ok"), "2")
+
+    def test_profile_na_is_not_an_alarm_but_unknown_is(self):
+        p = planned()
+        r, _ = self.execute(p, [result("oom-audyt.yml", status="NA"),
+                                 result("journal-audyt.yml")])
+        self.assertEqual(r["status"], "OK")
+        self.assertEqual(r["assessment"]["checks"][0]["measurement_status"], "NA")
+        r, _ = self.execute(p, [result("oom-audyt.yml", status="UNKNOWN"),
+                                 result("journal-audyt.yml")])
+        self.assertEqual(r["status"], "OSTRZEŻENIE")
+
+    def test_optional_mail_once_with_lock_held(self):
+        p = planned()
+        cfg = {**core.DEFAULTS, "smtp_host": "mail.example.invalid"}
+        def send(*args, **kwargs):
+            with self.assertRaises(ValueError):
+                with self.store.lock():
+                    self.fail("Lock released during delivery")
+        with patch.object(self.store, "config", return_value=cfg), \
+             patch("sakura_console.send_mail", side_effect=send) as mail:
+            r, count = self.execute(p, [result("oom-audyt.yml"), result("journal-audyt.yml")],
+                                    notify=True)
+        self.assertEqual(count, 2)
+        mail.assert_called_once()
+        self.assertEqual(r["delivery"]["status"], "Wysłano")
+        self.assertEqual(len(self.store.reports()), 1)
