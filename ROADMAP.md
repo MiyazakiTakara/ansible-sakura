@@ -131,3 +131,17 @@ Kontrole aplikacyjne mają wykorzystywać jawnie wskazane hosty i endpointy, roz
 - [x] Dodany test integracyjny instalacji i rzeczywistego lokalnego Ansible oraz dokumentacja odbioru (`RELEASE-CANDIDATE.md`).
 - [ ] Zielone CI całego kandydata i odbiór rzeczywistego kontrolera, SMTP, timerów oraz operacji Apply na testowej VM.
 - [ ] Wydanie stabilne 1.0 po akceptacji.
+
+
+## Reporting framework — zakres 1.0 (11.12.2026)
+
+- [ ] RF-01: wersjonowany model raportu i rozdzielenie wyników kontroli.
+- [ ] RF-02: rejestr kontroli, schematy metryk i adaptery istniejących playbooków.
+- [ ] RF-03: jawne reguły oceny, klasyfikacja i rekomendacje.
+- [ ] RF-04: profile wielosekcyjne, agregacja i kompletność pomiarów.
+- [ ] RF-05: CLI/TUI, harmonogramy profili i zgodność dotychczasowych maili.
+- [ ] RF-06: testy migracji, odtwarzania, odbiór i dokumentacja 1.0.
+
+Plan: docs/REPORTING-V2.md. Panel WWW i link do konkretnego szczegółowego
+raportu po 1.0; historia problemów i trendy w kolejnych wydaniach.
+Nie uruchamiać aktualizacji ani restartów Akademii w ramach odbioru.

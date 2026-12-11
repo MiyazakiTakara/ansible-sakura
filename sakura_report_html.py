@@ -2,6 +2,7 @@
 import datetime as dt
 from html import escape
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from sakura_report_model import operation_runs
 
 
 def local_time(value):
@@ -51,17 +52,26 @@ OPERATIONS_TASKS = OPERATIONS_READ_ONLY | OPERATIONS_CONTROLLED
 def operations_lines(row, tasks):
     if not tasks & OPERATIONS_TASKS:
         return []
-    data = row.get("operations")
-    if data is None:
-        return ["Operations measurements: not recorded"]
-    state = {"NA": "Not applicable", "UNKNOWN": "Unknown / incomplete"}.get(data["status"], data["status"])
-    lines = ["Check result: " + state]
-    for key, value in data["metrics"].items():
-        if isinstance(value, list):
-            lines.append(f"{key}: {len(value)}")
-            lines.extend("  " + str(item) for item in value)
-        else:
-            lines.append(f"{key}: {value}")
+    entries = row.get("operation_runs")
+    if entries is None:
+        entries = [{"task": "", "measurements": [row["operations"]] if "operations" in row else []}]
+    lines = []
+    for entry in entries:
+        if len(entries) > 1:
+            lines.append(entry["task"] + " | " + entry["run_id"])
+        measurements = entry["measurements"]
+        if len(measurements) != 1:
+            lines.append("Operations measurements: " + ("not recorded" if not measurements else "ambiguous"))
+            continue
+        data = measurements[0]
+        state = {"NA": "Not applicable", "UNKNOWN": "Unknown / incomplete"}.get(data["status"], data["status"])
+        lines.append("Check result: " + state)
+        for key, value in data["metrics"].items():
+            if isinstance(value, list):
+                lines.append(f"{key}: {len(value)}")
+                lines.extend("  " + str(item) for item in value)
+            else:
+                lines.append(f"{key}: {value}")
     return lines
 
 
@@ -150,6 +160,8 @@ def collect(report):
     for run in report["runs"]:
         task = run["task"]
         tasks.add(task)
+        for host in run.get("expected_hosts", []):
+            hosts.setdefault(host, {})
         for event in run["events"]:
             kind = event["type"]
             if kind == "stats":
@@ -170,6 +182,15 @@ def collect(report):
                 row.setdefault("errors", []).append(label + ": " + error)
     for check in report.get("application_checks", []):
         hosts.setdefault(check["host"], {}).setdefault("application_checks", []).append(check)
+    for host, entry in operation_runs(report, set(hosts), OPERATIONS_TASKS):
+        hosts.setdefault(host, {}).setdefault("operation_runs", []).append(entry)
+    # Scope is explicit for new multi-check reports. Historical reports keep the
+    # previous fleet-wide interpretation when any execution lacks scope.
+    if report["runs"] and all("expected_hosts" in run for run in report["runs"]):
+        for host, row in hosts.items():
+            row["scoped_tasks"] = {run["task"] for run in report["runs"]
+                                   if host in run["expected_hosts"] or
+                                   run["task"] in row.get("stats", {})}
     return hosts, tasks
 
 
@@ -235,6 +256,7 @@ def audit_warning(audit):
 
 
 def row_issues(row, tasks):
+    tasks = row.get("scoped_tasks", tasks)
     errors = set(row.get("errors", []))
     for task, stats in row.get("stats", {}).items():
         for key, label in (("failures", "errors"), ("unreachable", "unreachable"),
@@ -262,15 +284,22 @@ def row_issues(row, tasks):
     if maintenance.get("reboot_required") is True:
         missing.append("Reboot required")
     if tasks & OPERATIONS_TASKS:
-        operation = row.get("operations")
-        if operation is None:
-            errors.add("Operations measurements missing")
-        elif operation["status"] == "ERROR":
-            errors.add("Operations check failed")
-        elif operation["status"] != "OK":
-            warning = True
-            missing.append({"NA": "Not applicable", "UNKNOWN": "Incomplete measurement",
-                            "WARNING": "Operations warning"}[operation["status"]])
+        entries = row.get("operation_runs")
+        if entries is None:
+            entries = [{"task": "", "measurements": [row["operations"]] if "operations" in row else []}]
+        for entry in entries:
+            prefix = entry["task"] + ": " if len(entries) > 1 else ""
+            measurements = entry["measurements"]
+            if len(measurements) != 1:
+                errors.add(prefix + ("Operations measurements missing" if not measurements else "Operations measurements ambiguous"))
+                continue
+            operation = measurements[0]
+            if operation["status"] == "ERROR":
+                errors.add(prefix + "Operations check failed")
+            elif operation["status"] != "OK":
+                warning = True
+                missing.append(prefix + {"NA": "Not applicable", "UNKNOWN": "Incomplete measurement",
+                                        "WARNING": "Operations warning"}[operation["status"]])
     for check in row.get("application_checks", []):
         if check["status"] != "OK":
             errors.add(check["phase"] + " " + check["playbook"] + ": " + check["status"])
