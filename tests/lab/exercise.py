@@ -1,0 +1,199 @@
+"""Integration against a dedicated local sshd and authenticated TLS SMTP sink."""
+import contextlib
+import datetime as dt
+import email
+import importlib.util
+import io
+import os
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import sys
+from unittest.mock import patch
+
+from aiosmtpd.controller import Controller
+from aiosmtpd.smtp import AuthResult, LoginPassword
+
+import sakura_cli as cli
+import sakura_console as core
+import sakura_jobs as jobs
+import sakura_report_lifecycle as life
+import sakura_server_cli as server
+
+BASE = "[ubuntu]\n[oracle_linux]\n[test]\n[production]\n[linux:children]\nubuntu\noracle_linux\n"
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def invoke(api, root, *args, expected=0):
+    with contextlib.redirect_stdout(io.StringIO()) as output:
+        rc = cli.main(root, api, list(args))
+    check(rc == expected, "Unexpected CLI result for " + args[0])
+    return output.getvalue()
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class Sink:
+    def __init__(self):
+        self.messages = []
+
+    async def handle_DATA(self, smtp, session, envelope):
+        if not session.authenticated or not session.ssl:
+            return "550 authentication and TLS required"
+        self.messages.append((envelope.mail_from, tuple(envelope.rcpt_tos), envelope.original_content))
+        return "250 accepted"
+
+
+def smtp_lab(store, lab):
+    cert, key = lab / "smtp.crt", lab / "smtp.key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                    "-keyout", str(key), "-out", str(cert)], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    sink = Sink()
+    password = "synthetic-smtp-only"
+
+    def authenticate(server, session, envelope, mechanism, auth_data):
+        if isinstance(auth_data, LoginPassword) and auth_data.login == b"lab" and auth_data.password == password.encode():
+            return AuthResult(success=True)
+        return AuthResult(success=False, handled=False)
+
+    port = free_port()
+    cfg = {**store.config(), "smtp_host": "localhost", "smtp_port": port,
+           "smtp_tls": "starttls", "smtp_user": "lab", "smtp_password": password,
+           "sender": "reports@example.invalid", "recipients": "lab@example.invalid",
+           "smtp_auto_retry": True}
+    store.save(cfg)
+    check("smtp_password" not in store.raw_config(), "Plaintext SMTP password persisted")
+    # Before starting a listener, reserve the port without listen() so connect fails.
+    with socket.socket() as blocked:
+        blocked.bind(("127.0.0.1", port))
+        with patch.dict(os.environ, {"SSL_CERT_FILE": str(cert)}):
+            when = core.now()
+            report = {"title": "Lab mail", "target": "lab-node", "started": when,
+                      "finished": when, "status": "OK", "runs": [],
+                      "delivery": {"status": "Nie wysłano"}}
+            saved = store.save_report(report, store.config())
+    check(saved["delivery"].get("retryable") is True, "Pre-submission connection error not queued")
+    controller = Controller(sink, hostname="127.0.0.1", port=port, tls_context=tls,
+                            require_starttls=True, auth_required=True,
+                            auth_require_tls=True, authenticator=authenticate)
+    controller.start()
+    try:
+        # Trust only the synthetic lab certificate; no verification bypass.
+        with patch.dict(os.environ, {"SSL_CERT_FILE": str(cert)}):
+            rows, skipped = life.report_rows(store)
+            at = life.utcnow() + dt.timedelta(minutes=16)
+            check(life.retry_locked(store, store.config(), rows, at) == (1, 1),
+                  "Actual authenticated SMTP retry failed")
+            check(life.retry_locked(store, store.config(), life.report_rows(store)[0], at) == (0, 0),
+                  "Sent report was retried again")
+            check(len(sink.messages) == 1, "Expected exactly one accepted SMTP message")
+            sender, recipients, body = sink.messages[0]
+            check(sender == cfg["sender"] and recipients == (cfg["recipients"],), "Unexpected recipients")
+            message = email.message_from_bytes(body, policy=email.policy.default)
+            check(message.get_body(preferencelist=("plain",)) is not None, "Missing plain part")
+            check(message.get_body(preferencelist=("html",)) is not None, "Missing HTML part")
+            check(password.encode() not in body, "Password leaked into email")
+        print("PASS: verified STARTTLS, real SMTP authentication, saved report retry and MIME parts")
+    finally:
+        controller.stop()
+
+
+def main():
+    lab = Path(os.environ["SAKURA_LAB"])
+    root = lab / "work"
+    (root / "inventory.ini").write_text(BASE)
+    (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking = True\nretry_files_enabled = False\n")
+    spec = importlib.util.spec_from_file_location("sakura_lab_inventory", core.REPO / "sakura-inventory.py")
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    api.ROOT = root
+    api.INV = root / "inventory.ini"
+    api.setup_vault()
+    # Print only bounded, redacted diagnostic output from inventory parsing in
+    # this synthetic lab. Never print stdout: --list includes decrypted vars.
+    original_ansible_run = api.ansible_run
+
+    def trace_inventory(args, **kwargs):
+        result = original_ansible_run(args, **kwargs)
+        if args[0] == "ansible-inventory" and (result.returncode or result.stderr.strip()):
+            diagnostic = result.stderr
+            for value in ((lab / "password").read_text().strip(), api.read_vault_key()):
+                diagnostic = diagnostic.replace(value, "[redacted]")
+            print("LAB inventory validation rc=" + str(result.returncode), file=sys.stderr, flush=True)
+            print(diagnostic[:1800], file=sys.stderr, flush=True)
+        return result
+
+    api.ansible_run = trace_inventory
+    (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking = True\nretry_files_enabled = False\nvault_password_file = " + str(api.VAULT_KEY) + "\n")
+    address, port = os.environ["SAKURA_LAB_ADDRESS"], os.environ["SAKURA_LAB_PORT"]
+    user, fingerprint = os.environ["SAKURA_LAB_USER"], os.environ["SAKURA_LAB_FINGERPRINT"]
+    args = ("server", "add", "lab-node", "--address", address, "--port", port,
+            "--user", user, "--os", "ubuntu", "--environment", "test", "--confirm", "ADD")
+    # Only the interactive password input is substituted, not SSH or Ansible.
+    secret = (lab / "password").read_text().strip()
+    with patch.object(server, "password", return_value=secret) as prompt:
+        try:
+            invoke(api, root, *args, "--fingerprint", "SHA256:wrong")
+        except ValueError as exc:
+            check("fingerprint" in str(exc).lower(), "Unexpected host identity rejection")
+        else:
+            raise AssertionError("Wrong fingerprint accepted")
+        prompt.assert_not_called()
+        invoke(api, root, *args, "--fingerprint", fingerprint)
+    check("sudo: PASS" in invoke(api, root, "server", "test", "lab-node"), "Real sudo verification failed")
+    ciphertext = api.vault_path("lab-node").read_text()
+    check(ciphertext.startswith("$ANSIBLE_VAULT;") and secret not in ciphertext, "Sudo password not encrypted")
+    print("PASS: pinned SSH host key, actual Ansible ping and password-authenticated sudo")
+    with patch.object(server, "password", return_value="deliberately-wrong-password"):
+        try:
+            invoke(api, root, "server", "sudo", "lab-node", "--confirm", "SAVE")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Wrong sudo password accepted")
+    check(api.vault_path("lab-node").read_text() == ciphertext, "Failed sudo test overwrote Vault")
+    invoke(api, root, "server", "edit", "lab-node", "--name", "lab-renamed", "--confirm", "EDIT")
+    check("sudo: PASS" in invoke(api, root, "server", "test", "lab-renamed"), "Renamed host access failed")
+    store = core.Store(root)
+    store.save({**store.config(), "ssh_key": str(Path.home() / ".ssh/id_ed25519")})
+    job = {"id": "0123456789ab", "name": "Lab OOM report", "task": "oom-audyt.yml",
+           "target": "lab-renamed", "frequency": "daily", "time": "07:00"}
+    jobs.save_job(store, job)
+    # Exercise the actual unattended runner without starting systemd timers.
+    report = store.run(job["task"], unattended=True, target=job["target"], title=job["name"])
+    check(report["status"] != "BŁĄD" and report["runs"][0]["rc"] == 0, "Unattended remote diagnostics failed")
+    check(any(e["type"] == "operations" for e in report["runs"][0]["events"]), "No remote measurements")
+    print("PASS: unattended SSH and sudo, remote diagnostics and saved report")
+    # Render real unit files, verify them with systemd's parser, never enable a timer.
+    fake_home = lab / "unit-home"
+    fake_home.mkdir()
+    with patch.object(Path, "home", return_value=fake_home), patch.object(core, "systemctl"):
+        jobs.install_job(store, job)
+        unit_paths = jobs.unit_paths(job)
+    subprocess.run(["systemd-analyze", "verify", *map(str, unit_paths)], check=True,
+                   stdout=subprocess.DEVNULL)
+    print("PASS: generated systemd service and timer syntax")
+    jobs.job_path(store, job["id"]).unlink()
+    invoke(api, root, "server", "remove", "lab-renamed", "--confirm", "REMOVE")
+    check(api.vault_path("lab-renamed").read_text() == ciphertext, "Removal lost Vault")
+    check(not api.load()[2], "Removed alias still in inventory")
+    print("PASS: rename, failed password rollback and inventory removal retaining encrypted host_vars")
+    smtp_lab(store, lab)
+
+
+if __name__ == "__main__":
+    import email.policy
+    main()
