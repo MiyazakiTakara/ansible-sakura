@@ -12,6 +12,7 @@ import sakura_console as core
 import sakura_jobs as jobs
 import sakura_playbooks as pb
 import sakura_parameters as parameters
+from sakura_language import access_label, audit_summary
 from sakura_report_tui import host_detail
 from sakura_report_html import (
     OPERATIONS_READ_ONLY, OPERATIONS_CONTROLLED, collect, row_issues,
@@ -237,15 +238,15 @@ def check_access(store, inventory_api, selected, summary):
                 continue
             try:
                 ssh, sudo = inventory_api.test_host_access(host, records[host])
-                summary.add("PASS" if ssh == "PASS" else "FAIL", host + " SSH", ssh)
+                summary.add("PASS" if ssh == "PASS" else "FAIL", host + " SSH", access_label(ssh))
                 if ssh == "PASS":
                     reachable.add(host)
                 if sudo.startswith("PASS"):
-                    summary.add("PASS", host + " sudo", sudo)
+                    summary.add("PASS", host + " sudo", access_label(sudo))
                 elif sudo in ("POMIN", "BRAK HASLA"):
                     summary.add("SKIP", host + " sudo", "SSH failed or no stored sudo password")
                 else:
-                    summary.add("FAIL", host + " sudo", sudo)
+                    summary.add("FAIL", host + " sudo", access_label(sudo))
                 from sakura_ssh_access import status
                 auto_ssh, auto_sudo = status(inventory_api, host, records[host])
                 for label, value in (("automation SSH", auto_ssh), ("automation sudo", auto_sudo)):
@@ -282,8 +283,7 @@ def report_summary(report, summary, label, expected, details=False):
                 emit(f'    Disk root={health.get("root", "?")}% | base service results={len(row.get("services", []))}')
             if "audit" in tasks:
                 audit = row.get("audit", {})
-                emit("    " + " ".join(f"{key}={audit.get(key, '?')}" for key in
-                     ("kandydaci", "symulacja_upgrade", "ubuntu_security", "held_candidates", "restart")))
+                emit("    " + audit_summary(audit))
             # Include numeric/boolean summaries, not account/endpoint names or raw lists.
             safe = [f"{key}={len(val) if isinstance(val, list) else val}"
                     for key, val in metrics.items()

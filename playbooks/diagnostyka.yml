@@ -1,49 +1,49 @@
 ---
-- name: Diagnostyka serwerow Linux
+- name: Linux server diagnostics
   hosts: linux
   gather_facts: true
   vars:
     disk_warning_threshold: 75
   tasks:
-    - name: Polaczenie
+    - name: Connection
       ansible.builtin.ping:
-    - name: Czas dzialania
+    - name: Uptime
       ansible.builtin.command: uptime
       register: uptime_result
       changed_when: false
-    - name: Przestrzen dyskowa
+    - name: Disk space
       ansible.builtin.command: df -h
       register: disk_result
       changed_when: false
-    - name: Pamiec
+    - name: Memory
       ansible.builtin.command: free -h
       register: ram_result
       changed_when: false
-    - name: Zajetosc partycji root
+    - name: Root filesystem usage
       ansible.builtin.command: df --output=pcent /
       register: root_disk
       changed_when: false
-    - name: Walidacja pomiaru
+    - name: Validate measurement
       ansible.builtin.assert:
         that: root_disk.stdout_lines[-1] | trim is match('^[0-9]+%$')
-    - name: Raport
+    - name: Report
       ansible.builtin.debug:
         msg:
-          Serwer: "{{ inventory_hostname }}"
+          Server: "{{ inventory_hostname }}"
           Uptime: "{{ uptime_result.stdout }}"
-          Dyski: "{{ disk_result.stdout_lines }}"
+          Disks: "{{ disk_result.stdout_lines }}"
           RAM: "{{ ram_result.stdout_lines }}"
-          Zajetosc_root: "{{ root_disk.stdout_lines[-1] | trim }}"
-          Ostrzezenie: "{{ (root_disk.stdout_lines[-1] | trim | regex_replace('%$', '') | int) > (disk_warning_threshold | int) }}"
-    - name: Stan podstawowych uslug
+          Root_usage: "{{ root_disk.stdout_lines[-1] | trim }}"
+          Warning: "{{ (root_disk.stdout_lines[-1] | trim | regex_replace('%$', '') | int) > (disk_warning_threshold | int) }}"
+    - name: Core service status
       ansible.builtin.command: "systemctl is-active {{ item }}"
       loop: "{{ ['ssh', 'cron', 'systemd-journald'] if ansible_facts.os_family == 'Debian' else ['sshd', 'crond', 'systemd-journald'] }}"
       register: service_status
       changed_when: false
       failed_when: service_status.rc not in [0, 3, 4]
-    - name: Raport uslug
+    - name: Service report
       ansible.builtin.debug:
-        msg: "{{ item.item }}: {{ item.stdout | default('nieznany stan', true) }}"
+        msg: "{{ item.item }}: {{ item.stdout | default('unknown', true) }}"
       loop: "{{ service_status.results }}"
       loop_control:
         label: "{{ item.item }}"

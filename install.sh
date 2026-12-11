@@ -2,22 +2,22 @@
 set -euo pipefail
 umask 077
 if [[ $EUID -eq 0 ]]; then
-    echo "Uruchom jako zwykly uzytkownik Ansible, bez sudo." >&2
+    echo "Run as a regular Ansible user, without sudo." >&2
     exit 1
 fi
 src=$(cd -- "$(dirname -- "$0")" && pwd -P)
 target=$(realpath -m -- "${1:-$HOME/ansible-lab}")
 refresh=${2:-}
 if [[ -n "$refresh" && "$refresh" != --refresh-playbooks ]]; then
-    echo "Uzycie: bash install.sh [katalog] [--refresh-playbooks]" >&2
+    echo "Usage: bash install.sh [directory] [--refresh-playbooks]" >&2
     exit 1
 fi
 if [[ "$src" == "$target" ]]; then
-    echo "Katalog roboczy musi byc inny niz repozytorium." >&2
+    echo "The working directory must be different from the repository." >&2
     exit 1
 fi
 for cmd in python3 ansible ansible-inventory ansible-vault ssh ssh-keygen ssh-keyscan git; do
-    command -v "$cmd" >/dev/null || { echo "Brak: $cmd" >&2; exit 1; }
+    command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }
 done
 bin="$HOME/.local/bin"
 marker='# managed by ansible-sakura installer'
@@ -26,7 +26,7 @@ for name in sakura sakura-update; do
     path="$bin/$name"
     if [[ -e "$path" || -L "$path" ]]; then
         if [[ -L "$path" || ! -f "$path" ]] || ! grep -Fxq -- "$marker" "$path"; then
-            echo "Istnieje inne polecenie: $path. Nie nadpisuje go." >&2
+            echo "A different command already exists: $path. Refusing to overwrite it." >&2
             exit 1
         fi
     fi
@@ -34,7 +34,7 @@ done
 mkdir -p "$target" "$target/backups"
 stamp=$(date +%Y%m%d-%H%M%S-%N)
 for name in inventory.ini ansible.cfg; do
-    [[ ! -L "$target/$name" ]] || { echo "Nie obsluguje dowiazania: $name" >&2; exit 1; }
+    [[ ! -L "$target/$name" ]] || { echo "Unsupported symbolic link: $name" >&2; exit 1; }
 done
 [[ -e "$target/inventory.ini" ]] || cp "$src/inventory.example.ini" "$target/inventory.ini"
 [[ -e "$target/ansible.cfg" ]] || cp "$src/ansible.cfg.example" "$target/ansible.cfg"
@@ -47,9 +47,9 @@ c.read_string(p.read_text())
 key = pathlib.Path.home()/'.config/sakura-inventory/vault.key'
 v = c.get('defaults', 'vault_password_file', fallback='')
 if v and pathlib.Path(v).expanduser().resolve() != key.resolve():
-    sys.exit('Istniejacy vault_password_file wskazuje inny plik. Nie nadpisuje go.')
+    sys.exit('The existing vault_password_file points to a different file. Refusing to overwrite it.')
 if c.has_option('defaults', 'vault_identity_list'):
-    sys.exit('Istnieje vault_identity_list. Wymagana reczna migracja.')
+    sys.exit('vault_identity_list already exists. Manual migration is required.')
 PY
 stage=$(mktemp "$target/.sakura-setup-XXXXXX.py")
 trap 'rm -f -- "$stage"' EXIT
@@ -66,7 +66,7 @@ if not c.has_option('defaults', 'vault_password_file'):
     if c.has_section('defaults'):
         match = re.search(r'(?m)^\s*\[defaults\][ \t]*(?:[#;][^\n]*)?\n', old)
         if not match:
-            sys.exit('Nie rozpoznano sekcji defaults.')
+            sys.exit('Could not identify the defaults section.')
         new = old[:match.end()] + line + old[match.end():]
     else:
         new = old.rstrip() + '\n\n[defaults]\n' + line
@@ -90,7 +90,7 @@ fi
 for source in "$src"/playbooks/*.yml; do
     name=$(basename -- "$source")
     destination="$target/$name"
-    [[ ! -L "$destination" ]] || { echo "Pomijam dowiazanie: $name"; continue; }
+    [[ ! -L "$destination" ]] || { echo "Skipping symbolic link: $name"; continue; }
     if [[ ! -e "$destination" ]]; then
         cp "$source" "$destination"
     elif [[ "$refresh" == --refresh-playbooks ]]; then
@@ -100,17 +100,17 @@ for source in "$src"/playbooks/*.yml; do
 done
 # Manual copies of the package playbooks also need their reporting include.
 if [[ -L "$target/tasks" || ( -e "$target/tasks" && ! -d "$target/tasks" ) ]]; then
-    echo "Nie obsluguje dowiazania lub pliku: $target/tasks" >&2
+    echo "Unsupported symbolic link or file: $target/tasks" >&2
     exit 1
 fi
 mkdir -p "$target/tasks"
 destination="$target/tasks/package-state.yml"
 if [[ -L "$destination" ]]; then
-    echo "Pomijam dowiazanie: $destination"
+    echo "Skipping symbolic link: $destination"
 elif [[ ! -e "$destination" ]]; then
     cp "$src/playbooks/tasks/package-state.yml" "$destination"
 elif [[ "$refresh" == --refresh-playbooks ]]; then
-    [[ -f "$destination" ]] || { echo "Nieprawidlowy plik: $destination" >&2; exit 1; }
+    [[ -f "$destination" ]] || { echo "Invalid file: $destination" >&2; exit 1; }
     cp -- "$destination" "$target/backups/package-state.yml-$stamp"
     cp -- "$src/playbooks/tasks/package-state.yml" "$destination"
 fi
@@ -128,10 +128,10 @@ write_launcher() {
 write_launcher sakura 'cd -- %q\nexec python3 ./sakura-inventory.py "$@"\n' "$target"
 write_launcher sakura-update 'cd -- %q\nexec python3 ./sakura-inventory.py update "$@"\n' "$target"
 
-echo "Gotowe: sakura (aplikacja), sakura-update (aktualizacja kodu)."
+echo "Ready: sakura (application), sakura-update (guarded code update)."
 case ":$PATH:" in
     *":$bin:"*) ;;
-    *) echo 'Dodaj do PATH w biezacej sesji:'
+    *) echo 'Add to PATH in the current session:'
        echo 'export PATH="$HOME/.local/bin:$PATH"' ;;
 esac
-echo "Dane pozostaja w: $target"
+echo "Data remains in: $target"

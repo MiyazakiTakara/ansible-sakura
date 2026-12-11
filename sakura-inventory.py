@@ -300,11 +300,8 @@ def status_note(saved):
 
 
 def access_label(value):
-    if value.endswith(' (not saved)'):
-        return access_label(value[:-12]) + ' (not saved)'
-    return {'Brak': 'Missing', 'Blad pliku': 'File error', 'Zapisane': 'Stored',
-            'Nie test.': 'Untested', 'BLAD': 'FAIL', 'POMIN': 'SKIP',
-            'BRAK HASLA': 'NO PASSWORD', 'BLAD PLIKU': 'FILE ERROR'}.get(value, value)
+    from sakura_language import access_label as display
+    return display(value)
 
 
 def sudo_description(alias, rec):

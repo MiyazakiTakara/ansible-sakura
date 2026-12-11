@@ -1,24 +1,24 @@
 ---
-- name: Symulacja aktualizacji bezpieczenstwa Ubuntu
+- name: Simulate Ubuntu security updates
   hosts: "{{ target_hosts | default('test:&ubuntu') }}"
   gather_facts: true
   become: true
   tasks:
-    - name: Sprawdz system
+    - name: Check operating system
       ansible.builtin.assert:
         that: ansible_facts.distribution == 'Ubuntu'
-    - name: Symulacja zgodnie z konfiguracja unattended-upgrades hosta
+    - name: Simulate using the host unattended-upgrades configuration
       ansible.builtin.command: unattended-upgrade --dry-run -v
       register: security_result
       changed_when: false
       check_mode: false
-    - name: Raport
+    - name: Report
       ansible.builtin.debug:
         var: security_result.stdout_lines
-    - name: Restart wymagany
+    - name: Check reboot requirement
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: reboot_status
-    - name: Podsumowanie
+    - name: Summary
       ansible.builtin.debug:
-        msg: "{{ 'Wymagany restart' if reboot_status.stat.exists else 'Restart nie jest wymagany' }}"
+        msg: "{{ 'Reboot required' if reboot_status.stat.exists else 'Reboot not required' }}"

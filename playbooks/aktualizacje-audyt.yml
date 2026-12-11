@@ -1,42 +1,42 @@
 ---
-- name: Audyt aktualizacji Ubuntu
+- name: Ubuntu update audit
   hosts: ubuntu
   gather_facts: true
   tasks:
-    - name: Sprawdz system
+    - name: Check operating system
       ansible.builtin.assert:
         that: ansible_facts.distribution == 'Ubuntu'
-    - name: Odswiezenie indeksow APT
+    - name: Refresh APT indexes
       ansible.builtin.apt:
         update_cache: true
         cache_valid_time: 3600
         auto_install_module_deps: false
       become: true
-    - name: Pobranie informacji o aktualizacjach
+    - name: Retrieve update information
       ansible.builtin.command: pro api u.pro.packages.updates.v1
       register: pro_result
       changed_when: false
       check_mode: false
-    - name: Sprawdz odpowiedz API
+    - name: Validate API response
       ansible.builtin.assert:
         that:
           - (pro_result.stdout | from_json).result == 'success'
           - (pro_result.stdout | from_json).data.attributes.updates is sequence
-    - name: Przetworzenie danych JSON
+    - name: Process JSON data
       ansible.builtin.set_fact:
         update_data: "{{ (pro_result.stdout | from_json).data.attributes }}"
-    - name: Sprawdzenie koniecznosci restartu
+    - name: Check whether a reboot is required
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: reboot_status
-    - name: Raport aktualizacji
+    - name: Update report
       ansible.builtin.debug:
         msg:
-          Serwer: "{{ inventory_hostname }}"
+          Server: "{{ inventory_hostname }}"
           System: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}"
           Kernel: "{{ ansible_facts.kernel }}"
-          Standardowe: "{{ update_data.summary.num_standard_updates }}"
-          Bezpieczenstwa: "{{ update_data.summary.num_standard_security_updates }}"
-          Dostepne: "{{ update_data.updates | selectattr('status', 'equalto', 'upgrade_available') | list | length }}"
-          Wymagajace_Pro: "{{ update_data.updates | selectattr('status', 'equalto', 'pending_attach') | list | length }}"
-          Wymagany_restart: "{{ 'TAK' if reboot_status.stat.exists else 'NIE' }}"
+          Standard_updates: "{{ update_data.summary.num_standard_updates }}"
+          Security_updates: "{{ update_data.summary.num_standard_security_updates }}"
+          Available_updates: "{{ update_data.updates | selectattr('status', 'equalto', 'upgrade_available') | list | length }}"
+          Requires_Pro: "{{ update_data.updates | selectattr('status', 'equalto', 'pending_attach') | list | length }}"
+          Reboot_required: "{{ 'YES' if reboot_status.stat.exists else 'NO' }}"
