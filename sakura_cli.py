@@ -246,6 +246,11 @@ def check_access(store, inventory_api, selected, summary):
                     summary.add("SKIP", host + " sudo", "SSH failed or no stored sudo password")
                 else:
                     summary.add("FAIL", host + " sudo", sudo)
+                from sakura_ssh_access import status
+                auto_ssh, auto_sudo = status(inventory_api, host, records[host])
+                for label, value in (("automation SSH", auto_ssh), ("automation sudo", auto_sudo)):
+                    summary.add("FAIL" if value == "FAIL" else "PASS" if value == "PASS" else "SKIP",
+                                host + " " + label, value)
             except (ValueError, OSError, subprocess.SubprocessError):
                 summary.add("FAIL", host, "access check unavailable")
         return reachable
@@ -423,11 +428,12 @@ def parser():
     sub.add_parser("servers", help="list inventory host aliases and groups")
     server = sub.add_parser("server", help="show, add, edit, test or remove inventory hosts")
     servers = server.add_subparsers(dest="server_action", required=True)
-    for action in ("show", "test", "sudo", "remove"):
+    for action in ("show", "test", "sudo", "remove", "automation"):
         item = servers.add_parser(action)
         item.add_argument("host")
-        if action in ("sudo", "remove"):
-            item.add_argument("--confirm", choices=["SAVE" if action == "sudo" else "REMOVE"], required=True)
+        if action in ("sudo", "remove", "automation"):
+            item.add_argument("--confirm", choices=[{"sudo": "SAVE", "remove": "REMOVE",
+                                                     "automation": "AUTHORIZE"}[action]], required=True)
     add = servers.add_parser("add", help="add a host with already provisioned SSH key access")
     add.add_argument("name")
     add.add_argument("--address", required=True)

@@ -431,14 +431,9 @@ class Store:
                 args += ["-e", json.dumps({"sakura_apply": False, "allow_production": False})]
             if unattended:
                 key = check_key(cfg)
-                env.pop("SSH_AUTH_SOCK", None)
-                env.pop("SSH_AGENT_PID", None)
-                ssh_options = "-o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o ControlMaster=no -o ControlPath=none"
-                args += ["--private-key", str(key), "-e", json.dumps({
-                    "ansible_ssh_private_key_file": str(key),
-                    "ansible_ssh_args": ssh_options, "ansible_ssh_common_args": "",
-                    "ansible_ssh_extra_args": "", "ansible_ssh_use_tty": False,
-                    "ansible_become_ask_pass": False})]
+                from sakura_ssh_access import unattended_args, unattended_env
+                env = unattended_env(env)
+                args += unattended_args(key)
             started = now()
             proc = subprocess.Popen(args, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

@@ -41,6 +41,7 @@ def verify_ssh(api, attrs, fingerprint):
     elif fingerprint is not None:
         require(fingerprint == api.fingerprint(key), "SSH fingerprint mismatch.")
     api.ssh_verify(ip, user, key, port)
+    return key
 
 
 def referenced_jobs(store, alias):
@@ -76,14 +77,19 @@ def add(api, args, old):
     if args.sudo_ws:
         attrs["ansible_become_exe"] = "/usr/bin/sudo.ws"
     new = api.insert(old, alias, attrs, [api.OS_GROUPS[args.os], args.environment])
-    verify_ssh(api, attrs, args.fingerprint)
+    hostkey = verify_ssh(api, attrs, args.fingerprint)
     encrypted = encrypted_password(api)
+    from sakura_ssh_access import configured_key
+    if configured_key(api.ROOT) is not None:
+        print("Registration also authorizes the automation public key. It may remain if inventory saving fails.")
     with tempfile.NamedTemporaryFile(mode="w", suffix=".ini", dir=api.ROOT) as temp:
         temp.write(new)
         temp.flush()
         api.verify_effective_connection(alias, temp.name, attrs)
         api.check_ping(alias, temp.name)
         api.check_sudo(alias, temp.name, encrypted)
+        from sakura_ssh_access import prepare
+        automation = prepare(api, alias, temp.name, attrs, encrypted, hostkey=hostkey)
     fresh_alias(api, alias)
     path = api.save_vault(alias, encrypted)
     try:
@@ -93,6 +99,7 @@ def add(api, args, old):
         raise
     recorded = api.record_sudo_status(alias, api.parse(new)[1][alias], encrypted, "PASS")
     print(alias + " added. SSH/Python and sudo verified; encrypted Vault saved. Inventory backup created.")
+    print("Automation SSH and sudo: " + ("PASS" if automation else "NOT CONFIGURED"))
     if not recorded:
         print("Warning: sudo verification stamp could not be saved.")
 
@@ -129,15 +136,16 @@ def edit(store, api, args, old, hosts):
     new = api.insert(api.remove(old, alias), name, attrs, groups)
     unlock(api)
     encrypted = None
+    hostkey = None
     if changed:
-        verify_ssh(api, attrs, args.fingerprint)
+        hostkey = verify_ssh(api, attrs, args.fingerprint)
         path = api.vault_path(alias)
         if path.exists() or path.is_symlink():
             api.saved_ciphertext(alias)
             encrypted = api.encrypt_password(password())
         else:
             raise ValueError("Store and test a sudo password first (server sudo).")
-    api.commit_host_edit(old, new, alias, name, changed, encrypted)
+    api.commit_host_edit(old, new, alias, name, changed, encrypted, hostkey)
     print("Inventory updated. Backup created. Review group-target schedules and external references.")
 
 
@@ -169,7 +177,19 @@ def command(store, api, args):
         elif action == "test":
             ssh, sudo = api.test_host_access(alias, rec)
             print(alias + " | SSH: " + ssh + " | sudo: " + sudo)
-            return int(ssh != "PASS" or sudo != "PASS")
+            from sakura_ssh_access import status
+            auto_ssh, auto_sudo = status(api, alias, rec)
+            print("  Automation SSH: " + auto_ssh + " | sudo: " + auto_sudo)
+            return int(ssh != "PASS" or sudo != "PASS" or "FAIL" in (auto_ssh, auto_sudo))
+        elif action == "automation":
+            confirm(args, "AUTHORIZE")
+            from sakura_ssh_access import prepare
+            api.verify_effective_connection(alias, api.INV, rec["attrs"])
+            api.check_exact_host(alias, api.INV)
+            encrypted = api.saved_ciphertext(alias)
+            require(prepare(api, alias, api.INV, rec["attrs"], encrypted),
+                    "Configure a dedicated automation SSH key first.")
+            print(alias + " | Automation SSH: PASS | sudo: PASS")
         elif action == "sudo":
             confirm(args, "SAVE")
             encrypted = encrypted_password(api)

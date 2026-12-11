@@ -324,25 +324,37 @@ def check_exact_host(alias, inventory):
             'SSH/sudo test requires exactly one unambiguous inventory host.')
 
 
-def check_ping(alias, inventory):
+def check_ping(alias, inventory, *, automation_key=None):
     check_exact_host(alias, inventory)
-    result = ansible_run(['ansible', '-i', str(inventory), alias, '-m',
-                          'ansible.builtin.ping', '-e', '{"ansible_become":false}'],
-                         capture_output=True, timeout=45)
+    args = ['ansible', '-i', str(inventory), alias, '-m',
+            'ansible.builtin.ping', '-e', '{"ansible_become":false}']
+    env = dict(os.environ)
+    if automation_key is not None:
+        from sakura_ssh_access import unattended_args, unattended_env
+        args += unattended_args(automation_key)
+        env = unattended_env(env)
+    result = ansible_run(args, capture_output=True, timeout=45, env=env)
     require(result.returncode == 0 and re.search(r'"ping"\s*:\s*"pong"', result.stdout),
+            'Automation SSH test failed.' if automation_key is not None else
             'Ansible ping failed. Check SSH, key and Python.')
 
 
-def check_sudo(alias, inventory, encrypted):
+def check_sudo(alias, inventory, encrypted, *, automation_key=None):
     check_exact_host(alias, inventory)
     # Extra vars contain ciphertext, not the password. Test Ansible's actual become plugin.
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yml') as f:
         f.write(encrypted); f.flush()
-        result = ansible_run(['ansible', '-i', str(inventory), alias, '-b', '-m',
-                              'ansible.builtin.command', '-a', 'id -u', '-e', '@' + f.name,
-                              '-e', '{"ansible_become":true,"ansible_become_method":"sudo","ansible_become_flags":"-H -S -k"}'],
-                             capture_output=True, timeout=60)
+        args = ['ansible', '-i', str(inventory), alias, '-b', '-m',
+                'ansible.builtin.command', '-a', 'id -u', '-e', '@' + f.name,
+                '-e', '{"ansible_become":true,"ansible_become_method":"sudo","ansible_become_flags":"-H -S -k"}']
+        env = dict(os.environ)
+        if automation_key is not None:
+            from sakura_ssh_access import unattended_args, unattended_env
+            args += unattended_args(automation_key)
+            env = unattended_env(env)
+        result = ansible_run(args, capture_output=True, timeout=60, env=env)
     require(result.returncode == 0 and re.search(r'^0\s*$', result.stdout, re.M),
+            'Automation sudo test failed. Password was not saved.' if automation_key is not None else
             'Sudo test failed. Check permissions, password, ssh-agent and ansible_become_exe. Password was not saved.')
 
 
@@ -946,7 +958,8 @@ def add_ui(ui):
     if data['sudo_ws']: attrs['ansible_become_exe']='/usr/bin/sudo.ws'
     new = insert(old,alias,attrs,[OS_GROUPS[data['os']],env])
     ui.message('Registration details', f'Host: {alias}\nAddress: {ip}\nUser: {data["user"]}\nOS: {data["os"]} {data["version"]}\nEnvironment: {env}\n\nSSH host key:\n{data["hostkey"]}')
-    if not ui.yes('Add',f'Add {alias} to inventory?'): raise Cancel()
+    if not ui.yes('Add',f'Add {alias} and authorize configured automation key? '
+                  'Public keys may remain if saving fails.'): raise Cancel()
     ui.busy('Verifying host key and SSH...')
     ssh_verify(ip,data['user'],data['hostkey'])
     unlock(ui, create=True)
@@ -962,6 +975,10 @@ def add_ui(ui):
         check_ping(alias, f.name)
         ui.busy('Checking sudo via Ansible (id -u)...')
         check_sudo(alias, f.name, encrypted)
+        from sakura_ssh_access import prepare
+        ui.busy('Authorizing and testing automation access...')
+        automation = prepare(sys.modules[__name__], alias, f.name, attrs, encrypted,
+                             hostkey=data['hostkey'])
     ui.busy('Validating and saving inventory...')
     path = save_vault(alias, encrypted)
     try:
@@ -970,7 +987,7 @@ def add_ui(ui):
         path.unlink()
         raise
     recorded = record_sudo_status(alias,parse(new)[1][alias],encrypted,'PASS')
-    ui.message('Server added',alias+' saved.\nAnsible ping: PASS.\nSudo: PASS (uid=0).\nSudo password encrypted in host_vars/'+alias+'/sakura-vault.yml.\nInventory backup: backups/'+status_note(recorded))
+    ui.message('Server added',alias+' saved.\nAnsible ping: PASS.\nSudo: PASS (uid=0).\nAutomation SSH and sudo: '+('PASS' if automation else 'NOT CONFIGURED')+'.\nSudo password encrypted in host_vars/'+alias+'/sakura-vault.yml.\nInventory backup: backups/'+status_note(recorded))
 
 
 def retest_sudo(ui, alias, rec):
@@ -1063,6 +1080,7 @@ def verify_edit_target(ui, attrs):
                 'Fingerprint mismatch. Inventory unchanged.')
     ui.busy('Testing SSH key and Python...')
     ssh_verify(ip,user,hostkey,port)
+    return hostkey
 
 
 def verify_effective_connection(alias, inventory, attrs):
@@ -1079,7 +1097,7 @@ def verify_effective_connection(alias, inventory, attrs):
             'Connection editing is available only for SSH.')
 
 
-def commit_host_edit(old, new, alias, name, changed=False, encrypted=None):
+def commit_host_edit(old, new, alias, name, changed=False, encrypted=None, hostkey=None):
     moves=host_vars_moves(alias,name)
     old_rec=parse(old)[1][alias]
     new_rec=parse(new)[1][name]
@@ -1093,13 +1111,20 @@ def commit_host_edit(old, new, alias, name, changed=False, encrypted=None):
         for source,target in moves:
             source.rename(target)
             moved.append((source,target))
-        if changed:
+        from sakura_ssh_access import configured_key, prepare
+        automation = (new_rec['attrs'].get('ansible_connection') != 'local' and
+                      configured_key(ROOT) is not None)
+        if changed or automation:
             with tempfile.NamedTemporaryFile(mode='w',suffix='.ini',dir=ROOT) as f:
                 f.write(new); f.flush()
                 verify_effective_connection(name,f.name,new_rec['attrs'])
                 check_ping(name,f.name)
                 if encrypted is not None:
                     check_sudo(name,f.name,encrypted)
+                if automation:
+                    prepare(sys.modules[__name__], name, f.name, new_rec['attrs'],
+                            encrypted if encrypted is not None else saved_ciphertext(name),
+                            install=changed, hostkey=hostkey)
             if encrypted is not None:
                 save_vault(name,encrypted)
                 written=True
@@ -1162,13 +1187,14 @@ def edit_ui(ui):
     if name!=alias:
         details+='\n\nhost_vars will be moved. Check playbooks referencing the old name.'
     if changed:
-        details+='\n\nThe new connection must pass SSH tests. Existing public key must be available on the target account.'
+        details+='\n\nThe new connection must pass SSH tests. Existing interactive key must be available. The configured automation key will be authorized and tested.'
     ui.message('Review changes',details)
     if not ui.yes('Edit','Save changes?'): return
     unlock(ui)
     encrypted=None
+    hostkey=None
     if changed:
-        verify_edit_target(ui,attrs)
+        hostkey=verify_edit_target(ui,attrs)
         if vault_path(alias).exists() or vault_path(alias).is_symlink():
             saved_ciphertext(alias)
             unlock(ui,create=True)
@@ -1177,7 +1203,7 @@ def edit_ui(ui):
             encrypted=encrypt_password(password)
             password=None
     ui.busy('Testing access and saving inventory...')
-    commit_host_edit(old,new,alias,name,changed,encrypted)
+    commit_host_edit(old,new,alias,name,changed,encrypted,hostkey)
     ui.message('Saved','Inventory updated. Backup: backups/')
 
 def delete_ui(ui):
@@ -1228,7 +1254,10 @@ def test_ui(ui):
     for i,name in enumerate(names,1):
         ui.busy(f'Test {i}/{len(names)}: {name} (SSH and sudo)')
         ssh,sudo=test_host_access(name,hosts[name])
-        rows.append(f'{name}: SSH {access_label(ssh)} | sudo {access_label(sudo)}')
+        from sakura_ssh_access import status
+        auto_ssh, auto_sudo = status(sys.modules[__name__], name, hosts[name])
+        rows.append(f'{name}: SSH {access_label(ssh)} | sudo {access_label(sudo)}\n'
+                    f'  Automation SSH {auto_ssh} | sudo {auto_sudo}')
     ui.message('Access test results','\n'.join(rows)+'\n\n'
                'Sudo PASS: obtained uid=0. SKIP: SSH failed.\n'
                'Tests do not install packages or modify server configuration.')
