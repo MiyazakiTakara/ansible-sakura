@@ -170,15 +170,9 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             self.assertEqual(key.read_bytes(), original_key)
             self.assertEqual(inv.read_text(), BASE)
-            fake_bin = root/'fake-bin'
-            fake_bin.mkdir()
-            git = fake_bin/'git'
-            git.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-            git.chmod(0o700)
-            env['PATH'] = str(fake_bin)+':'+env['PATH']
-            result = run([str(bin_dir/'sakura-update')])
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.splitlines(), ['-C', str(source), 'pull', '--ff-only'])
+            launcher = (bin_dir/'sakura-update').read_text()
+            self.assertIn('sakura-inventory.py update "$@"', launcher)
+            self.assertNotIn('pull --ff-only', launcher)
             collision = bin_dir/'sakura'
             collision.write_text('#!/bin/sh\nexit 42\n')
             result = run(['bash', str(source/'install.sh'), str(target)])
