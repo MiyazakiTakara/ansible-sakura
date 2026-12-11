@@ -83,6 +83,44 @@ class ScopeTests(unittest.TestCase):
                 api.check_exact_host("lab-node", inventory)
                 api.check_ping("lab-node", inventory)
 
+    @unittest.skipUnless(shutil.which("ansible-inventory") and shutil.which("ansible-vault"), "Ansible unavailable")
+    def test_actual_inventory_save_with_encrypted_host_vars(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inventory = root / "inventory.ini"
+            original = api.remove(BASE, "lab-node")
+            inventory.write_text(original)
+            (root / "ansible.cfg").write_text("[defaults]\n")
+            with patch.object(api, "ROOT", root), patch.object(api, "INV", inventory), \
+                 patch.object(api, "VAULT_KEY", root / "config" / "vault.key"), \
+                 patch.object(api, "MASTER", None):
+                api.setup_vault()
+                encrypted = api.encrypt_password("synthetic-test-only")
+                vault = api.save_vault("lab-node", encrypted)
+                backup = api.save(original, BASE)
+                self.assertEqual(backup.read_text(), original)
+                self.assertEqual(inventory.read_text(), BASE)
+                self.assertEqual(vault.read_text(), encrypted)
+                api.save(BASE, original)
+                self.assertEqual(inventory.read_text(), original)
+                self.assertEqual(vault.read_text(), encrypted)
+
+    def test_inventory_save_rejects_unknown_warnings_and_scope_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inventory = root / "inventory.ini"
+            original = api.remove(BASE, "lab-node")
+            inventory.write_text(original)
+            valid = json.dumps({"ubuntu": {"hosts": ["lab-node"]}})
+            for stdout, stderr in ((valid, "[WARNING]: invalid inventory"),
+                                   (json.dumps({"ubuntu": {"hosts": ["other"]}}), "")):
+                with self.subTest(stderr=stderr), patch.object(api, "ROOT", root), \
+                     patch.object(api, "INV", inventory), patch.object(api, "ansible_run",
+                     return_value=subprocess.CompletedProcess([], 0, stdout, stderr)):
+                    with self.assertRaises(ValueError):
+                        api.save(original, BASE)
+                    self.assertEqual(inventory.read_text(), original)
+
     def test_schedule_enable_rejects_changed_definition_and_scope(self):
         import sakura_jobs as jobs
         with tempfile.TemporaryDirectory() as temp:
