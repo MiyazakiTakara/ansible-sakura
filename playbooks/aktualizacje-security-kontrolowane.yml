@@ -1,5 +1,5 @@
 ---
-- name: Kontrolowane aktualizacje bezpieczenstwa Ubuntu
+- name: Controlled Ubuntu security updates
   hosts: "{{ target_hosts | default('test:&ubuntu') }}"
   gather_facts: true
   become: true
@@ -9,14 +9,14 @@
     security_install: false
     allow_production: false
   tasks:
-    - name: Weryfikacja systemu i zgody na instalacje
+    - name: Validate OS and installation approval
       ansible.builtin.assert:
         that:
           - ansible_facts.distribution == 'Ubuntu'
           - ansible_check_mode or not (security_install | bool) or ('test' in group_names and 'production' not in group_names) or (allow_production | bool)
-        fail_msg: "Instalacja poza grupa test wymaga jawnej zgody allow_production=true."
+        fail_msg: "Installation outside the test group requires explicit approval with allow_production=true."
 
-    - name: Odswiezenie indeksow APT
+    - name: Refresh APT indexes
       ansible.builtin.command:
         argv: [apt-get, update, --error-on=any]
       changed_when: false
@@ -27,7 +27,7 @@
       vars:
         sakura_snapshot_phase: before
 
-    - name: Symulacja lub instalacja z jednorazowa polityka security
+    - name: Simulate or install using a temporary security policy
       ansible.builtin.command:
         argv:
           - /usr/bin/python3
@@ -46,11 +46,11 @@
             apt_pkg.init()
             codename = sys.argv[2]
             if not re.fullmatch(r"[a-z][a-z0-9-]*", codename):
-                sys.exit("Nieprawidlowa nazwa wydania Ubuntu.")
+                sys.exit("Invalid Ubuntu release codename.")
             if not pathlib.Path("/usr/bin/unattended-upgrade").is_file():
-                sys.exit("Brak unattended-upgrades; nic nie zainstalowano.")
+                sys.exit("unattended-upgrades is missing; nothing was installed.")
             if os.environ.get("APT_CONFIG"):
-                sys.exit("Niestandardowe APT_CONFIG: wymagana reczna weryfikacja.")
+                sys.exit("Custom APT_CONFIG: manual verification is required.")
 
             prefix = "Unattended-Upgrade::"
             origins = [
@@ -66,7 +66,7 @@
             ]
             main = pathlib.Path(apt_pkg.config.find_file("Dir::Etc::main"))
             if not main.is_absolute() or any(c in str(main) for c in '"\\\n'):
-                sys.exit("Nieobslugiwana lokalizacja glownej konfiguracji APT.")
+                sys.exit("Unsupported main APT configuration location.")
 
             with tempfile.TemporaryDirectory(prefix="sakura-security-") as directory:
                 root = pathlib.Path(directory)
@@ -95,19 +95,19 @@
             expected = json.loads(sys.argv[1])
             disabled = json.loads(sys.argv[2])
             if sorted(c.value_list(p+"Allowed-Origins")) != sorted(expected):
-                sys.exit("Polityka dozwolonych repozytoriow nie jest zgodna.")
+                sys.exit("Allowed repository policy does not match.")
             if c.value_list(p+"Origins-Pattern"):
-                sys.exit("Wykryto dodatkowe Origins-Pattern.")
+                sys.exit("Additional Origins-Pattern entries detected.")
             if any(c.find_b(p+k, True) for k in disabled):
-                sys.exit("Nie udalo sie wymusic blokady autoremove lub reboot.")
+                sys.exit("Could not enforce the autoremove and reboot restrictions.")
             if any(k.lower().startswith("binary::unattended-upgrade::")
                    or k.lower().startswith("binary::unattended-upgrades::")
                    for k in c.keys()):
-                sys.exit("Niestandardowa konfiguracja binary unattended-upgrade.")
+                sys.exit("Custom unattended-upgrade binary configuration detected.")
             """
                 subprocess.run([sys.executable, "-c", verifier, json.dumps(origins),
                                 json.dumps(disabled)], env=env, check=True)
-                print("PASS: polityka security, autoremove i reboot wylaczone.", flush=True)
+                print("PASS: security policy verified, autoremove and reboot disabled.", flush=True)
                 def package_state():
                     fields = ["binary:Package", "db:Status-Status", "Version"]
                     fmt = "\t".join("$" + "{" + f + "}" for f in fields) + "\n"
@@ -122,7 +122,7 @@
                 after = package_state()
                 print("SAKURA_PACKAGE_STATE_CHANGED=" + ("yes" if before != after else "no"))
                 if not install and before != after:
-                    sys.exit("UWAGA: wykryto zmiane stanu pakietow podczas symulacji.")
+                    sys.exit("WARNING: package state changed during simulation.")
                 sys.exit(result.returncode)
           - "{{ 'install' if (security_install | bool) and not ansible_check_mode else 'simulate' }}"
           - "{{ ansible_facts.distribution_release }}"
@@ -136,19 +136,19 @@
         sakura_snapshot_phase: after
         sakura_preview: "{{ not (security_install | bool) or ansible_check_mode }}"
 
-    - name: Raport aktualizacji
+    - name: Update report
       ansible.builtin.debug:
         var: security_run.stdout_lines
 
-    - name: Sprawdz wymagany restart
+    - name: Check reboot requirement
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: reboot_status
 
-    - name: Podsumowanie
+    - name: Summary
       ansible.builtin.debug:
         msg:
-          Serwer: "{{ inventory_hostname }}"
-          Tryb: "{{ 'INSTALACJA' if (security_install | bool) and not ansible_check_mode else 'SYMULACJA' }}"
-          Zmiany_pakietow: "{{ security_run.changed }}"
-          Wymagany_restart: "{{ reboot_status.stat.exists }}"
+          Server: "{{ inventory_hostname }}"
+          Mode: "{{ 'INSTALL' if (security_install | bool) and not ansible_check_mode else 'PREVIEW' }}"
+          Package_changes: "{{ security_run.changed }}"
+          Reboot_required: "{{ reboot_status.stat.exists }}"
