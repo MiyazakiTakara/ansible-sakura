@@ -565,9 +565,8 @@ def schedule_progress(ui, title):
                 import textwrap
                 lines = textwrap.wrap(stage, w-5)
                 if elapsed is not None:
-                    lines += [f"Elapsed: {elapsed // 60:02d}:{elapsed % 60:02d}",
-                              f"Tasks started: {count}", "Last started task:"]
-                    lines += textwrap.wrap(task, w-5)
+                    lines += [f"Elapsed: {elapsed // 60:02d}:{elapsed % 60:02d} | Tasks: {count}"]
+                    lines += textwrap.wrap("Last: " + task, w-5)
                 for index, line in enumerate(lines[:h-6]):
                     ui.put(3+index, 2, line)
             ui.s.refresh()
@@ -643,7 +642,7 @@ def read_history_report(store, path):
 
 
 def report_label(report, *, finished=False):
-    stamp = local_time(report["finished"] if finished else report["started"])
+    stamp = local_time(report["finished"])
     return (stamp + " | " + display_title(report["title"])
             + " | " + display_status(report["status"]) + " | "
             + display_delivery(report["delivery"]["status"]))
@@ -794,6 +793,7 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
         try:
             paths = []
             playbooks = []
+            config_error = False
             tab = TABS[active]
             if tab == "Servers":
                 options = server_options
@@ -806,8 +806,13 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                     options = playbooks or ["No playbooks found"]
                     hint = "Select a playbook for a manual run. No schedule is created."
                 elif tab == "Schedules":
-                    options = schedule_options(store.config())
-                    hint = "Scheduled diagnostics and audits. No installs or reboots."
+                    try:
+                        options = schedule_options(store.config())
+                        hint = "Scheduled diagnostics and audits. No installs or reboots."
+                    except (ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError):
+                        config_error = True
+                        options = ["Configuration unavailable"]
+                        hint = "Check settings and Vault; other tabs remain available."
                 elif tab == "Report history":
                     paths = store.reports()
                     entries = [history_entry(store, p) for p in paths]
@@ -815,13 +820,21 @@ def console(ui, root, server_actions, server_options, count_hosts, cancel):
                     unreadable = sum(not ok for _, ok in entries)
                     hint = f"Saved reports: {len(paths)} | Unreadable: {unreadable}"
                 else:
-                    options = settings_options(store.config())
-                    hint = "Local configuration, outside the repository."
+                    try:
+                        options = settings_options(store.config())
+                        hint = "Local configuration, outside the repository."
+                    except (ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError):
+                        config_error = True
+                        options = ["Configuration unavailable"]
+                        hint = "Check settings and Vault; other tabs remain available."
             selected = min(selected, len(options)-1)
             active, selected, enter = tab_menu(ui, active, selected, options, hint)
             if enter is False:
                 return
             if enter is None:
+                continue
+            if config_error:
+                ui.message("Configuration unavailable", "Check local settings and Vault access before retrying. Other tabs remain available.")
                 continue
             if tab == "Servers":
                 if selected == len(server_actions):
