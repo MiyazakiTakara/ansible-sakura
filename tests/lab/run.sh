@@ -21,11 +21,13 @@ created_rule=0
 known_touched=0
 vault="$HOME/.config/sakura-inventory/vault.key"
 vault_allowed=0
+agent_started=0
 cleanup() {
     set +e
     if [[ -f "$lab/sshd.pid" ]]; then
         sudo kill "$(sudo cat "$lab/sshd.pid")" 2>/dev/null
     fi
+    if (( agent_started )); then ssh-agent -k >/dev/null 2>&1; fi
     if (( created_rule )); then sudo rm -f "$rule"; fi
     if (( created_user )); then sudo userdel -r "$user" >/dev/null 2>&1; fi
     if (( created_addr )); then sudo ip addr del "$address/32" dev lo; fi
@@ -94,4 +96,7 @@ export PYTHONPATH="$repo"
 export SAKURA_LAB="$lab" SAKURA_LAB_ADDRESS="$address" SAKURA_LAB_PORT="$port"
 export SAKURA_LAB_USER="$user" SAKURA_LAB_FINGERPRINT="$fingerprint"
 unset SSH_AUTH_SOCK SSH_AGENT_PID ANSIBLE_CONFIG ANSIBLE_VAULT_PASSWORD_FILE ANSIBLE_VAULT_IDENTITY_LIST
+eval "$(ssh-agent -s)" >/dev/null
+agent_started=1
+ssh-add "$key" >/dev/null
 python3 "$repo/tests/lab/exercise.py"
