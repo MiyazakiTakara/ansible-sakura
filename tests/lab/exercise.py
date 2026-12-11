@@ -121,6 +121,21 @@ def main():
     api.ROOT = root
     api.INV = root / "inventory.ini"
     api.setup_vault()
+    # Print only bounded, redacted diagnostic output from inventory parsing in
+    # this synthetic lab. Never print stdout: --list includes decrypted vars.
+    original_ansible_run = api.ansible_run
+
+    def trace_inventory(args, **kwargs):
+        result = original_ansible_run(args, **kwargs)
+        if args[0] == "ansible-inventory" and (result.returncode or result.stderr.strip()):
+            diagnostic = result.stderr
+            for value in ((lab / "password").read_text().strip(), api.read_vault_key()):
+                diagnostic = diagnostic.replace(value, "[redacted]")
+            print("LAB inventory validation rc=" + str(result.returncode), flush=True)
+            print(diagnostic[:1800], flush=True)
+        return result
+
+    api.ansible_run = trace_inventory
     (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking = True\nretry_files_enabled = False\nvault_password_file = " + str(api.VAULT_KEY) + "\n")
     address, port = os.environ["SAKURA_LAB_ADDRESS"], os.environ["SAKURA_LAB_PORT"]
     user, fingerprint = os.environ["SAKURA_LAB_USER"], os.environ["SAKURA_LAB_FINGERPRINT"]
