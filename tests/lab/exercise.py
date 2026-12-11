@@ -140,6 +140,10 @@ def main():
     (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking = True\nretry_files_enabled = False\nvault_password_file = " + str(api.VAULT_KEY) + "\n")
     address, port = os.environ["SAKURA_LAB_ADDRESS"], os.environ["SAKURA_LAB_PORT"]
     user, fingerprint = os.environ["SAKURA_LAB_USER"], os.environ["SAKURA_LAB_FINGERPRINT"]
+    store = core.Store(root)
+    automation_key = lab / "automation"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(automation_key)], check=True)
+    store.save({**store.config(), "ssh_key": str(automation_key)})
     args = ("server", "add", "lab-node", "--address", address, "--port", port,
             "--user", user, "--os", "ubuntu", "--environment", "test", "--confirm", "ADD")
     # Only the interactive password input is substituted, not SSH or Ansible.
@@ -152,7 +156,8 @@ def main():
         else:
             raise AssertionError("Wrong fingerprint accepted")
         prompt.assert_not_called()
-        invoke(api, root, *args, "--fingerprint", fingerprint)
+        output = invoke(api, root, *args, "--fingerprint", fingerprint)
+        check("Automation SSH and sudo: PASS" in output, "Registration did not verify automation")
     check("sudo: PASS" in invoke(api, root, "server", "test", "lab-node"), "Real sudo verification failed")
     ciphertext = api.vault_path("lab-node").read_text()
     check(ciphertext.startswith("$ANSIBLE_VAULT;") and secret not in ciphertext, "Sudo password not encrypted")
@@ -167,8 +172,9 @@ def main():
     check(api.vault_path("lab-node").read_text() == ciphertext, "Failed sudo test overwrote Vault")
     invoke(api, root, "server", "edit", "lab-node", "--name", "lab-renamed", "--confirm", "EDIT")
     check("sudo: PASS" in invoke(api, root, "server", "test", "lab-renamed"), "Renamed host access failed")
-    store = core.Store(root)
-    store.save({**store.config(), "ssh_key": str(Path.home() / ".ssh/id_ed25519")})
+    check("Automation SSH: PASS | sudo: PASS" in invoke(api, root, "server", "automation",
+          "lab-renamed", "--confirm", "AUTHORIZE"), "Idempotent automation enrollment failed")
+    print("PASS: registration enrolled distinct automation key; no second fingerprint or password")
     job = {"id": "0123456789ab", "name": "Lab OOM report", "task": "oom-audyt.yml",
            "target": "lab-renamed", "frequency": "daily", "time": "07:00"}
     jobs.save_job(store, job)

@@ -382,3 +382,25 @@ including the built-in routine profile; comprehensive and updates remain
 manual. All scheduled checks must apply to every selected host. To edit or
 delete a custom profile, first remove or change every referencing job.
 In TUI open Report history / Report profiles or Schedules / Custom schedules.
+
+
+### SSH access for scheduled execution
+
+When a dedicated unattended key is configured, adding a server in CLI/TUI
+authorizes its public key over the already verified interactive connection
+and checks both interactive and unattended SSH/sudo before saving inventory.
+The existing interactive key must work; no second fingerprint or password
+prompt is needed. A configured automation key failure blocks registration.
+Newly added authorization lines use OpenSSH restrict (no forwarding or PTY).
+Existing authorized_keys entries are preserved, including restricted entries.
+A public key may remain authorized if a subsequent registration step fails;
+review the target account before retrying or manually revoking access.
+
+Use sakura server test HOST or sakura ping --target linux to check both
+access modes. If a previously registered SSH host lacks the automation key,
+sakura server automation HOST --confirm AUTHORIZE installs the configured
+public key and verifies unattended SSH/sudo using the stored Vault password.
+Unknown or changed SSH host identity is not accepted. No private key leaves
+the controller. If no automation key is configured, registration remains
+available for manual use and reports NOT CONFIGURED; configure the key and
+verify the fleet before enabling schedules.

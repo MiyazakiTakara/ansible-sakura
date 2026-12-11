@@ -72,3 +72,15 @@ release review. The owner deferred real package installation and restart
 testing at the Academy. Those operations must not be reported as tested or
 automatically executed. The final release decision must explicitly disclose
 that limitation. No detailed web panel or report links before 1.0.
+
+
+## Unattended registration regression
+
+Real-controller RF-06 acceptance on eight Linux hosts found that three
+recent registrations had interactive access only. The scheduled OOM audit
+failed SSH on those hosts despite a successful manual profile. Authorizing
+the existing dedicated public key fixed the actual systemd service (exit 0,
+all eight hosts measured). The new registration gate uses the same
+unattended SSH options as scheduled reports; public key enrollment is
+explicitly covered by the registration confirmation. No timer changes,
+key rotation or changes to sshd/sudoers are performed.
