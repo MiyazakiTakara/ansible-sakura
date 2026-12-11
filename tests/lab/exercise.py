@@ -121,6 +121,7 @@ def main():
     api.ROOT = root
     api.INV = root / "inventory.ini"
     api.setup_vault()
+    (root / "ansible.cfg").write_text("[defaults]\nhost_key_checking = True\nretry_files_enabled = False\nvault_password_file = " + str(api.VAULT_KEY) + "\n")
     address, port = os.environ["SAKURA_LAB_ADDRESS"], os.environ["SAKURA_LAB_PORT"]
     user, fingerprint = os.environ["SAKURA_LAB_USER"], os.environ["SAKURA_LAB_FINGERPRINT"]
     args = ("server", "add", "lab-node", "--address", address, "--port", port,
