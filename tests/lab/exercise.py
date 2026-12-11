@@ -212,6 +212,17 @@ def main():
     jobs.job_path(store, profile_job["id"]).unlink()
     invoke(api, root, "reports", "delete", "custom-lab", "--confirm", "DELETE")
     print("PASS: custom profile, actual unattended composite diagnostics and unit syntax")
+    import sakura_backup as backup
+    snapshot = backup.create(store)
+    check(backup.verify(store, snapshot["id"]) == snapshot, "Snapshot verification failed")
+    recovered = backup.restore(store, snapshot["id"], lab / "recovered")
+    check((recovered / "host_vars/lab-renamed/sakura-vault.yml").read_text() == ciphertext,
+          "Recovered host Vault differs")
+    check((recovered / "inventory.ini").read_bytes() == (root / "inventory.ini").read_bytes(),
+          "Recovered inventory differs")
+    check(len(core.Store(recovered).reports()) == len(store.reports()), "Recovered report history differs")
+    check(not (recovered / ".ssh").exists(), "Recovery copied SSH keys")
+    print("PASS: verified backup and actual recovery of encrypted host Vault and reports")
     invoke(api, root, "server", "remove", "lab-renamed", "--confirm", "REMOVE")
     check(api.vault_path("lab-renamed").read_text() == ciphertext, "Removal lost Vault")
     check(not api.load()[2], "Removed alias still in inventory")

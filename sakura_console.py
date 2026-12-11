@@ -594,7 +594,7 @@ def settings_options(cfg):
     return ["Email / SMTP: " + ("configured" if cfg["smtp_host"] else "not configured"),
             "Send test email",
             "Automation SSH key: " + ("configured" if cfg["ssh_key"] else "not configured"),
-            "Report directory", "Playbook parameters"]
+            "Report directory", "Playbook parameters", "Controller backups"]
 
 
 def settings_action(ui, store, i):
@@ -637,6 +637,9 @@ def settings_action(ui, store, i):
     elif i == 4:
         from sakura_parameters import parameters_ui
         parameters_ui(ui, store)
+    elif i == 5:
+        from sakura_backup_tui import backup_ui
+        backup_ui(ui, store)
 
 
 def tab_menu(ui, active, selected, options, hint):

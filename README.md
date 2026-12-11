@@ -404,3 +404,45 @@ Unknown or changed SSH host identity is not accepted. No private key leaves
 the controller. If no automation key is configured, registration remains
 available for manual use and reports NOT CONFIGURED; configure the key and
 verify the fleet before enabling schedules.
+
+
+### Controller backup and recovery
+
+- sakura backup (or sakura backup create): create and verify a local snapshot.
+- sakura backup list: list available snapshot IDs, revisions and sizes.
+- sakura backup verify [ID]: verify SHA-256 and exact file coverage (latest if omitted).
+- sakura restore [ID]: verified recovery preview; no live changes.
+- sakura restore ID --destination /absolute/new-directory --confirm RESTORE:
+  recover into a new private working directory using the same Git revision.
+- sakura update: stop existing active managed timers, take a verified backup
+  before fast-forwarding clean main, restore previously active timers.
+  Persistent timers may catch up. No package changes.
+- Settings > Controller backups offers the same snapshot and recovery actions.
+
+Snapshots live in ~/sakura-backups/managed, outside the working directory.
+They include inventory, ansible.cfg, host_vars, group_vars, local playbook
+copies and tasks, sudo verification stamps, settings, reports, profiles,
+saved jobs and managed systemd units/state as recovery evidence. They exclude
+private SSH keys, Vault key, global known_hosts, transient runs, historical
+inventory backups and arbitrary files outside the allowlist. Keep keys and
+trusted host identities separately. The known Sakura Vault files must be
+encrypted, and legacy plaintext SMTP must be migrated first. Other user
+variables/configuration may contain secrets: snapshots are private (700/600),
+not independently encrypted. Never upload them to Git. SHA-256 detects
+corruption, not malicious modification by someone who controls the backup.
+
+Recovery never overwrites a working directory, switches the launcher,
+installs units, enables schedules, sends mail or executes remote playbooks.
+It verifies local inventory/Vault decoding, report JSON and saved definitions;
+it does not establish remote access or successful delivery. Use the same
+controller user, trusted code revision and separately retained keys.
+Review the recovered state before manually switching directories and
+reinstalling/re-enabling reviewed schedules. Saved systemd files are evidence
+only, not automatically executed. Full host loss also requires an independent
+off-host backup of these data and keys; local copies alone are not disaster recovery.
+
+Existing installations must refresh their managed launchers once with
+bash install.sh "$HOME/ansible-lab" (use the actual working directory).
+The original sakura-update launcher only runs git pull; after refresh it
+invokes the guarded update command. Alternatively call sakura update directly.
+Use an independently secured backup for the initial upgrade to this feature.

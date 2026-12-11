@@ -425,6 +425,17 @@ def parser():
     sub = p.add_subparsers(dest="command")
     sub.add_parser("help", help="show this help")
     sub.add_parser("version", help="show the repository revision")
+    backup = sub.add_parser("backup", help="create, list or verify private controller backups")
+    backups = backup.add_subparsers(dest="backup_action")
+    backups.add_parser("create")
+    backups.add_parser("list")
+    verify = backups.add_parser("verify")
+    verify.add_argument("backup_id", nargs="?")
+    restore = sub.add_parser("restore", help="verify and recover into a new directory")
+    restore.add_argument("backup_id", nargs="?")
+    restore.add_argument("--destination")
+    restore.add_argument("--confirm", choices=["RESTORE"])
+    sub.add_parser("update", help="verified controller backup before a fast-forward code update")
     sub.add_parser("servers", help="list inventory host aliases and groups")
     server = sub.add_parser("server", help="show, add, edit, test or remove inventory hosts")
     servers = server.add_subparsers(dest="server_action", required=True)
@@ -615,6 +626,9 @@ def main(root, inventory_api, argv=None):
         print(BASH)
         return 0
     store = core.Store(root)
+    if args.command in ("backup", "restore", "update"):
+        from sakura_backup import command
+        return command(store, args)
     if args.command == "server":
         from sakura_server_cli import command
         return command(store, inventory_api, args)
