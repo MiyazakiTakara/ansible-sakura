@@ -3,7 +3,6 @@
 Producer outcome, execution quality and risk severity are different concepts.
 Never authorize maintenance or change the legacy status/mail policy here.
 """
-import re
 from collections import Counter
 from types import MappingProxyType
 
@@ -39,6 +38,8 @@ def metric_rules(findings, source, filename, kind, event):
     if kind == "health":
         above("root", event.get("root"), "disk", "disk.capacity",
               "Review filesystem usage and growth; plan capacity or safe cleanup.")
+        if event.get("warning") is True and number(event.get("root")) and event["root"] < THRESHOLDS["disk"][0]:
+            add("disk.producer_warning", "medium", "Review the disk threshold configured for this check.", "root")
         return
     if kind == "audit":
         if number(event.get("ubuntu_security")) and event["ubuntu_security"] > 0:
@@ -67,6 +68,8 @@ def metric_rules(findings, source, filename, kind, event):
             add("service.base_unhealthy", "high", "Verify the base service and review its status and logs.", "status")
         return
     if kind != "operations" or not validate_operation(filename, event):
+        return
+    if event["status"] == "NA":
         return
     m = event["metrics"]
     if filename == "diagnostyka-rozszerzona.yml":
@@ -168,6 +171,7 @@ def assessment(report):
             summary = stats.get(host, {})
             valid_scope = "expected_hosts" not in run or host in expected
             failed = (not summary or not valid_scope or
+                      (task not in ("health", "audit") and not summary.get("ok")) or
                       any(summary.get(k) for k in ("failures", "unreachable", "ignored", "rescued")) or
                       any(e["type"] in ("failure", "unreachable") for _, e in per_host))
             execution = "failed" if failed else "partial" if run["rc"] or len(summaries) != 1 else "complete"
@@ -193,7 +197,8 @@ def assessment(report):
                         ref = {**source, "event_index": pos}
                         before = len(findings)
                         metric_rules(findings, ref, filename, "operations", event)
-                        producer_finding(findings, ref, status, len(findings) > before)
+                        producer_finding(findings, ref, status, any(
+                            item["severity"] in ("critical", "high", "medium") for item in findings[before:]))
                     else:
                         measure(findings, source, "measurement.invalid", "high",
                                 "Review the measurement contract; no valid result is available.")
@@ -208,7 +213,8 @@ def assessment(report):
                         for pos, event in per_host:
                             if event["type"] == "service":
                                 metric_rules(findings, {**source, "event_index": pos}, filename, "service", event)
-                        if len([e for _, e in per_host if e["type"] == "service"]) != 3:
+                        if len({e.get("status", "").partition(": ")[0] for _, e in per_host
+                                if e["type"] == "service"}) != 3:
                             measure(findings, source, "measurement.services_incomplete", "medium",
                                     "Verify all three base service measurements.")
             checks.append({**source, "execution": execution, "measurement_status": status})
@@ -221,7 +227,8 @@ def assessment(report):
         event = {"type": "operations", "host": check["host"], "status": status, "metrics": check.get("metrics", {})}
         before = len(findings)
         metric_rules(findings, source, check["playbook"], "operations", event)
-        producer_finding(findings, source, status, len(findings) > before)
+        producer_finding(findings, source, status, any(
+            item["severity"] in ("critical", "high", "medium") for item in findings[before:]))
     if report["status"] == "BŁĄD" and not any(x["severity"] in ("high", "critical") for x in findings):
         measure(findings, {"run_id": None, "check": None, "host": None, "phase": "report"},
                 "report.error", "high", "Review the report execution summary; the report did not complete successfully.")

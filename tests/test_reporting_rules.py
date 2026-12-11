@@ -104,3 +104,25 @@ class RulesTests(unittest.TestCase):
         a = assessment(r)
         self.assertEqual([x["rule_id"] for x in a["findings"]], ["measurement.invalid"])
         self.assertNotIn("syntheticSecret", str(a))
+
+    def test_producer_warning_is_not_hidden_by_info_only(self):
+        r = report(run("backup-weryfikacja.yml", "WARNING", {"Restore test": "Not performed"}))
+        a = assessment(r)
+        self.assertEqual({x["rule_id"] for x in a["findings"]},
+                         {"backup.restore_unverified", "check.warning"})
+
+    def test_zero_successful_tasks_is_execution_failure(self):
+        r = run("oom-audyt.yml", metrics={"OOM kills last 24h": 0, "Victims": []})
+        r["events"][-1]["hosts"]["node"]["ok"] = 0
+        a = assessment(report(r, status="BŁĄD"))
+        self.assertEqual(a["checks"][0]["execution"], "failed")
+        self.assertIn("execution.host_failed", {x["rule_id"] for x in a["findings"]})
+
+    def test_threshold_override_warning_kept(self):
+        r = {"task": "health", "rc": 0, "events": [
+            {"type": "health", "host": "node", "root": 70, "warning": True},
+            *[{"type": "service", "host": "node", "status": unit + ": active"}
+              for unit in ("ssh", "cron", "systemd-journald")],
+            {"type": "stats", "hosts": {"node": {"ok": 4}}}]}
+        a = assessment(report(r, status="OSTRZEŻENIE"))
+        self.assertEqual([x["rule_id"] for x in a["findings"]], ["disk.producer_warning"])
