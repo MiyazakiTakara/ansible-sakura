@@ -35,6 +35,14 @@ def directory(path, private=False):
     return path
 
 
+def private_parents(base, parent):
+    directory(base, private=True)
+    for part in parent.relative_to(base).parts:
+        base = base / part
+        base.mkdir(mode=0o700, exist_ok=True)
+        directory(base, private=True)
+
+
 def backup_root(store):
     base = Path.home() / "sakura-backups"
     base.mkdir(mode=0o700, exist_ok=True)
@@ -231,7 +239,7 @@ def create_locked(store, *, previous_timer_states=None):
         def add(src, name, private=False):
             require(allowed(name) and name not in files, "Unsupported or duplicate backup file.")
             dest = path / name
-            dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            private_parents(path, dest.parent)
             files[name] = transfer(src, dest, private=private)
         for src in sources(store):
             rel = src.relative_to(store.root).as_posix()
@@ -306,7 +314,7 @@ def restore(store, ident, destination):
             for name, info in m["files"].items():
                 if name.startswith("data/"):
                     target = dest / name.removeprefix("data/")
-                    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    private_parents(dest, target.parent)
                     require(transfer(source / name, target, private=True) == info,
                             "Backup changed during recovery.")
             (dest / "sakura-inventory.py").symlink_to(core.REPO / "sakura-inventory.py")

@@ -38,10 +38,16 @@ class BackupTests(unittest.TestCase):
         (self.root / "local.yml").write_text("---\n")
         (self.root / "host_vars").mkdir()
         (self.root / "host_vars/node.yml").write_text("value: 1\n")
+        (self.root / "host_vars/nested").mkdir()
+        (self.root / "host_vars/nested/config.json").write_text("{}\n")
         (self.root / "not-managed.txt").write_text("excluded")
         (self.home / ".ssh").mkdir()
         (self.home / ".ssh/private").write_text("never copy")
-        m = backup.create(self.store)
+        old_umask = os.umask(0o022)
+        try:
+            m = backup.create(self.store)
+        finally:
+            os.umask(old_umask)
         self.assertEqual(backup.ids(self.store), [m["id"]])
         self.assertEqual(backup.verify(self.store), m)
         self.assertIn("data/host_vars/node.yml", m["files"])
@@ -50,10 +56,16 @@ class BackupTests(unittest.TestCase):
         path = backup.choose(self.store)
         self.assertEqual(path.stat().st_mode & 0o777, 0o700)
         self.assertEqual((path / "data/inventory.ini").stat().st_mode & 0o777, 0o600)
+        self.assertEqual((path / "data/host_vars/nested").stat().st_mode & 0o777, 0o700)
         (self.root / "inventory.ini").write_text(BASE + "# later\n")
         dest = self.home / "recovered"
-        with patch("sakura_jobs.inventory_targets", return_value=({"linux"}, {"node"})):
-            self.assertEqual(backup.restore(self.store, m["id"], dest), dest)
+        old_umask = os.umask(0o022)
+        try:
+            with patch("sakura_jobs.inventory_targets", return_value=({"linux"}, {"node"})):
+                self.assertEqual(backup.restore(self.store, m["id"], dest), dest)
+        finally:
+            os.umask(old_umask)
+        self.assertEqual((dest / "host_vars/nested").stat().st_mode & 0o777, 0o700)
         self.assertEqual((dest / "inventory.ini").read_text(), BASE)
         self.assertEqual((self.root / "inventory.ini").read_text(), BASE + "# later\n")
         self.assertEqual(core.Store(dest).load_report(dest / ".sakura-automation/reports/old.json"), {"status": "OK"})
