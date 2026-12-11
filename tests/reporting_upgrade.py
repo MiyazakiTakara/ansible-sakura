@@ -63,7 +63,14 @@ def main():
 
         # Installed launchers and unit paths point to the checkout, as on a controller.
         run("git", "-C", str(repo), "checkout", "--detach", head)
-        assert sakura("report", "--latest") == old_text
+        # RC-02 adds only the delivery outcome to the existing text format.
+        # All other lines must remain identical, including their order.
+        expected = old_text.splitlines(keepends=True)
+        finished = next(i for i, line in enumerate(expected) if line.startswith("Finished: "))
+        assert old_data["delivery"]["status"] == "Nie wysłano"
+        expected.insert(finished + 1, "Mail: Not sent\n")
+        assert sakura("report", "--latest") == "".join(expected)
+        assert old_report.read_bytes() == preserved[old_report]
         assert "vault" in sakura("housekeeping", "status")
         sakura("reports", "create", "custom-upgrade", "--title", "Upgrade check",
                "--checks", "oom-audyt.yml", "journal-audyt.yml")
