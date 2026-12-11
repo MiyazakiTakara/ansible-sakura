@@ -360,7 +360,7 @@ def paused_timers(store):
             if state["ActiveState"] == "active":
                 active.append(name)
         else:
-            require(state.get("ActiveState") in ("inactive", "failed"), A Sakura job is running:  + name)
+            require(state.get("ActiveState") in ("inactive", "failed"), "A Sakura job is running: " + name)
     try:
         if active:
             core.systemctl("stop", *active)
