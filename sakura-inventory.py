@@ -1206,8 +1206,8 @@ def edit_ui(ui):
     if not local:
         ip=ui.input('Edit '+alias,'SSH IPv4 address',attrs.get('ansible_host',alias))
         user=ui.input('Edit '+alias,'SSH user',attrs.get('ansible_user',''))
-        port=valid_port(ui.input('Edit '+alias,'Port SSH',attrs.get('ansible_port','22')))
         port=valid_port(ui.input('Edit '+alias,'SSH port',attrs.get('ansible_port','22')))
+        attrs['ansible_host']=valid_ip(ip)
         attrs['ansible_user']=valid_user(user)
         if port!=22 or 'ansible_port' in attrs:
             attrs['ansible_port']=str(port)
