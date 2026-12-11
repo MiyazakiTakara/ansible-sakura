@@ -299,13 +299,18 @@ class Store:
         atomic_json(self.base / "settings.json", encoded)
 
     @contextlib.contextmanager
-    def lock(self):
+    def lock(self, *, wait=0):
         fd = os.open(self.base / "run.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise ValueError("Another Sakura Ansible job is running.") from None
+            deadline = time.monotonic() + wait
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ValueError("Another Sakura Ansible job is running.") from None
+                    time.sleep(min(0.25, max(0, deadline - time.monotonic())))
             yield
         finally:
             os.close(fd)
@@ -348,12 +353,12 @@ class Store:
                 raise ValueError("Unreadable report: " + path.name) from None
             return self.deliver(path, report, self.config())
 
-    def run(self, task, unattended=False, target=None, title=None):
+    def run(self, task, unattended=False, target=None, title=None, *, wait_for_lock=0):
         if task not in TASKS:
             raise ValueError("Unknown task.")
         if task in REVIEWED_REPORTS and not target:
             raise ValueError("Reviewed diagnostic schedules require an explicit inventory target.")
-        with self.lock():
+        with self.lock(wait=wait_for_lock) if wait_for_lock else self.lock():
             started = now()
             cfg = self.config()
             runs = []
@@ -508,42 +513,35 @@ def unit_quote(value, exec_arg=False):
     return '"' + value + '"'
 
 
-def install_timer(store, cfg):
+def daily_unit_text(store, cfg):
     when = valid_time(cfg["time"])
-    directory = Path.home() / ".config/systemd/user"
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    service = directory / (UNIT + ".service")
-    timer = directory / (UNIT + ".timer")
     marker = "# Managed by Sakura Ansible\n"
-    for path in (service, timer):
-        if path.is_symlink() or (path.exists() and not path.read_text().startswith(marker)):
-            raise ValueError("Refusing to overwrite an unmanaged systemd unit: " + str(path))
     command = " ".join(unit_quote(v, True) for v in
                        [sys.executable, REPO / "sakura_console.py", "--root", store.root, "--scheduled"])
-    atomic_text(service, marker + "[Unit]\nDescription=Sakura Ansible daily report\n"
-                "[Service]\nType=oneshot\nUMask=0077\n"
-                "ExecStart=" + command +
-                "\nTimeoutStartSec=40min\n")
-    atomic_text(timer, marker + "[Unit]\nDescription=Sakura Ansible daily schedule\n"
-                "[Timer]\nOnCalendar=*-*-* " + when + ":00 Europe/Warsaw\nPersistent=true\n"
-                "[Install]\nWantedBy=timers.target\n")
+    return (
+        marker + "[Unit]\nDescription=Sakura Ansible daily report\n"
+        "[Service]\nType=oneshot\nUMask=0077\nExecStart=" + command +
+        "\nTimeoutStartSec=40min\n",
+        marker + "[Unit]\nDescription=Sakura Ansible daily schedule\n"
+        "[Timer]\nOnCalendar=*-*-* " + when + ":00 Europe/Warsaw\n"
+        "Persistent=true\n[Install]\nWantedBy=timers.target\n",
+    )
+
+
+def install_timer(store, cfg):
+    directory = Path.home() / ".config/systemd/user"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for path in (directory / (UNIT + ".service"), directory / (UNIT + ".timer")):
+        if path.is_symlink() or (path.exists() and not path.read_text().startswith("# Managed by Sakura Ansible\n")):
+            raise ValueError("Refusing to overwrite an unmanaged systemd unit: " + str(path))
+    for suffix, content in zip((".service", ".timer"), daily_unit_text(store, cfg)):
+        atomic_text(directory / (UNIT + suffix), content)
     systemctl("daemon-reload")
 
 
 def enable_timer(store):
-    cfg = store.config()
-    check_key(cfg)
-    p = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
-                       capture_output=True, text=True, timeout=10)
-    if p.returncode or p.stdout.strip() != "yes":
-        raise ValueError("User linger is disabled. Run loginctl enable-linger for this account.")
-    report = store.run("daily", unattended=True)
-    if report["status"] == "BŁĄD":
-        raise ValueError("Unattended test failed. See Report history. Timer was not enabled.")
-    install_timer(store, cfg)
-    systemctl("enable", "--now", UNIT + ".timer")
-    systemctl("restart", UNIT + ".timer")
-
+    from sakura_daily_schedule import enable
+    enable(store)
 
 def schedule_options(cfg):
     return ["Run daily report now", "Run diagnostics now", "Run update audit now",
@@ -569,7 +567,8 @@ def schedule_action(ui, store, index):
         enable_timer(store)
         ui.message("Schedules", timer_status())
     elif index == 6:
-        systemctl("disable", "--now", UNIT + ".timer")
+        from sakura_daily_schedule import disable
+        disable(store)
         ui.message("Schedules", "Timer disabled. Running jobs are not interrupted.")
     elif index == 7:
         jobs_ui(ui, store, lambda screen, report: report_view(screen, report, render))
@@ -850,7 +849,8 @@ def main():
         from sakura_jobs import run_job
         report = run_job(store, job, unattended=True)
     else:
-        report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled)
+        report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled,
+                           wait_for_lock=90 if args.scheduled else 0)
     print(display_title(report["title"]), display_status(report["status"]), display_delivery(report["delivery"]["status"]))
     if args.scheduled or args.scheduled_job:
         try:
