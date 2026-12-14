@@ -1,0 +1,3 @@
+node_modules/
+# the chart engine lockfile is committed: it pins echarts, zrender, tslib and esbuild
+!package-lock.json

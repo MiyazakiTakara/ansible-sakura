@@ -1,0 +1,467 @@
+{
+  "title": "Ubuntu update audit (refresh APT metadata)",
+  "target": "linux",
+  "started": "2026-12-12T06:00:00+00:00",
+  "runs": [
+    {
+      "task": "audit",
+      "playbook": "aktualizacje-audyt-szczegolowy.yml",
+      "started": "2026-12-12T06:00:00+00:00",
+      "finished": "2026-12-12T06:01:35+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "audit",
+          "host": "db-01",
+          "kandydaci": 14,
+          "ubuntu_security": 6,
+          "symulacja_upgrade": 14,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": true
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "db-01",
+      "expected_hosts": [
+        "db-01"
+      ],
+      "run_id": "run-0001"
+    },
+    {
+      "task": "audit",
+      "playbook": "aktualizacje-audyt-szczegolowy.yml",
+      "started": "2026-12-12T06:01:35+00:00",
+      "finished": "2026-12-12T06:03:10+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "audit",
+          "host": "mail-01",
+          "kandydaci": 3,
+          "ubuntu_security": 0,
+          "symulacja_upgrade": 3,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": false
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "mail-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "mail-01",
+      "expected_hosts": [
+        "mail-01"
+      ],
+      "run_id": "run-0002"
+    },
+    {
+      "task": "audit",
+      "playbook": "aktualizacje-audyt-szczegolowy.yml",
+      "started": "2026-12-12T06:03:10+00:00",
+      "finished": "2026-12-12T06:04:45+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "audit",
+          "host": "mon-01",
+          "kandydaci": 22,
+          "ubuntu_security": 9,
+          "symulacja_upgrade": 19,
+          "symulacja_nieaktualizowane": 3,
+          "hold": 3,
+          "held_candidates": 3,
+          "restart": true
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "mon-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "mon-01",
+      "expected_hosts": [
+        "mon-01"
+      ],
+      "run_id": "run-0003"
+    },
+    {
+      "task": "audit",
+      "playbook": "aktualizacje-audyt-szczegolowy.yml",
+      "started": "2026-12-12T06:04:45+00:00",
+      "finished": "2026-12-12T06:06:20+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "audit",
+          "host": "web-01",
+          "kandydaci": 0,
+          "ubuntu_security": 0,
+          "symulacja_upgrade": 0,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": false
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "web-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "web-01",
+      "expected_hosts": [
+        "web-01"
+      ],
+      "run_id": "run-0004"
+    },
+    {
+      "task": "audit",
+      "playbook": "aktualizacje-audyt-szczegolowy.yml",
+      "started": "2026-12-12T06:06:20+00:00",
+      "finished": "2026-12-12T06:07:55+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "audit",
+          "host": "web-02",
+          "kandydaci": 5,
+          "ubuntu_security": 2,
+          "symulacja_upgrade": 5,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": false
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "web-02": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "web-02",
+      "expected_hosts": [
+        "web-02"
+      ],
+      "run_id": "run-0005"
+    }
+  ],
+  "status": "OSTRZEŻENIE",
+  "profile": {
+    "id": "updates",
+    "version": 1,
+    "title": "Ubuntu update audit (refresh APT metadata)",
+    "target": "linux",
+    "expected_hosts": [
+      "db-01",
+      "mail-01",
+      "mon-01",
+      "ol-app-01",
+      "web-01",
+      "web-02"
+    ],
+    "checks": [
+      "aktualizacje-audyt-szczegolowy.yml"
+    ],
+    "entries": [
+      {
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "target": "db-01",
+        "expected_hosts": [
+          "db-01"
+        ]
+      },
+      {
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "target": "mail-01",
+        "expected_hosts": [
+          "mail-01"
+        ]
+      },
+      {
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "target": "mon-01",
+        "expected_hosts": [
+          "mon-01"
+        ]
+      },
+      {
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "target": "web-01",
+        "expected_hosts": [
+          "web-01"
+        ]
+      },
+      {
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "target": "web-02",
+        "expected_hosts": [
+          "web-02"
+        ]
+      }
+    ],
+    "skipped": [
+      {
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "ol-app-01",
+        "reason": "unsupported_os"
+      }
+    ],
+    "uncovered_hosts": [
+      "ol-app-01"
+    ],
+    "refreshes_apt_metadata": true
+  },
+  "delivery": {
+    "status": "Wysłano",
+    "attempts": 1
+  },
+  "finished": "2026-12-12T06:07:55+00:00",
+  "schema_version": 2,
+  "report_id": "20261212T060755-e6e92a8161e5",
+  "assessment": {
+    "rules_version": 3,
+    "checks": [
+      {
+        "run_id": "run-0001",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "db-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "NOT_RECORDED"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "NOT_RECORDED"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "NOT_RECORDED"
+      },
+      {
+        "run_id": "run-0004",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "NOT_RECORDED"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "web-02",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "NOT_RECORDED"
+      },
+      {
+        "run_id": null,
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "ol-app-01",
+        "phase": "profile",
+        "skip_index": 0,
+        "execution": "skipped",
+        "measurement_status": "NA"
+      }
+    ],
+    "findings": [
+      {
+        "run_id": "run-0001",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "db-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.security",
+        "severity": "high",
+        "recommendation": "Review official Ubuntu security candidates and plan approved maintenance.",
+        "metric": "ubuntu_security"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "db-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.available",
+        "severity": "medium",
+        "recommendation": "Review simulated package changes and dependencies before approval.",
+        "metric": "symulacja_upgrade"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "db-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "system.reboot_required",
+        "severity": "medium",
+        "recommendation": "Plan an approved maintenance window; do not reboot automatically.",
+        "metric": "restart"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.available",
+        "severity": "medium",
+        "recommendation": "Review simulated package changes and dependencies before approval.",
+        "metric": "symulacja_upgrade"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.security",
+        "severity": "high",
+        "recommendation": "Review official Ubuntu security candidates and plan approved maintenance.",
+        "metric": "ubuntu_security"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.available",
+        "severity": "medium",
+        "recommendation": "Review simulated package changes and dependencies before approval.",
+        "metric": "symulacja_upgrade"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.held",
+        "severity": "info",
+        "recommendation": "Review existing package holds; do not remove them automatically.",
+        "metric": "held_candidates"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "system.reboot_required",
+        "severity": "medium",
+        "recommendation": "Plan an approved maintenance window; do not reboot automatically.",
+        "metric": "restart"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "web-02",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.security",
+        "severity": "high",
+        "recommendation": "Review official Ubuntu security candidates and plan approved maintenance.",
+        "metric": "ubuntu_security"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "aktualizacje-audyt-szczegolowy.yml",
+        "host": "web-02",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "updates.available",
+        "severity": "medium",
+        "recommendation": "Review simulated package changes and dependencies before approval.",
+        "metric": "symulacja_upgrade"
+      },
+      {
+        "run_id": null,
+        "check": null,
+        "host": "ol-app-01",
+        "phase": "profile",
+        "rule_id": "profile.no_applicable_checks",
+        "severity": "medium",
+        "recommendation": "Review profile applicability and explicit host configuration."
+      }
+    ],
+    "severity_counts": {
+      "critical": 0,
+      "high": 3,
+      "medium": 7,
+      "low": 0,
+      "info": 1
+    }
+  }
+}

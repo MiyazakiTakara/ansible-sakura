@@ -1,0 +1,451 @@
+# Sakura Reports 1.1: production implementation plan (issue #41)
+
+Status: **approved**, including the extensibility requirement (registry-driven
+reporting, stages 1a and 9a) and the unit and format catalogue. The design
+stage is closed. Implementation starts with stages 0 and 1.
+
+Approved principles:
+
+- One source for metric, presentation and contract-version definitions.
+- Threshold declarations belong to rules v4 and decision D7.
+- Historical assessments are never recalculated.
+- Dedicated renderers are optional extensions only.
+- Future playbooks are handled automatically.
+The plan follows the accepted mock-ups (`DESIGN.md` section 9). Other
+decisions and the scope of work are unchanged. Each stage still begins only
+after the owner approves it, and nothing is merged or deployed without review.
+
+## Ground rules for every stage
+
+- **One stage, one pull request, one reviewable change.** Every stage ships
+  with tests. The full repository suite stays green in the isolated environment
+  (`.venv` with ansible-core 2.20, see `README.md`).
+- **Opt-in.** The runner, CLI/TUI, schedules and SMTP must behave exactly as
+  today when the module is not installed or is disabled. Every stage adds a
+  regression test for this.
+- **The stored report JSON stays the source of truth.** Contract additions are
+  additive and versioned, and no existing report is rewritten.
+- **No real reports or secrets in Git.** Tests use the synthetic fixtures:
+  `build_fixtures.py` for the 37 review reports, `build_scale.py` for the
+  40-host reports.
+- **Production smoke tests** on the controller happen only in stage 12, after
+  the owner approves.
+
+## Stages
+
+| # | Stage | Deliverable | Tests and done-when |
+|---|---|---|---|
+| 0 | **D7 analysis: thresholds** | Short ADR comparing (a) an additive `assessment.thresholds` in rules v4 with (b) a UI table keyed by `rules_version`. Covers the effect on old reports, e-mail and the TUI, and the policy model of section 2a (unit, direction, levels). | Owner picks an option. If (a), rules v4 ships with tests showing: reports with rules v3 and older still render with the table fallback; v4 writes thresholds; e-mail output unchanged. |
+| 1 | **Publication module** (`sakura_report_publish.py`) | After `Store.save_report`, an allow-list projection of the report goes to a separate publication directory. Only registered checks and fields go in: no stdout/stderr, callbacks, `no_log` data, inventory or settings. The allow-list is the registry itself: each operation event is checked again with `validate_operation` against the field definitions valid for the run's `metric_contract_version`, and legacy adapters use fixed projections. For a playbook missing from the registry, only the envelope, execution state and counts are published, never metric keys or values. Writes are atomic and idempotent, with a size limit. A publication failure is logged without secrets and never blocks the report or the mail. | Unit tests: every fixture publishes; unknown fields are dropped; malformed, oversized and duplicate files are refused; path traversal and symlinks are refused; re-publishing is a no-op; legacy reports are accepted without migration; with the module off, `save_report` behaves exactly as before. An unregistered playbook and an unregistered metric of a registered playbook publish no key or value (asserted on the published bytes). |
+| 1a | **Registry presentation contract** (in `sakura_report_registry.py`) | Additive, optional `display` block on the existing registry entries: labels, units, formats, statistics and declared charts per playbook and field (see "Extensibility"). Adds the unit and format catalogue with its single formatter, and the v2 value kinds (section 2a). Field definitions become versioned and append-only. `docs/REPORTING-PLAYBOOKS.md` explains how to add a playbook. Validation, schedules and execution rights do not change. | Registry self-check: every declaration names a registered field of a compatible kind, a known unit, format and chart type, and an existing threshold policy; labels pass `SAFE`. History test: no field of an earlier contract version changed kind or disappeared. Existing registry tests pass unchanged, and the current reports produce identical assessments. |
+| 2 | **View model** (`sakura_reports_view.py`, pure Python) | Registry-driven: statistics, tables and chart series come from the `display` declarations, with kind-based defaults when a playbook declares none. A port of the prototype's `buildModel`: per-pair state, finding groups, coverage, `NOT_RECORDED` and `NA` semantics, the "urgent" open rule, chart series with the 20-row cap. No web code. | Golden tests: the view model of all 37 fixtures and the 2 scale reports is compared with reviewed JSON snapshots. Property tests: a missing measurement is never counted as zero or OK; overlapping update categories are never summed. |
+| 3 | **Web skeleton** | FastAPI app bound to localhost, Jinja2, static assets (the vendored ECharts bundle with its licences, IBM Plex). Security headers and a strict CSP (`script-src 'self'`, no inline script; chart data in `<script type="application/json">`). Report ID validation, plus 404, 410 and invalid-report pages. The app refuses to start without an auth configuration. | TestClient: headers and CSP present; malformed and path-like IDs give 404; no route serves raw JSON; startup without auth fails closed. |
+| 4 | **Local accounts and CLI** | SQLite with Argon2id. `sakura-reports user add/list/passwd/disable/enable/delete`. Passwords are read interactively without echo, never from argv. Account changes are written to an audit log without credentials. No default accounts. | CLI tests: every command, refusal of argv passwords, and an audit log free of secrets. File permissions on the database: 0600, owned by the service account. |
+| 5 | **Sessions and local sign-in** | Secure, HttpOnly, SameSite cookies, rotated on sign-in, with expiry and sign-out. CSRF on forms and a sign-in rate limit. Error messages follow `DESIGN.md` section 6. `next` accepts only `/reports` and `/reports/<valid id>`. Disabling an account ends its sessions. | Tests: CSRF rejection, rate limit, open-redirect attempts, session end after `disable`, and one generic message for a wrong password or a disabled account. |
+| 6 | **Keycloak OIDC** | Authorization Code with PKCE, a separate client, and the role `sakura-reports-viewer` checked on the server. Issuer, audience, signature, `exp`, `state` and `nonce` are validated. Role checks repeat on a set interval, so a removed role takes effect within that interval (value for the owner to set). | Tests against a local test IdP with generated keys: bad signature, wrong audience, expired token, missing role, replayed state, revoked role after revalidation. |
+| 7 | **Report list** (server-rendered) | The accepted list: Europe/Warsaw times, status and highest finding kept separate, search, filters, newest first, 25 per page. It works without JavaScript. | Template tests on the fixtures, paging and filter edge cases, the empty and unreadable-index states, and escaping of hostile titles. |
+| 8 | **Report view** (server-rendered) | Every accepted section. Per-check output comes from one generic, registry-driven renderer (statistics, table, declared charts), plus optional dedicated renderers registered by playbook name for complex reports (TLS, updates audit, package delta, Before/After). A dedicated renderer may add to the generic output but never show a field the registry does not allow. Data tables are server-rendered, so the whole report reads without JavaScript. | HTML snapshots per fixture, an XSS fixture with hostile strings in every field, legacy and v2 reports, partial measurements, Before/After, 404/410. |
+| 9 | **Progressive JavaScript** | Disclosure, finding and host filters, chart groups. ECharts drawn from the embedded JSON chart specs by one builder per chart type, never by playbook name, so a new playbook needs no JavaScript change. lazy start, `ResizeObserver` and disposal, keyboard readout. Charts enhance the server-rendered tables (D5, D9). | The prototype's Playwright click-through and axe suite, ported to the real app, in both themes at 1440, 390 and 320 px. Screenshots compared with the approved set. Manual checks with NVDA, VoiceOver and a physical phone. |
+| 9a | **Extensibility acceptance test** | A synthetic, test-only playbook with registered metrics and a `display` block goes through the real pipeline. The change adds only a registry entry, a playbook file and fixtures. | See "Acceptance test: a new playbook without front-end changes". |
+| 10 | **E-mail link** | Configurable base URL. A link to `/reports/<id>` goes in the HTML and the plain text, only for a successfully published report with the integration on. A retry does not run a playbook or change the ID. | Before/after comparison of e-mail output: the link is the only difference. No link when publication failed or the module is off. The link alone grants nothing without sign-in. |
+| 11 | **Operations** | A dedicated system account with read access to the publication directory only (no Vault, SSH, SMTP or controller configuration). A systemd unit and an Nginx HTTPS example. CLI commands `install/status/logs/restart/disable`. Retention aligned with `sakura_report_lifecycle`, showing 410 after pruning. Backup/restore and guarded update. | Install, disable and uninstall in an isolated lab VM. With the module disabled, runner tests pass unchanged. Restore rebuilds the publication directory. |
+| 12 | **Documentation and acceptance** | Install, accounts CLI, Keycloak, proxy, retention, backup/restore, rollback and disable guides, plus the final `docs/REPORTING-PLAYBOOKS.md` checked against the stage 9a playbook. An integration run on isolated data. Then, after owner approval only, a smoke test on the controller. | Acceptance criteria of issue #41, checked one by one. Review before any merge or deployment. |
+
+## Extensibility: registry-driven reporting
+
+Future playbooks must appear correctly in the viewer without changes to the
+web application's code. The mechanism builds on the existing registry
+(`sakura_report_registry.py`, RF-02), which stays the only source of field
+definitions. It is not a second, independent catalogue.
+
+### What the registry already provides
+
+For every one of the 43 playbooks, the registry records:
+
+- a category, an adapter and the `controlled` flag;
+- typed fields (`count`, `percent`, `integer`, `text`, `texts`, `bool`,
+  `ports`) and constrained dynamic keys (paths, units, endpoints);
+- the fields required for an OK result;
+- the schedule allow-list.
+
+Every run stores `metric_contract_version`. A test already keeps the registry
+equal to the `playbooks/` directory, and `validate_operation` rejects whole
+events with unknown keys or wrong types before storage. The assessment
+already produces `check.error`, `check.warning` and `measurement.incomplete`
+for any registered check. The prototype's generic renderer
+(`prototype/js/checks.js`) is driven by the same exported field list.
+
+### 1. Automatic discovery
+
+The web application reads `CHECKS` at start-up. Every registered playbook
+resolves to either a dedicated renderer or the generic renderer, and a test
+fails if one resolves to neither. Discovery is not configured anywhere else.
+There is no list of playbooks in routes, templates or JavaScript.
+
+### 2. Declarative presentation in the same entry
+
+`operation(...)` accepts an optional `display=` block. It is stored on the
+same `Check` as a new, frozen field. `fields` and `patterns` keep their
+current shape, so existing consumers are untouched.
+
+```python
+operation("redis-diagnostyka", "application",
+          counts=("Connected clients", "Used memory bytes"),
+          percents=("Memory used percent",), texts=("Role",),
+          required=("Connected clients", "Memory used percent", "Role"),
+          display=Display(
+              title="Redis",
+              fields={
+                  "Connected clients": Field("Connected clients", unit="count"),
+                  "Used memory bytes": Field("Used memory", unit="bytes", format="bytes"),
+                  "Memory used percent": Field("Memory used", unit="%", thresholds="memory"),
+                  "Role": Field("Role"),
+              },
+              stats=("Memory used percent", "Connected clients"),
+              charts=(Chart("bullet", "Memory used percent",
+                            question="Is Redis memory within the thresholds?"),
+                      Chart("bar", "Connected clients",
+                            question="How many clients does each host have?")),
+          ))
+```
+
+The declarations are closed vocabularies, checked when the registry loads.
+Units and formats come from the catalogue in section 2a. Chart types are only
+the accepted forms from `DESIGN.md` 5a: `bar`, `stacked`, `bullet`,
+`histogram`, `heatmap`, `scatter`, `state`. Threshold policies are names
+defined in the assessment rules (section 4), never numbers written in a
+display block.
+
+### 2a. Unit and format catalogue
+
+The catalogue is one versioned table in `sakura_report_registry.py`. It lives
+next to the field definitions it serves. Each unit states:
+
+- its dimension;
+- the source units a producer may emit;
+- the registry value kinds it accepts;
+- how it scales;
+- how it is formatted in tables, tooltips and axes;
+- which statistics and chart types make sense for it.
+
+The catalogue is extensible only by a reviewed code change that adds an entry
+and its tests. A display block cannot invent a unit.
+
+**New value kinds (contract v2, additive).** The current kinds stay as they
+are. These are added, each with a strict validator:
+
+| Kind | Accepts |
+|---|---|
+| `decimal` | Finite int or float within declared bounds. No NaN or infinity. |
+| `ip` | IPv4 or IPv6 address, normalised with `ipaddress`. Scope IDs are rejected. |
+| `version` | `SAFE` text matching a version pattern, at most 64 characters. |
+| `timestamp` | ISO 8601 with a time-zone offset, from the year 2000 to the present plus one day. |
+| `enum` | One value from a list declared on the field. |
+
+**Units:**
+
+| Dimension | Unit ID (source units) | Kinds | Scaling | Table and tooltip | Statistics | Charts |
+|---|---|---|---|---|---|---|
+| Percentage | `percent` (0 to 100) | percent, decimal | none | `88.6%`, 1 decimal | min, max, mean, count above policy | bar, bullet, histogram, heatmap, scatter |
+| Capacity | `bytes`, `KiB`, `MiB`, `GiB` | count, decimal | IEC ×1024 up to PiB | `1.4 GiB`, 3 significant digits | min, max, sum | bar, bullet (with declared capacity), histogram |
+| Duration | `ms`, `s`, `min`, `h`, `d` | count, integer, decimal | ms → s → min → h → d | table: `3 d 4 h`; axis: one unit | min, max | bar, histogram |
+| Days remaining | `days_remaining` | integer | none | `12 d`, negative as `−3 d` | min | bar |
+| Temperature | `celsius` | decimal | none | `61.5 °C` | min, max | bar, bullet |
+| Data throughput | `B/s` (IEC ladder), `bit/s` (SI ladder ×1000 up to Tbit/s) | count, decimal | as noted | `94.2 Mbit/s` | min, max, mean | bar, histogram |
+| Frequency | `Hz` | count, decimal | SI ×1000 up to GHz | `2.40 GHz` | min, max | bar |
+| Count | `count`, with an optional noun (`packages`, `sockets`) | count | compact on axes only (`12k`) | exact with grouping (`12,483 packages`) | min, max, sum | bar, histogram, stacked |
+| Rate | `per_s`, `per_min` | count, decimal | compact on axes | `1.2k/s` | min, max, mean | bar |
+| IOPS | `iops` | count, decimal | compact on axes | `3,420 IOPS` | min, max, mean | bar, histogram |
+| Load average | `load`, with an optional `per_cpu_of` field | decimal | none | `2.37`, 2 decimals; with the CPU count also `0.59 per CPU` | min, max | bar |
+| Points | `points`, with a declared `min` and `max` (for example a hardening index 0 to 100) | count, decimal | none | `72 / 100` | min, max | bar, bullet |
+| Version | `version` | version, text | none | monospace, as recorded | none | table only |
+| Date and time | `timestamp` | timestamp | none | `14 Dec 2026, 05:40` (Europe/Warsaw), ISO in a tooltip | earliest, latest | table, timeline |
+| Text | `text`, `list` | text, texts | none | as recorded, lists as items | none | table only |
+| Logical | `bool`, with declared labels (`Applied` / `Not applied`) | bool | none | the declared label, never colour alone | count true, count false | state |
+| Status | `status`, with a declared enum and optional state mapping | enum, text | none | the declared label | count per value | state, stacked |
+| IP address | `ip` | ip, text | none | compressed form, monospace | count distinct | table only |
+| Port and endpoint | `port`, `endpoint` | ports, text | none | monospace | count | table only |
+
+**Scaling and consistent formatting:**
+
+- **One formatter.** A single formatter in Python formats tables, tooltips,
+  data tables and chart axes. The server sends charts the chosen display unit,
+  its factor and the number of decimals, so the JavaScript only multiplies and
+  appends the label. Formatting rules are never duplicated in JavaScript.
+- **One unit per column, axis and statistic tile.** The unit is chosen from
+  the largest absolute value, so values in one column stay comparable. A table
+  never mixes `512 MiB` and `1.2 GiB`.
+- **Precision.** Three significant digits after scaling, or the unit's fixed
+  decimals. If rounding would make a value look equal to a threshold it has
+  not reached, the formatter adds one decimal. Comparisons always use the raw
+  value.
+- **Exact values.** The data table shows the scaled value with the exact
+  recorded value and source unit in its accessible text and tooltip, so
+  scaling never hides the evidence.
+- **Conventions.** English formatting: `.` as the decimal point, `,` for
+  grouping, a true minus sign, a non-breaking space between number and unit.
+  Times are shown in Europe/Warsaw.
+- **Missing values.** A missing value is "No data" and `NA` is "Not
+  applicable". Neither is ever drawn as zero or included in a statistic, and
+  the tile says how many hosts were excluded.
+
+**Thresholds come only from a declared policy.** A unit never implies a
+threshold, a direction or a colour. A policy is defined in the assessment rules
+(rules v4, D7) as:
+
+- a name;
+- a unit;
+- a direction: `higher_is_worse`, `lower_is_worse` or `outside_range`;
+- warning and high levels;
+- the rule it feeds.
+
+A display block may reference a policy by name. When no policy is declared:
+
+- charts use the neutral data colour, with no bands, no amber or red, and no
+  "above threshold" wording;
+- statistics show only min, max and similar values;
+- findings come only from the producer status and the existing generic rules.
+
+Where a policy would be needed to read the data safely (for example
+`days_remaining`), a chart without one falls back to the table.
+
+- **Category** is the existing registry category, so a new playbook lands in
+  the right Results area and chart group without further declaration.
+- **Pattern fields** get a label template, for example `"Disk {match}"`.
+- **Labels and questions** must pass the registry's `SAFE` character check
+  and a length limit.
+
+### 3. Universal rendering
+
+- **Kind-based defaults** apply when a playbook declares no `display`. They
+  are always neutral: no bands, no warning colours.
+  - `percent`: a neutral bar per host, highest first;
+  - `count`, `integer` and `decimal`: a neutral bar per host, with unit
+    `count`, or the unit recognised from a registered suffix (` MiB`,
+    ` bytes`, ` seconds`, ` percent`);
+  - `bool`: a state grid with Yes and No;
+  - `text`, `texts`, `ports`, `ip`, `version`, `timestamp` and `enum`: table
+    only.
+- **Statistics** are tiles for the fields listed in `stats`. Each tile shows
+  the minimum, maximum, or count of hosts above a threshold, computed only from
+  recorded values. Missing values are listed and never counted as zero.
+- **Every declared chart** gets the accepted chart behaviour: a data table, an
+  accessible summary, keyboard readout, links to the measurement, the 20-row
+  cap with its note, and host scope.
+- **The server** turns declarations into a chart spec (JSON embedded in the
+  page). The JavaScript has one builder per chart type and never branches on a
+  playbook name. Templates render the generic check block. Routes do not
+  change.
+
+### 4. Rules, thresholds, findings and recommendations
+
+- **Findings come from the assessment as today.** The existing generic
+  findings already cover a new playbook: `check.error`, `check.warning`,
+  `measurement.incomplete` and `execution.*`.
+- **Optional threshold rules.** A field may declare `policy="<name>"`. The
+  policy is defined in `sakura_report_rules.py` with its unit, direction,
+  warning and high levels, `rule_id`, title and deterministic recommendation
+  (section 2a). A single generic rule, `metric.threshold`, then emits findings.
+  This arrives with rules v4 and D7. Saved assessments are never recalculated:
+  a report keeps the findings, rules version and thresholds it was saved with.
+- **Rule titles** of declared rules come from the declaration. The UI keeps
+  its `rule_id → title` map only for existing rules. Unknown IDs still fall
+  back to the raw ID.
+- **Thresholds** shown in charts follow stage 0 (D7). They are either stored in
+  the assessment or read from the table for the report's `rules_version`, and
+  never from the current registry for an old report.
+
+### 5. Dedicated renderers (optional)
+
+- **Registration.** A dedicated renderer is registered in the web module by
+  playbook name. It exists for reports whose meaning is not a set of
+  independent fields: TLS endpoints, the updates audit with overlapping
+  categories, package delta and Before/After.
+- **Limits.** It receives the same allow-listed data as the generic renderer,
+  so it cannot show more. It may replace the generic table, and it may add
+  charts only from the accepted chart types.
+
+### 6. Safe fallback
+
+| Case | What is shown |
+|---|---|
+| Registered playbook, no `display` | Kind-based defaults. Labels are the registered field names, units come from the kind. |
+| Registered field without a `display` entry | Shown in the table with kind-based formatting. |
+| Value that fails validation (old or tampered file) | Not published. The check shows "n measurements withheld: not valid for the registered contract", without keys or values. |
+| Playbook not in the registry | Execution state, hosts and counts only: "This check is not registered for display." No metric key or value is published or rendered. |
+| Invalid `display` declaration | Fails the registry self-check test. At run time the view falls back to the kind-based table and logs the declaration error without data. |
+
+### 7. Compatibility and versioning
+
+- **Version history.** Field definitions are append-only. Each field records
+  `since=<contract version>`. A retired field keeps its definition with
+  `retired=<version>`, so older reports still validate and display. Changing a
+  field's kind requires a new key.
+- **Bumping the version.** `VERSION` in the registry (written to every run as
+  `metric_contract_version`) rises when fields are added. Publication and the
+  view use the definitions valid for the run's recorded version.
+- **Older reports.** Runs without a version, and legacy adapters, keep their
+  fixed adapters. Presentation-only changes (labels, charts) do not change the
+  metric contract and apply to old reports too.
+- **Snapshot test.** A test stores a snapshot of every version's field kinds
+  and fails if an earlier version changes.
+
+### 8. Adding a typical playbook
+
+The change touches only:
+
+1. `playbooks/<name>.yml`, emitting operation events;
+2. its `operation(...)` entry, with optional `display`;
+3. synthetic fixtures for its tests;
+4. optionally, a threshold rule declaration.
+
+It never touches routing, HTML templates or JavaScript. A CI guard compares
+the files a change touches when it adds only registry entries. Read-only
+playbooks still need the existing review before they enter a schedule. The
+registry still grants no execution rights.
+
+### 9. Documentation for playbook authors (`docs/REPORTING-PLAYBOOKS.md`)
+
+1. The operation event contract: `type`, `host`, `status`, `metrics`, and the
+   five states and their meaning.
+2. Choosing field kinds, units and keys. `SAFE` characters, limits, and
+   dynamic keys through patterns.
+3. Required fields for OK, and when to return `NA` or `UNKNOWN` instead of a
+   guess.
+4. The `display` block: labels, units, formats, statistics, charts. A worked
+   example and the closed vocabularies.
+5. Threshold rules and recommendations: deterministic, never automatic
+   remediation, and the rules-version bump.
+6. Data that must never be emitted: secrets, raw output and `no_log` content.
+7. A checklist: registry self-check, fixtures, the stage 9a test pattern, and
+   a screenshot in both themes.
+
+### Test suites added by stages 1, 1a and 9a
+
+**Compatibility:**
+
+- All 37 review fixtures, the 2 scale reports and the repository's legacy
+  test reports publish and render.
+- Assessments stored with rules v1 to v3 are shown as stored and never
+  recalculated (a byte comparison of the `assessment` block before and after
+  publication).
+- Runs without `metric_contract_version`, and with version 1, validate against
+  their own definitions. A run with a future version is withheld as "contract
+  not known" rather than guessed.
+- History snapshot: no field kind of an earlier contract version changes or
+  disappears, and retired fields still validate their versions.
+- Adding the v2 value kinds leaves every v1 event's validation result
+  unchanged (all repository fixtures and tests).
+
+**Extensibility:**
+
+- Every registered playbook resolves to the generic renderer or a dedicated
+  one.
+- The stage 9a playbook renders with and without `display`.
+- Every catalogue unit formats and scales by a table-driven test: boundaries
+  such as 1023 B, 1024 B and 1 PiB; 59 s, 60 s and 86,400 s; negative days;
+  load with and without a CPU count; IPv6 compression; time zones.
+- Tables and chart specs share one formatter (the same strings for the same
+  values).
+- A chart without a policy has no bands or warning colours.
+- A policy with `lower_is_worse` and one with `outside_range` produce the right
+  findings and bands.
+
+**Security:**
+
+- Unregistered field keys, unregistered playbooks, values of the wrong kind,
+  NaN, infinity, out-of-range numbers, invalid IPs (including scope IDs), oversized
+  text, characters outside `SAFE`, and keys matching no pattern are rejected
+  at collection and again at publication. A test searches the published file,
+  the HTML and the chart specs for the rejected key and value and finds
+  nothing.
+- Invalid presentation declarations fail the registry self-check, and at run
+  time fall back to the neutral table with a data-free log line. Covered
+  cases:
+  - an unknown unit, format, chart type or policy;
+  - a unit incompatible with the field kind, or a policy whose unit differs
+    from the field's unit;
+  - a disallowed statistic, such as the sum of percentages;
+  - a display entry for an unregistered field;
+  - a label or question outside `SAFE` or too long;
+  - HTML or a script in a label;
+  - a pattern label template with an unknown placeholder;
+  - duplicate charts;
+  - more charts than the per-check limit.
+- Path traversal and symlinks in the publication directory; files that are
+  oversized, truncated or not JSON; duplicate report IDs; a report ID that does
+  not match its file name.
+- Publication never follows links outside its directory and writes files with
+  mode 0640 and directories with 0750. A failed publication leaves no partial
+  file.
+
+### Acceptance test: a new playbook without front-end changes
+
+A test-only playbook, `sakura-demo-metrics.yml`, is registered through a
+test-scoped registry overlay. It declares:
+
+- a percent field with a threshold policy, a count field, a byte field with
+  the `bytes` format, a text field and a path pattern;
+- two statistics;
+- a `bullet` and a `bar` chart.
+
+The test then:
+
+1. builds fixture events for 6 and 40 hosts, including one host above the
+   threshold, one `UNKNOWN` host, one unreachable host and one event carrying
+   an unregistered metric;
+2. runs the real pipeline: `validate_operation`, `stamp`, `assessment`,
+   publication, view model, HTTP render with an authenticated test session;
+3. asserts on the server HTML that the check appears in its category with the
+   declared title, labels and units, formatted values and both statistic
+   tiles with the expected numbers;
+4. asserts that the threshold finding appears in Requires attention, linked
+   to its measurement, with its recommendation, and that the `UNKNOWN` host
+   is listed and not counted as zero;
+5. asserts on the embedded chart specs that exactly the two declared charts
+   exist, with the declared types, fields and threshold bands, the 20-row cap
+   at 40 hosts and complete data tables;
+6. in Playwright, asserts that both charts render, keyboard readout works, a
+   mark opens the measurement, axe reports 0 violations, and no script errors
+   occur in either theme;
+7. asserts that the event with the unregistered metric was rejected, and that
+   neither its key nor its value appears in the published file, the HTML or
+   the chart specs;
+8. asserts that the change set of the test fixture touches no file under the
+   web module's routes, templates or static JavaScript (CI guard).
+
+Removing the `display` block must still pass, with kind-based defaults.
+
+## Order and dependencies
+
+- **Stage 0 decides the thresholds** for stages 2 and 8.
+- **Stage 1 can start in parallel** with stage 0, because it does not depend on
+  the threshold decision.
+- **Stage 1a follows stage 1.** Its threshold declarations wait for stage 0.
+  Stages 2, 8 and 9 consume the declarations.
+- **Stage 9a closes the interface work.** It must pass before stage 10.
+- **Stages 3 to 6 are the security base.** No report HTML is served before
+  stage 5.
+- **Stages 7 to 9 build the interface** on that base.
+- **Stage 10 touches e-mail last,** and only by adding the link.
+- **Stages 11 and 12 install and document** the module.
+
+## New dependencies to approve before stage 3
+
+- **Runtime:** FastAPI, Uvicorn, Jinja2, argon2-cffi, and one OIDC/JWT
+  library (Authlib or PyJWT with cryptography). All are installed in the
+  module's own virtual environment, and none goes into the controller's
+  runtime.
+- **Front end:** only the vendored ECharts bundle already checked in
+  iteration 3, with its licences. No CDN.
+
+## Risks to watch
+
+| Risk | Mitigation |
+|---|---|
+| Thresholds drift between rules and UI | Stage 0, then a test that the UI never hard-codes a threshold that a v4 report provides. |
+| Large inventories make heavy pages | The scale fixtures stay in CI; page height and chart count at load are checked against the values in `DESIGN.md` 5b. |
+| Report data leaks through the web | Allow-list publication (stage 1), auth before any report route (stages 3 to 6), no public JSON, strict CSP. |
+| Regression in the runner or e-mail | The opt-in regression test in every stage, and the e-mail diff in stage 10. |
+| The registry turns into a second UI configuration | Presentation lives only on registry entries, uses closed vocabularies, and is checked by the self-check test. Dedicated renderers are the exception and are listed in one place. |
+| A new playbook exposes data it should not | Collection-time validation plus re-validation at publication against the recorded contract version. Unregistered keys never reach the publication directory (stages 1 and 9a). |

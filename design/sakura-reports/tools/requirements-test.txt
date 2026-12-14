@@ -1,0 +1,3 @@
+# Isolated test environment for the repository suite and the fixture builders.
+# Matches the controller requirement in the top-level README (ansible-core 2.20).
+ansible-core==2.20.12

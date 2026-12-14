@@ -1,0 +1,156 @@
+{
+  "title": "TLS certificate expiry",
+  "target": "tls-endpoints",
+  "started": "2026-12-11T05:45:00+00:00",
+  "runs": [
+    {
+      "task": "certyfikaty-audyt.yml",
+      "playbook": "certyfikaty-audyt.yml",
+      "started": "2026-12-11T05:45:00+00:00",
+      "finished": "2026-12-11T05:45:40+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "mail-01",
+          "status": "OK",
+          "metrics": {
+            "mail.example.edu:993": "Verified",
+            "mail.example.edu:993 days remaining": 88,
+            "mail.example.edu:465": "Verified",
+            "mail.example.edu:465 days remaining": 27
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-01",
+          "status": "WARNING",
+          "metrics": {
+            "portal.example.edu:443": "Verified",
+            "portal.example.edu:443 days remaining": 12,
+            "moodle.example.edu:443": "Verified",
+            "moodle.example.edu:443 days remaining": 64
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-02",
+          "status": "OK",
+          "metrics": {
+            "www.example.edu:443": "Verified",
+            "www.example.edu:443 days remaining": 73
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "tls-endpoints",
+      "expected_hosts": [
+        "mail-01",
+        "web-01",
+        "web-02"
+      ],
+      "run_id": "run-0001"
+    }
+  ],
+  "status": "OSTRZEŻENIE",
+  "delivery": {
+    "status": "Wysłano",
+    "attempts": 1
+  },
+  "finished": "2026-12-11T05:45:40+00:00",
+  "schema_version": 2,
+  "report_id": "20261211T054540-62b8e9f0fcf8",
+  "assessment": {
+    "rules_version": 3,
+    "checks": [
+      {
+        "run_id": "run-0001",
+        "check": "certyfikaty-audyt.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "certyfikaty-audyt.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "WARNING"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "certyfikaty-audyt.yml",
+        "host": "web-02",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      }
+    ],
+    "findings": [
+      {
+        "run_id": "run-0001",
+        "check": "certyfikaty-audyt.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "tls.expiry",
+        "severity": "medium",
+        "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+        "metric": "mail.example.edu:465 days remaining"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "certyfikaty-audyt.yml",
+        "host": "web-01",
+        "phase": "run",
+        "event_index": 1,
+        "rule_id": "tls.expiry",
+        "severity": "medium",
+        "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+        "metric": "portal.example.edu:443 days remaining"
+      }
+    ],
+    "severity_counts": {
+      "critical": 0,
+      "high": 0,
+      "medium": 2,
+      "low": 0,
+      "info": 0
+    }
+  }
+}
