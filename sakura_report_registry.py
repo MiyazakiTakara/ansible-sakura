@@ -561,7 +561,8 @@ def display_errors(name, check, policies=None):
             errors.append(where + ": field not declared in display")
             continue
         field, unit_name, _ = declared[stat.field]
-        if stat.stat not in STATS or stat.stat not in UNITS[unit_name].stats:
+        unit = UNITS.get(unit_name)
+        if stat.stat not in STATS or unit is None or stat.stat not in unit.stats:
             errors.append(where + ": statistic not allowed for unit " + unit_name)
         if stat.stat == "above" and field.policy is None:
             errors.append(where + ": 'above' needs a declared policy")
