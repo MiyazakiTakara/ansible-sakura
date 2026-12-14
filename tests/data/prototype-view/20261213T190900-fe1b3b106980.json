@@ -1,0 +1,764 @@
+{
+ "id": "20261213T190900-fe1b3b106980",
+ "hosts": [
+  "db-01",
+  "mail-01",
+  "mon-01",
+  "web-01",
+  "web-02"
+ ],
+ "highest": "critical",
+ "coverage": {
+  "counts": {
+   "OK": 16,
+   "WARNING": 2,
+   "ERROR": 1,
+   "NOT_RECORDED": 0,
+   "NA": 4,
+   "UNKNOWN": 1,
+   "FAILED": 6,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 30,
+  "measured": 23
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Security profile",
+ "title": "Security audit",
+ "pairs": {
+  "ssh-audyt.yml": {
+   "db-01": "WARNING",
+   "mail-01": "FAILED",
+   "mon-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "sudo-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "FAILED",
+   "mon-01": "OK",
+   "web-01": "OK",
+   "web-02": "WARNING"
+  },
+  "porty-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "FAILED",
+   "mon-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "wazuh-agent-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "FAILED",
+   "mon-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "certyfikaty-audyt.yml": {
+   "db-01": "NA",
+   "mail-01": "FAILED",
+   "mon-01": "NA",
+   "web-01": "ERROR",
+   "web-02": "OK"
+  },
+  "konfiguracja-integralnosc.yml": {
+   "db-01": "UNKNOWN",
+   "mail-01": "FAILED",
+   "mon-01": "NA",
+   "web-01": "OK",
+   "web-02": "NA"
+  }
+ },
+ "findings": [
+  {
+   "level": "critical",
+   "title": "Certificate expired",
+   "where": "web-01 in TLS certificates",
+   "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-01",
+     "TLS certificates",
+     "portal.example.edu:443 days remaining: -2 days (thresholds 30 / 7)"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Execution incomplete",
+   "where": "Whole run in 6 checks",
+   "recommendation": "Review execution failure, target coverage or timeout; repeat read-only checks when safe.",
+   "quiet": false,
+   "rows": [
+    [
+     "All",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "All",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "All",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "All",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "All",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "All",
+     "Configuration integrity",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Host failed or was unreachable",
+   "where": "mail-01 in 6 checks",
+   "recommendation": "Verify host reachability and Ansible execution; missing data is not a healthy result.",
+   "quiet": false,
+   "rows": [
+    [
+     "mail-01",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Configuration integrity",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "SSH allows root login",
+   "where": "db-01 in SSH configuration",
+   "recommendation": "Review the effective SSH policy and validate alternate access before any change.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "SSH configuration",
+     "permitrootlogin: yes"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Unexpected UID 0 accounts",
+   "where": "web-02 in Sudo policy",
+   "recommendation": "Review accounts with UID zero and validate authorization.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-02",
+     "Sudo policy",
+     "UID zero accounts: root, toor"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Measurement missing or duplicated",
+   "where": "mail-01 in 6 checks",
+   "recommendation": "Review missing or duplicate measurements; do not rely on this check.",
+   "quiet": false,
+   "rows": [
+    [
+     "mail-01",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "Configuration integrity",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Check reported an error",
+   "where": "web-01 in TLS certificates",
+   "recommendation": "Review the failed diagnostic and its recorded evidence.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-01",
+     "TLS certificates",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Unresolved sudo policy checks",
+   "where": "web-02 in Sudo policy",
+   "recommendation": "Review unresolved sudo policy checks.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-02",
+     "Sudo policy",
+     "Unresolved accounts: deploy"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Measurement incomplete",
+   "where": "db-01 in Configuration integrity",
+   "recommendation": "Review missing settings or unavailable measurements and repeat the check.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "Configuration integrity",
+     "No single value"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-ssh-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "4 findings",
+    "1 failed",
+    "1 Warning",
+    "3 OK"
+   ]
+  },
+  {
+   "id": "check-sudo-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "5 findings",
+    "1 failed",
+    "1 Warning",
+    "3 OK"
+   ]
+  },
+  {
+   "id": "check-wazuh-agent-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "3 findings",
+    "1 failed",
+    "4 OK"
+   ]
+  },
+  {
+   "id": "check-certyfikaty-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "5 findings",
+    "1 Error",
+    "1 failed",
+    "1 OK",
+    "2 Not applicable"
+   ]
+  },
+  {
+   "id": "check-konfiguracja-integralnosc-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "4 findings",
+    "1 failed",
+    "1 Unknown",
+    "1 OK",
+    "2 Not applicable"
+   ]
+  },
+  {
+   "id": "check-porty-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "network",
+   "tally": [
+    "3 findings",
+    "1 failed",
+    "4 OK"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "24",
+  "sevcounts": [
+   "1 critical",
+   "21 high",
+   "2 medium"
+  ],
+  "coverage": [
+   "16 OK",
+   "2 Warning",
+   "1 Error",
+   "4 Not applicable",
+   "7 Unknown or failed"
+  ],
+  "hosts": "1 host failed or did not respond: mail-01"
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "results",
+   "open": false
+  },
+  {
+   "id": "security",
+   "open": true
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "How severe are the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Severity",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "Critical",
+     "1"
+    ],
+    [
+     "High",
+     "21"
+    ],
+    [
+     "Medium",
+     "2"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which areas do the findings come from?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Area",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "Security",
+     "21"
+    ],
+    [
+     "Network",
+     "3"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Critical",
+    "High",
+    "Medium",
+    "Total"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "0",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "mail-01",
+     "0",
+     "12",
+     "0",
+     "12"
+    ],
+    [
+     "web-01",
+     "1",
+     "1",
+     "0",
+     "2"
+    ],
+    [
+     "web-02",
+     "0",
+     "1",
+     "1",
+     "2"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each host return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "OK",
+    "Warning",
+    "Error",
+    "Host failed or unreachable",
+    "Unknown",
+    "Not applicable",
+    "Pairs"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "3",
+     "1",
+     "0",
+     "0",
+     "1",
+     "1",
+     "6"
+    ],
+    [
+     "mail-01",
+     "0",
+     "0",
+     "0",
+     "6",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "mon-01",
+     "4",
+     "0",
+     "0",
+     "0",
+     "0",
+     "2",
+     "6"
+    ],
+    [
+     "web-01",
+     "5",
+     "0",
+     "1",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-02",
+     "4",
+     "1",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each check return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Check",
+    "OK",
+    "Warning",
+    "Error",
+    "Host failed or unreachable",
+    "Unknown",
+    "Not applicable",
+    "Hosts"
+   ],
+   "rows": [
+    [
+     "SSH configuration",
+     "3",
+     "1",
+     "0",
+     "1",
+     "0",
+     "0",
+     "5"
+    ],
+    [
+     "Sudo policy",
+     "3",
+     "1",
+     "0",
+     "1",
+     "0",
+     "0",
+     "5"
+    ],
+    [
+     "Listening ports",
+     "4",
+     "0",
+     "0",
+     "1",
+     "0",
+     "0",
+     "5"
+    ],
+    [
+     "Wazuh agent",
+     "4",
+     "0",
+     "0",
+     "1",
+     "0",
+     "0",
+     "5"
+    ],
+    [
+     "TLS certificates",
+     "1",
+     "0",
+     "1",
+     "1",
+     "0",
+     "2",
+     "5"
+    ],
+    [
+     "Configuration integrity",
+     "1",
+     "0",
+     "0",
+     "1",
+     "1",
+     "2",
+     "5"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "How long until each certificate expires?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Endpoint",
+    "Host",
+    "Days remaining",
+    "Result"
+   ],
+   "rows": [
+    [
+     "portal.example.edu:443",
+     "web-01",
+     "Expired 2 d ago",
+     "Verified"
+    ],
+    [
+     "moodle.example.edu:443",
+     "web-01",
+     "61",
+     "Verified"
+    ],
+    [
+     "www.example.edu:443",
+     "web-02",
+     "70",
+     "Verified"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "Where do the hosts listen?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "All interfaces",
+    "Local only",
+    "Total"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "2",
+     "1",
+     "3"
+    ],
+    [
+     "mon-01",
+     "5",
+     "0",
+     "5"
+    ],
+    [
+     "web-01",
+     "3",
+     "1",
+     "4"
+    ],
+    [
+     "web-02",
+     "3",
+     "0",
+     "3"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "Which hosts failed during execution?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Unreachable",
+    "Task failure"
+   ],
+   "rows": [
+    [
+     "mail-01",
+     "6",
+     "0"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 SSH configuration",
+     "20:05",
+     "20:05",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0002 Sudo policy",
+     "20:05",
+     "20:06",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0003 Listening ports",
+     "20:06",
+     "20:07",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0004 Wazuh agent",
+     "20:07",
+     "20:07",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0005 TLS certificates",
+     "20:07",
+     "20:08",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0006 Configuration integrity",
+     "20:08",
+     "20:09",
+     "40 s",
+     "2"
+    ]
+   ]
+  }
+ ]
+}

@@ -303,7 +303,15 @@ class ExtensibilityTests(unittest.TestCase):
         axis = fmt.axis("bytes", values)
         table = fmt.column("bytes", values)
         for raw, text in zip(values, table):
-            self.assertEqual(text, fmt.number(raw * axis["factor"], axis["decimals"]) + " " + axis["unit"])
+            shared = fmt.number(raw * axis["factor"], axis["decimals"])
+            amount, unit = text.split("\u00a0")
+            self.assertEqual(unit, axis["unit"])  # one unit and factor for the column and its axis
+            if float(shared) == 0:
+                # A recorded non-zero value gets the decimals it needs instead of reading as zero.
+                self.assertNotEqual(float(amount), 0)
+                self.assertAlmostEqual(float(amount), raw * axis["factor"], places=len(amount.split(".")[1]))
+            else:
+                self.assertEqual(amount, shared)
 
 
 class SecurityTests(unittest.TestCase):

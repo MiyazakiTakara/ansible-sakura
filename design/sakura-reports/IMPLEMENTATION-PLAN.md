@@ -416,6 +416,53 @@ The test then:
 
 Removing the `display` block must still pass, with kind-based defaults.
 
+## Stage 2 as built: view model
+
+`sakura_reports_view.build(projection)` takes one published projection and
+returns a plain JSON-serialisable dict: verdict, finding groups, results by
+check with per-host values, matrix, coverage, execution and timeline,
+Before/After, and the visual summary (groups, figures with rows, table, cap,
+bands and missing hosts, and statistic tiles). It never recalculates an
+assessment and reads threshold levels only through `rules.policy_for`, so a
+rules v4 report shows the levels it stored and v1 to v3 reports the frozen
+history table. Reports without an assessment have no levels.
+
+Comparison with the accepted prototype. `design/sakura-reports/tools/extract_view.js`
+loads the prototype with Playwright and writes what it shows for every
+fixture to `tests/data/prototype-view/`. `tests/test_reporting_view.py`
+compares on structure and numbers, not strings:
+
+- equal: hosts, highest finding, coverage, report kind and title, every host
+  and check pair state, verdict counts and coverage legend, finding groups
+  (order, title, where, recommendation, rows), check blocks (open rule,
+  problem, tallies), Before/After pairs, chart groups and which open, and the
+  generic charts (severity donut, areas pie, findings per host, state per host
+  and per check, filesystem histogram, execution timeline) including tables
+  and cap notes;
+- same values: every registry-driven chart (memory, filesystems, CPU, uptime,
+  TLS days, archive size, legacy root, Before/After status and durations);
+- reviewed digest: `tests/data/view-golden.json`, regenerated with
+  `SAKURA_UPDATE_GOLDEN=1` after a deliberate change.
+
+Deliberate differences from the prototype:
+
+- numbers come from the single formatter of section 2a, so `92%` becomes
+  `92.0%` and `1022 B` in a MiB column becomes `0.001 MiB` (a non-zero value
+  is never shown as zero);
+- every ranking chart sorts worst first and caps at 20 (the prototype kept
+  host order for CPU);
+- chart questions come from the registry declarations;
+- finding values add a declared critical level after warning and high;
+- figures whose meaning is not a set of independent fields (load per CPU,
+  memory and disk scatter, listening ports, update counts and coverage, held
+  packages, package delta, failed units, archive verification) are left to the
+  stage 8 dedicated renderers and listed in the test;
+- kind-based defaults chart only measured quantities (percent, bytes,
+  durations and similar units) recorded on two or more hosts, in a closed
+  "Other recorded values" group. Plain counts and codes, such as an HTTP status,
+  stay in the table until a `display` block declares a chart, so a status code
+  is never drawn as a magnitude.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

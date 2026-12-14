@@ -234,7 +234,9 @@ operation("diagnostyka-rozszerzona", "health",
                     ("CPU busy percent", "max")),
               charts=(Chart("bullet", "Memory used percent", "Which hosts use the most memory?"),
                       Chart("bullet", r"Disk percent " + PATH, "Which filesystems are fullest?"),
-                      Chart("bar", "CPU busy percent", "Which hosts were busiest at measurement time?"))))
+                      Chart("bar", "CPU busy percent", "Which hosts were busiest at measurement time?"),
+                      Chart("histogram", r"Disk percent " + PATH, "How full are the filesystems overall?"),
+                      Chart("bar", "Uptime seconds", "How long since each host restarted?"))))
 operation("journal-audyt", "logs", counts=("Error records last 24h",),
           lists=("Units with errors",), required=("Error records last 24h", "Units with errors"), scheduled=(),
           display=display("Journal errors", {
@@ -330,7 +332,8 @@ operation("backup-weryfikacja", "backup", texts=("Mode", "Result", "Archive",
           display=display("Backup verification", {
               "Archive": Field("Archive", "text", format="mono"),
               "Archive bytes": Field("Archive size", "bytes"),
-          }, stats=(("Archive bytes", "sum"),)))
+          }, stats=(("Archive bytes", "sum"),),
+              charts=(Chart("bar", "Archive bytes", "How large is each archive?"),)))
 operation("infrastruktura-discover", "discovery", lists=("Detected service units",
           "Candidate web names", "Running containers"), ports=("Listening TCP ports",),
           texts=("Docker discovery", "Scope"),

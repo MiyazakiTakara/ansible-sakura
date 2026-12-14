@@ -1,0 +1,167 @@
+{
+ "id": "20261211T210840-68fdf42a2a15",
+ "hosts": [
+  "web-01"
+ ],
+ "highest": "none",
+ "coverage": {
+  "counts": {
+   "OK": 0,
+   "WARNING": 0,
+   "ERROR": 0,
+   "NOT_RECORDED": 1,
+   "NA": 0,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 1,
+  "measured": 1
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Maintenance with application checks",
+ "title": "Controlled security update, applied",
+ "pairs": {
+  "aktualizacje-security-kontrolowane.yml": {
+   "web-01": "NOT_RECORDED"
+  }
+ },
+ "findings": [],
+ "checks": [
+  {
+   "id": "check-aktualizacje-security-kontrolowane-yml",
+   "open": false,
+   "problem": false,
+   "category": "maintenance",
+   "tally": [
+    "1 Not recorded"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "0",
+  "sevcounts": [],
+  "coverage": [
+   "1 Recorded, no producer status"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [
+  {
+   "id": "ba-web-01-nginx-diagnostyka-yml",
+   "cells": [
+    "web-01",
+    "Nginxnginx-diagnostyka.yml",
+    "OK",
+    "OK",
+    "Unchanged"
+   ]
+  },
+  {
+   "id": "ba-web-01-moodle-diagnostyka-yml",
+   "cells": [
+    "web-01",
+    "Moodlemoodle-diagnostyka.yml",
+    "OK",
+    "OK",
+    "Unchanged"
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "id": "maintenance",
+   "open": true
+  }
+ ],
+ "tiles": [
+  [
+   "Reboot required",
+   "0 of 1",
+   "Never performed automatically"
+  ],
+  [
+   "Packages changed",
+   "4",
+   "From the recorded package delta"
+  ],
+  [
+   "Failed units",
+   "0 before, 0 after",
+   "Recorded by the maintenance run"
+  ]
+ ],
+ "figures": [
+  {
+   "group": "maintenance",
+   "title": "Did application checks change after maintenance?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Application check",
+    "Before",
+    "After",
+    "Note"
+   ],
+   "rows": [
+    [
+     "Nginx, web-01",
+     "OK",
+     "OK",
+     ""
+    ],
+    [
+     "Moodle, web-01",
+     "OK",
+     "OK",
+     ""
+    ]
+   ]
+  },
+  {
+   "group": "maintenance",
+   "title": "Did heartbeat age change across the maintenance?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Heartbeat",
+    "Before",
+    "After",
+    "Limit"
+   ],
+   "rows": [
+    [
+     "Cron heartbeat, Moodle, web-01",
+     "5 min",
+     "48 s",
+     "15 min"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Controlled security update",
+     "22:00",
+     "22:08",
+     "8 min 40 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}
