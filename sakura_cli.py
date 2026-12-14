@@ -788,13 +788,15 @@ def main(root, inventory_api, argv=None):
     elif args.command == "disabletask":
         with lifecycle_lock(store), store.lock():
             job = resolve_job(store, args.task)
-            jobs.unit_paths(job)
-            core.systemctl("disable", "--now", jobs.unit_name(job) + ".timer")
+            from sakura_custom_schedule import disable
+            disable(store, job)
         emit("Schedule disabled; a running report is not interrupted.")
     elif args.command == "deletetask":
         with lifecycle_lock(store), store.lock():
             job = resolve_job(store, args.task)
             jobs.assert_disabled(job)
+            from sakura_custom_schedule import current_units
+            current_units(store, job)
             for path in jobs.unit_paths(job):
                 path.unlink(missing_ok=True)
             core.systemctl("daemon-reload")
