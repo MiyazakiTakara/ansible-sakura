@@ -191,9 +191,16 @@ def unit_paths(job):
     directory = Path.home() / ".config/systemd/user"
     unit = unit_name(job)
     paths = [directory / (unit + suffix) for suffix in (".service", ".timer")]
+    from sakura_backup import directory as safe_directory, regular
+    if directory.exists() or directory.is_symlink():
+        safe_directory(directory)
     for path in paths:
-        if path.is_symlink() or (path.exists() and not path.read_text().startswith(MARKER)):
+        if path.is_symlink():
             raise ValueError("Refusing to overwrite an unmanaged unit.")
+        if path.exists():
+            with regular(path) as stream:
+                if not stream.read(len(MARKER.encode())).startswith(MARKER.encode()):
+                    raise ValueError("Refusing to overwrite an unmanaged unit.")
     return paths
 
 
