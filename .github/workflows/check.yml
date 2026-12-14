@@ -18,6 +18,10 @@ jobs:
       - name: Python syntax (all application modules and tests)
         run: python -m compileall -q sakura*.py callback_plugins tests
       - run: python -m unittest discover -s tests -v
+      - name: Install PTY test dependencies
+        run: pip install pexpect==4.9.0 pyte==0.8.2
+      - name: Installed console acceptance (real PTY)
+        run: python tests/terminal_acceptance.py
       - name: Reporting upgrade and rollback
         run: python tests/reporting_upgrade.py
       - run: bash -n install.sh
