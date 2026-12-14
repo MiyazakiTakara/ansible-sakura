@@ -93,20 +93,42 @@ not permission to emit such data.
 
 ## 3. Versioning the contract
 
-Field definitions only grow. Every run stores `metric_contract_version`, and
-publication and the viewer validate each run against the fields of its own
-version.
+The `operation(...)` entry is contract version 1 and is never edited once
+reports exist. Every run, and every Before/After application check, stores the
+`metric_contract_version` it was validated against. Publication, the rules and
+the viewer resolve each measurement with the contract of its own version, and
+refuse versions this code does not know.
 
-- **Adding a field** to an existing playbook: raise `VERSION` in the registry
-  and record the field with `since={"New field": 2}`.
-- **Removing a field:** keep its definition and record
-  `retired={"Old field": 3}`. Older reports still validate and display.
-- **Changing a field's kind** is not allowed. Add a field with a new key
-  instead.
+A later version is a `Revision` that lists what changes relative to the
+previous version:
+
+```python
+operation("redis-diagnostyka", "application", ...,
+          revisions={2: Revision(
+              add=(("Evicted keys", "count"), ("Role", "enum")),
+              retire=("Blocked clients",),
+              add_patterns=((r"Keys in db[0-9]{1,2} percent", "percent"),),
+              retire_patterns=(r"Keys in db[0-9]{1,2}",),
+              required=("Used memory bytes", "Evicted keys"),
+              choices=(("Role", ("master", "replica")),))})
+```
+
+- **Raise `VERSION`** in the registry when any check gains a revision. A
+  revision for a version above `VERSION` fails the self-check.
+- **Adding a field or pattern:** `add` or `add_patterns`.
+- **Removing one:** `retire` or `retire_patterns`. Older reports still
+  validate and display, because the `display` block covers every version.
+- **Changing a dynamic pattern:** retire the old pattern and add the new one
+  in the same revision.
+- **Required fields:** `required` replaces the whole required set. Retiring a
+  required field without a new `required` set fails the self-check.
+- **Enum values:** `choices` replaces the allowed values of an enum field.
+- **Changing a kind** is not allowed, for fields or patterns. Use a new key.
 
 `tests/data/metric-contract-v1.json` is the snapshot of contract version 1, and
-a test fails if any field in it changes kind or disappears. Add a snapshot for
-each new version.
+a test fails if version 1 changes. Add a snapshot for each new version.
+`tests/test_reporting_contracts.py` simulates a full transition from version 1
+to versions 2 and 3; use it as the model for a real one.
 
 ## 4. Presentation: the `display` block
 
@@ -167,9 +189,13 @@ Policy("redis_memory", "percent", "higher_is_worse", 80, 95, None, "redis.memory
        "Review Redis maxmemory, eviction policy and key growth before changing limits.")
 ```
 
-- **Direction:** `higher_is_worse` (levels rise), `lower_is_worse` (levels
-  fall, such as days until expiry) or `outside_range` (levels are
-  `(low, high)` ranges).
+- **Direction:** `higher_is_worse` (levels rise strictly), `lower_is_worse`
+  (levels fall strictly, such as days until expiry) or `outside_range` (levels
+  are `(low, high)` ranges of acceptable values; warning must lie inside high,
+  and high inside critical).
+- **Validity.** `warning` and `high` are required. Percent levels stay within
+  0 to 100. The self-check rejects any other policy, and at run time an
+  invalid policy is ignored (logged without data), so its fields stay neutral.
 - **Severity:** `warning` gives a medium finding, `high` a high one, and the
   optional `critical` level a critical one.
 - **Recommendations** are fixed, deterministic text. They never contain
@@ -178,7 +204,9 @@ Policy("redis_memory", "percent", "higher_is_worse", 80, 95, None, "redis.memory
   policy's unit must equal the field's unit.
 - **Rules version.** Adding or changing a policy changes assessments, so
   raise `VERSION` in the rules module. Each saved assessment records the
-  policies it applied, and saved assessments are never recalculated.
+  policies it applied with their levels and the fields they applied to, and
+  saved assessments are never recalculated. `policy_for()` reads levels for a
+  saved report only from what it stored, so later changes never alter it.
 
 Every registered check also gets the generic findings with no extra code:
 

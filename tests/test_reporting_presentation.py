@@ -128,7 +128,9 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual([f["rule_id"] for f in a["findings"]], ["disk.capacity"])
         self.assertEqual(a["policies"][0], {"name": "disk", "unit": "percent", "direction": "higher_is_worse",
                                             "warning": 75, "high": 90, "critical": None,
-                                            "rule_id": "disk.capacity", "title": "Filesystem usage above threshold"})
+                                            "rule_id": "disk.capacity", "title": "Filesystem usage above threshold",
+                                            "fields": [["diagnostyka-rozszerzona.yml",
+                                                        "Disk percent " + registry.PATH]]})
 
     def test_email_and_text_output_are_identical_under_v3_and_v4(self):
         for path in FIXTURES:
@@ -177,12 +179,14 @@ class CompatibilityTests(unittest.TestCase):
 
     def test_fields_are_versioned_and_retired_fields_still_validate_old_runs(self):
         check = demo_check()
-        versioned = registry.Check(check.category, check.adapter, check.fields + (("New field", "count"),),
-                                   since=(("New field", 2),), retired=(("Role", 2),))
-        self.assertNotIn("New field", registry.contract_fields(versioned, 1))
-        self.assertIn("Role", registry.contract_fields(versioned, 1))
-        self.assertIn("New field", registry.contract_fields(versioned, 2))
-        self.assertNotIn("Role", registry.contract_fields(versioned, 2))
+        versioned = registry.Check(check.category, check.adapter, check.fields, required_ok=check.required_ok,
+                                   choices=check.choices, revisions=((2, registry.Revision(
+                                       add=(("New field", "count"),), retire=("Role",))),))
+        with patch.object(registry, "VERSION", 2):
+            self.assertNotIn("New field", registry.contract_fields(versioned, 1))
+            self.assertIn("Role", registry.contract_fields(versioned, 1))
+            self.assertIn("New field", registry.contract_fields(versioned, 2))
+            self.assertNotIn("Role", registry.contract_fields(versioned, 2))
 
 
 class ExtensibilityTests(unittest.TestCase):
@@ -242,7 +246,7 @@ class ExtensibilityTests(unittest.TestCase):
         registry._checks[DEMO] = demo_check(None)
         spec = registry.field_spec(DEMO, "Heap used percent", rules.POLICY_UNITS)
         self.assertEqual(spec, {"label": "Heap used percent", "unit": "percent", "format": "auto",
-                                "policy": None, "kind": "percent"})
+                                "policy": None, "kind": "percent", "declaration": "Heap used percent"})
         self.assertEqual(registry.field_spec(DEMO, "Heap bytes")["unit"], "bytes")  # registered suffix
         self.assertEqual(registry.field_spec(DEMO, "Queue depth")["unit"], "count")
         a = rules.assessment(report(DEMO, event({"Queue depth": 1, "Heap used percent": 99})))

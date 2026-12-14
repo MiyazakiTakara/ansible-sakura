@@ -12,9 +12,12 @@ import math
 import re
 from types import MappingProxyType
 
-# Metric contract version, stored in every run as metric_contract_version.
-# Field definitions are append-only: a field records the version it appeared
-# in (since) and, when retired, the first version without it (retired).
+# Metric contract version, stored in every run (and every Before/After
+# application check) as metric_contract_version. An operation() declaration is
+# contract version 1; later versions are Revision entries that add or retire
+# fixed fields and dynamic patterns, replace the required set or replace enum
+# values. Earlier versions are never edited, so old runs keep validating and
+# reading under the contract they were produced with.
 VERSION = 1
 STATES = frozenset(("OK", "NA", "UNKNOWN", "WARNING", "ERROR"))
 HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
@@ -165,9 +168,29 @@ class Check:
     scheduled: tuple | None = None
     controlled: bool = False
     display: Display | None = None
-    since: tuple = ()             # ((key, contract version)); absent means version 1
-    retired: tuple = ()           # ((key, first contract version without it))
-    choices: tuple = ()           # ((key, allowed values)) for enum fields
+    choices: tuple = ()           # ((key, allowed values)) for enum fields, version 1
+    revisions: tuple = ()         # ((contract version, Revision)), ascending, from 2
+
+
+@dataclass(frozen=True)
+class Revision:
+    """What one later contract version changes for one check, relative to the previous one."""
+    add: tuple = ()               # ((key, kind)) fixed fields emitted from this version
+    retire: tuple = ()            # fixed keys no longer emitted from this version
+    add_patterns: tuple = ()      # ((pattern, kind)) dynamic keys emitted from this version
+    retire_patterns: tuple = ()   # patterns no longer emitted from this version
+    required: tuple | None = None  # the complete required set from this version; None keeps it
+    choices: tuple = ()           # ((key, values)) the complete allowed values from this version
+
+
+@dataclass(frozen=True)
+class Contract:
+    """The resolved producer contract of one check at one version."""
+    version: int
+    fields: MappingProxyType      # key -> kind
+    patterns: tuple               # ((pattern, kind))
+    required: frozenset
+    choices: MappingProxyType     # key -> frozenset of values
 
 
 _checks = {}
@@ -176,7 +199,7 @@ _checks = {}
 def operation(name, category, *, counts=(), texts=(), lists=(), percents=(),
               signed=(), flags=(), ports=(), decimals=(), ips=(), versions=(),
               timestamps=(), enums=None, patterns=(), required=(),
-              scheduled=None, controlled=False, display=None, since=None, retired=None):
+              scheduled=None, controlled=False, display=None, revisions=None):
     enums = dict(enums or {})
     fields = tuple((key, kind) for kind, keys in (
         ("count", counts), ("text", texts), ("texts", lists),
@@ -186,8 +209,8 @@ def operation(name, category, *, counts=(), texts=(), lists=(), percents=(),
     _checks[name + ".yml"] = Check(category, "operations", fields,
                                   tuple(patterns), tuple(required),
                                   scheduled, controlled, display,
-                                  tuple((since or {}).items()), tuple((retired or {}).items()),
-                                  tuple((k, tuple(v)) for k, v in enums.items()))
+                                  tuple((k, tuple(v)) for k, v in enums.items()),
+                                  tuple(sorted((revisions or {}).items())))
 
 
 operation("diagnostyka-rozszerzona", "health",
@@ -406,20 +429,175 @@ def valid_value(kind, value, choices=()):
     return False
 
 
-def contract_fields(check, version=None):
-    """Field kinds valid for a run's recorded contract version (None: version 1)."""
+KINDS = frozenset(("text", "texts", "ports", "bool", "count", "integer", "percent",
+                   "decimal", "ip", "version", "timestamp", "enum"))
+_CONTRACTS = {}
+
+
+def contract(check, version=None):
+    """The contract of ``check`` at a run's recorded version (None: version 1).
+
+    None for a version this code does not know: it is never guessed.
+    """
     version = 1 if version is None else version
-    since, retired = dict(check.since), dict(check.retired)
-    return {key: kind for key, kind in check.fields
-            if since.get(key, 1) <= version < retired.get(key, 10**9)}
+    if type(version) is not int or not 1 <= version <= VERSION:
+        return None
+    cached = _CONTRACTS.get((id(check), version))
+    if cached is not None and cached[0] is check:
+        return cached[1]
+    fields = dict(check.fields)
+    patterns = list(check.patterns)
+    required = set(check.required_ok)
+    choices = {key: frozenset(values) for key, values in check.choices}
+    for number, revision in check.revisions:
+        if number > version:
+            break
+        for key in revision.retire:
+            fields.pop(key, None)
+            choices.pop(key, None)
+        fields.update(revision.add)
+        patterns = [p for p in patterns if p[0] not in revision.retire_patterns] + list(revision.add_patterns)
+        if revision.required is not None:
+            required = set(revision.required)
+        choices.update((key, frozenset(values)) for key, values in revision.choices)
+    result = Contract(version, MappingProxyType(fields), tuple(patterns), frozenset(required),
+                      MappingProxyType(choices))
+    _CONTRACTS[(id(check), version)] = (check, result)
+    return result
+
+
+def contract_fields(check, version=None):
+    """Fixed field kinds valid for a run's recorded contract version (None: version 1)."""
+    resolved = contract(check, version)
+    return dict(resolved.fields) if resolved else {}
+
+
+def history(check):
+    """Every fixed field and pattern any contract version declared, with its one kind."""
+    fields, patterns = dict(check.fields), dict(check.patterns)
+    for _, revision in check.revisions:
+        fields.update(revision.add)
+        patterns.update(revision.add_patterns)
+    return fields, patterns
+
+
+def _choice_errors(where, values):
+    if (not isinstance(values, tuple) or not 1 <= len(values) <= 50 or len(set(values)) != len(values)
+            or not all(isinstance(v, str) and 0 < len(v) <= 80 and SAFE.fullmatch(v) for v in values)):
+        return [where + ": enum values must be 1 to 50 distinct safe texts"]
+    return []
+
+
+def _state_errors(where, fields, patterns, required, choices):
+    errors = []
+    compiled = []
+    for pattern, kind in patterns:
+        try:
+            compiled.append((re.compile(pattern), kind))
+        except (re.error, TypeError):
+            errors.append(where + ": invalid pattern")
+    for key, kind in fields.items():
+        if not isinstance(key, str) or not key or len(key) > 350 or not SAFE.fullmatch(key):
+            errors.append(where + ": invalid field name")
+        if kind not in KINDS:
+            errors.append(where + ": unknown kind for " + str(key)[:60])
+        if kind == "enum" and key not in choices:
+            errors.append(where + ": enum field " + str(key)[:60] + " has no values")
+        clash = next((p for p, k in compiled if isinstance(key, str) and p.fullmatch(key) and k != kind), None)
+        if clash is not None:
+            errors.append(where + ": field " + str(key)[:60] + " also matches a pattern of another kind")
+    seen = set()
+    for pattern, kind in patterns:
+        if pattern in seen:
+            errors.append(where + ": pattern declared twice")
+        seen.add(pattern)
+        if kind not in KINDS or kind == "enum":
+            errors.append(where + ": unsupported kind for a pattern")
+    for key in required:
+        if key not in fields:
+            errors.append(where + ": required " + str(key)[:60] + " is not a field of this version")
+    for key in choices:
+        if fields.get(key) != "enum":
+            errors.append(where + ": values declared for non-enum " + str(key)[:60])
+    return errors
+
+
+def contract_errors(name, check):
+    """Self-check of one check's versioned contract. Empty when it is valid."""
+    if check.adapter != "operations":
+        return []
+    errors = []
+    fields, patterns = dict(check.fields), list(check.patterns)
+    required, choices = set(check.required_ok), {}
+    for key, values in check.choices:
+        errors += _choice_errors(name + ": v1 " + str(key)[:60], values)
+        choices[key] = values
+    errors += _state_errors(name + ": v1", fields, patterns, required, choices)
+    kinds = dict(fields)
+    kinds.update(patterns)
+    previous = 1
+    for entry in check.revisions:
+        if not (isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[1], Revision)):
+            errors.append(name + ": revision is not (version, Revision)")
+            continue
+        number, revision = entry
+        where = name + ": v" + str(number)
+        if type(number) is not int or number <= previous or number > VERSION:
+            errors.append(where + ": versions must rise from 2 up to the current contract version")
+            continue
+        previous = number
+        if not any((revision.add, revision.retire, revision.add_patterns, revision.retire_patterns,
+                    revision.required is not None, revision.choices)):
+            errors.append(where + ": revision changes nothing")
+        for key in revision.retire:
+            if key not in fields:
+                errors.append(where + ": retires unknown field " + str(key)[:60])
+            fields.pop(key, None)
+            choices.pop(key, None)
+        for key, kind in revision.add:
+            if key in fields:
+                errors.append(where + ": adds existing field " + str(key)[:60])
+            if kinds.get(key, kind) != kind:
+                errors.append(where + ": " + str(key)[:60] + " changes kind; use a new name")
+            kinds[key] = kind
+            fields[key] = kind
+        current = {p for p, _ in patterns}
+        for pattern in revision.retire_patterns:
+            if pattern not in current:
+                errors.append(where + ": retires an unknown pattern")
+        patterns = [p for p in patterns if p[0] not in revision.retire_patterns]
+        for pattern, kind in revision.add_patterns:
+            if pattern in {p for p, _ in patterns}:
+                errors.append(where + ": adds an existing pattern")
+            if kinds.get(pattern, kind) != kind:
+                errors.append(where + ": a pattern changes kind; declare a new pattern")
+            kinds[pattern] = kind
+            patterns.append((pattern, kind))
+        if revision.required is not None:
+            if not isinstance(revision.required, tuple):
+                errors.append(where + ": required must be a tuple")
+            required = set(revision.required)
+        elif required - fields.keys():
+            errors.append(where + ": a retired field is still required; declare the new required set")
+            required &= fields.keys()
+        for key, values in revision.choices:
+            errors += _choice_errors(where + " " + str(key)[:60], values)
+            choices[key] = values
+        errors += _state_errors(where, fields, patterns, required, choices)
+    return errors
 
 
 def validate_operation(filename, event, version=None):
-    """Reject the entire event if it violates the known producer contract."""
+    """Reject the entire event if it violates the producer contract of its version.
+
+    ``version`` is the run's recorded metric_contract_version; None means a
+    run saved before versions were recorded (version 1).
+    """
     check = CHECKS.get(filename)
     if not check or check.adapter != "operations" or not isinstance(event, dict):
         return False
-    if version is not None and (type(version) is not int or not 1 <= version <= VERSION):
+    resolved = contract(check, version)
+    if resolved is None:
         return False
     if set(event) != {"type", "host", "status", "metrics"} or event["type"] != "operations":
         return False
@@ -430,22 +608,47 @@ def validate_operation(filename, event, version=None):
     metrics = event["metrics"]
     if not isinstance(metrics, dict) or len(metrics) > 250:
         return False
-    fields = contract_fields(check, version)
-    choices = dict(check.choices)
     for key, value in metrics.items():
         if not isinstance(key, str) or not key or len(key) > 350 or not SAFE.fullmatch(key):
             return False
-        kind = fields.get(key)
+        kind = resolved.fields.get(key)
         if kind is None:
-            kind = next((kind for pattern, kind in check.patterns if re.fullmatch(pattern, key)), None)
-        if not valid_value(kind, value, choices.get(key, ())):
+            kind = next((kind for pattern, kind in resolved.patterns if re.fullmatch(pattern, key)), None)
+        if not valid_value(kind, value, resolved.choices.get(key, ())):
             return False
         if key == "HTTP status" and not 100 <= value <= 599:
             return False
     if event["status"] == "OK":
-        if not metrics or not set(check.required_ok) <= metrics.keys():
+        if not metrics or not resolved.required <= metrics.keys():
             return False
     return True
+
+
+def application_version(item):
+    """Contract version of a Before/After record: recorded, or 1 for records saved before stage 1a."""
+    version = item.get("metric_contract_version") if isinstance(item, dict) else None
+    return 1 if version is None else version
+
+
+def comparable(before, after):
+    """Whether a Before and an After record can be compared metric by metric.
+
+    Both must be valid for the same host and check under their own contract
+    version, and the versions must be equal: a value is never compared with
+    one produced under a different definition.
+    """
+    if not all(isinstance(x, dict) for x in (before, after)):
+        return False
+    if (before.get("phase"), after.get("phase")) != ("Before", "After"):
+        return False
+    if before.get("host") != after.get("host") or before.get("playbook") != after.get("playbook"):
+        return False
+    if application_version(before) != application_version(after):
+        return False
+    return all(validate_operation(x.get("playbook"), {"type": "operations", "host": x.get("host"),
+                                                      "status": x.get("status"), "metrics": x.get("metrics")},
+                                  application_version(x))
+               for x in (before, after))
 
 
 # ------------------------------------------------------- display resolution
@@ -493,8 +696,8 @@ def display_errors(name, check, policies=None):
         return [name + ": display is not a Display"]
     if not isinstance(d.title, str) or not LABEL.fullmatch(d.title):
         errors.append(name + ": invalid title")
-    kinds = dict(check.fields)
-    patterns = dict(check.patterns)
+    # A display covers every version, so historical runs keep their labels.
+    kinds, patterns = history(check)
     declared = {}
     for key, field in d.fields:
         where = name + ": " + str(key)[:60]
@@ -589,7 +792,8 @@ def display_errors(name, check, policies=None):
 
 
 def registry_errors(policies=None):
-    return [error for name, check in CHECKS.items() for error in display_errors(name, check, policies)]
+    return [error for name, check in CHECKS.items()
+            for error in contract_errors(name, check) + display_errors(name, check, policies)]
 
 
 def presentation(name, policies=None):
@@ -608,39 +812,47 @@ def presentation(name, policies=None):
     return check.display
 
 
-def field_spec(name, key, policies=None):
+def field_spec(name, key, policies=None, version=None):
     """Label, unit, format and policy for one metric key of a registered check.
 
-    Unregistered keys return None: the viewer shows nothing for them.
+    ``version`` is the contract version recorded with the measurement (None:
+    version 1): a key is resolved with the fields and patterns of that version,
+    so a historical report keeps its meaning after later contract changes.
+    Keys unknown to that version return None: the viewer shows nothing for them.
+    ``declaration`` is the fixed key or pattern the key matched.
     """
     check = CHECKS.get(name)
-    if check is None:
+    resolved = contract(check, version) if check is not None else None
+    if resolved is None:
         return None
-    kinds = dict(check.fields)
-    kind = kinds.get(key)
+    kind = resolved.fields.get(key)
     pattern = None
     if kind is None:
-        pattern, kind = next(((p, k) for p, k in check.patterns if re.fullmatch(p, key)), (None, None))
+        pattern, kind = next(((p, k) for p, k in resolved.patterns if re.fullmatch(p, key)), (None, None))
         if kind is None:
             return None
     d = presentation(name, policies)
     field = dict(d.fields).get(pattern or key) if d else None
     if field is None:
         return {"label": key, "unit": default_unit(kind, key), "format": "auto", "policy": None,
-                "kind": kind}
+                "kind": kind, "declaration": pattern or key}
     label = field.label
     if pattern is not None:
         label = label.replace("{match}", pattern_match(pattern, key)).replace("{key}", key)
     return {"label": label, "unit": field.unit or default_unit(kind, key), "format": field.format,
-            "policy": field.policy, "kind": kind}
+            "policy": field.policy, "kind": kind, "declaration": pattern or key}
 
 
-def adapt_events(filename, events):
-    """Do not persist rejected payloads or include their values in diagnostics."""
+def adapt_events(filename, events, version=None):
+    """Do not persist rejected payloads or include their values in diagnostics.
+
+    New runs record the current VERSION, so they are validated against it.
+    """
+    version = VERSION if version is None else version
     accepted = []
     rejected = 0
     for event in events:
-        if event.get("type") == "operations" and not validate_operation(filename, event):
+        if event.get("type") == "operations" and not validate_operation(filename, event, version):
             rejected += 1
         else:
             accepted.append(event)

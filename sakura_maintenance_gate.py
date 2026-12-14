@@ -55,9 +55,17 @@ def plan(store, host):
     return checks, problems
 
 
-def record(host, filename, phase, status, note="", metrics=None):
+def record(host, filename, phase, status, note="", metrics=None, version=None):
+    """One Before/After application check.
+
+    metric_contract_version is the version the metrics were validated against:
+    the diagnostic run's own version, or the current one for records without
+    a run. Records saved before stage 1a have none and are read as version 1.
+    """
+    from sakura_report_registry import VERSION
     return {"host": host, "playbook": filename, "phase": phase, "status": status,
-            "note": note, "metrics": metrics or {}}
+            "note": note, "metrics": metrics or {},
+            "metric_contract_version": VERSION if version is None else version}
 
 
 def passed(records):
@@ -90,7 +98,8 @@ def run_phase(store, cfg, host, checks, problems, phase, progress=None):
                 if run_status([result]) == "BŁĄD":
                     status = "ERROR"
                 results.append(record(host, name, phase, status,
-                                      "Execution failed" if result["rc"] else "", measured[0]["metrics"]))
+                                      "Execution failed" if result["rc"] else "", measured[0]["metrics"],
+                                      result.get("metric_contract_version")))
             if result["rc"] == 124:
                 results.append(record(host, "remaining checks", phase, "UNKNOWN",
                                       "Interrupted or timed out; further checks not run"))

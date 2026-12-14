@@ -18,7 +18,8 @@ from sakura_report_rules import assessment
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "design" / "sakura-reports" / "fixtures" / "reports"
 SCALE = ROOT / "design" / "sakura-reports" / "fixtures" / "scale"
-NOTHING_WITHHELD = {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0, "titles": 0, "recommendations": 0}
+NOTHING_WITHHELD = {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0, "titles": 0, "recommendations": 0,
+                    "policies": 0}
 SECRET = "SyntheticSecret-7f3a"
 
 
@@ -196,8 +197,10 @@ class RefusalTests(PublicationDirectory):
                 {"run_id": None, "check": None, "host": None, "phase": "report",
                  "rule_id": "report.error", "severity": "urgent", "recommendation": "Review."}),
             "counts": lambda r: r["assessment"].update(severity_counts={}),
-            "policy": lambda r: r["assessment"].update(policies=[{"name": "disk", "unit": "percent",
-                                                                  "direction": "up", "warning": 1, "high": 2}]),
+            "policy": lambda r: r["assessment"].update(policies=["disk"]),
+            "policy key": lambda r: r["assessment"].update(policies=[{"name": "disk", "unit": "percent",
+                                                                      "direction": "higher_is_worse", "warning": 1,
+                                                                      "high": 2, "script": "x"}]),
         }
         for name, change in cases.items():
             with self.subTest(name):

@@ -315,9 +315,18 @@ as "No data".
 
 **Versioned contracts.**
 
-- Fields may record `since` and `retired` versions.
-- `validate_operation(filename, event, version)` uses the fields valid for
-  the run's `metric_contract_version`, and refuses unknown future versions.
+- Version 1 is the `operation(...)` entry. Later versions are `Revision`
+  entries that add or retire fixed fields and dynamic patterns, replace the
+  required set and replace enum values. `contract(check, version)` resolves
+  them, and `contract_errors` rejects invalid revisions.
+- `validate_operation(filename, event, version)` and `field_spec(..., version)`
+  use the contract of the run's `metric_contract_version`, and refuse unknown
+  future versions. A missing version means a run saved before versions were
+  recorded: version 1.
+- Before/After application checks store `metric_contract_version` (records
+  without one are version 1). The rules, publication and `comparable()`
+  validate each record under its own version, and compare Before with After
+  only at equal versions.
 - New strict kinds: `decimal`, `ip`, `version`, `timestamp`, `enum`. No
   existing field uses them, so `VERSION` stays 1.
 - `tests/data/metric-contract-v1.json` snapshots version 1.
@@ -328,7 +337,13 @@ as "No data".
   direction, levels, rule, title and recommendation.
 - A field opts in with `Field(..., policy=...)`. One generic rule evaluates
   every declared policy.
-- Each assessment records the policies it applied in `assessment.policies`.
+- Policy levels are checked: strictly rising or falling, nested ranges for
+  `outside_range`, unit bounds. Invalid policies fail the self-check and are
+  ignored at run time.
+- Each assessment records the policies it applied in `assessment.policies`,
+  with the fields (check, declaration) each applied to.
+- Publication checks stored policies for meaning (unit, order, nesting,
+  registered fields, known titles) and withholds the rest.
 - `HISTORICAL_POLICIES` freezes the levels of rules v1 to v3, and
   `policies_for` returns the stored policies, else the history table, else
   nothing.
