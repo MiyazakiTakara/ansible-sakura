@@ -65,7 +65,12 @@ const barPoints = (series, cats, fmt) => series.flatMap((s, si) => s.data.map((d
   return v ? { s: si, d: di, text: `${cats[di]}${series.length > 1 ? ", " + s.name : ""}: ${fmt ? fmt(v) : v}`, goto: d && d.goto } : null;
 }).filter(Boolean));
 const fig = (title, sub, build, opts = {}) => V.figure({ title, sub, build, ...opts });
-const rowsHeight = (n, min = 140) => Math.max(min, 48 + n * 30);
+const rowsHeight = (n, min = 140) => Math.max(min, 48 + Math.min(n, CAP) * 30);
+/* Ranking charts draw at most CAP rows so a large inventory stays readable.
+ * Which rows are drawn is stated under the chart; the data table always lists
+ * every row, so nothing is hidden. */
+const CAP = 20;
+const capNote = (shown, total, what, order) => (total > shown ? `Showing the ${shown} ${order} of ${total} ${what}. The data table lists all ${total}.` : "");
 
 /* ============================================================ groups */
 const findingsGroup = (m) => {
@@ -93,16 +98,21 @@ const findingsGroup = (m) => {
       points: items.map((i, d) => ({ s: 0, d, text: `${i.name}: ${i.value}` })) };
   }));
   if (findingHosts.size >= 2) figs.push(fig("Which hosts carry the findings?", "Findings per host by severity. Findings about the whole run have no host and are not counted here.", (c) => {
-    const hosts = m.hosts.filter(inScope).filter((h) => m.findings.some((f) => f.host === h));
-    const levels = S.LEVELS.filter((l) => m.findings.some((f) => f.severity === l && hosts.includes(f.host)));
-    const series = levels.map((l) => ({ name: S.LEVEL_LABEL[l], color: c.sev[l], data: hosts.map((h) => m.findings.filter((f) => f.host === h && f.severity === l).length) }));
-    const totals = hosts.map((h) => m.findings.filter((f) => f.host === h).length);
+    const all = m.hosts.filter(inScope).filter((h) => m.findings.some((f) => f.host === h));
+    const count = (h) => m.findings.filter((f) => f.host === h).length;
+    /* over CAP hosts: the hosts with most findings first */
+    const hosts = all.length > CAP ? all.slice().sort((a, b) => count(b) - count(a) || a.localeCompare(b)).slice(0, CAP) : all;
+    const levels = S.LEVELS.filter((l) => m.findings.some((f) => f.severity === l && all.includes(f.host)));
+    const per = (list) => levels.map((l) => ({ name: S.LEVEL_LABEL[l], color: c.sev[l], data: list.map((h) => m.findings.filter((f) => f.host === h && f.severity === l).length) }));
+    const series = per(hosts), totals = hosts.map(count);
     if (series.length) series[series.length - 1].totals = totals;
+    const allSeries = per(all);
     return { empty: !hosts.length, option: V.bars(c, { cats: hosts, series, horizontal: true, stacked: true }),
       summary: `Stacked bar chart of findings per host. ${hosts.map((h, i) => `${h} ${totals[i]}`).join(", ")}.`,
-      table: { head: ["Host", ...levels.map((l) => S.LEVEL_LABEL[l]), "Total"], num: [...levels.map((_, i) => i + 1), levels.length + 1], rows: hosts.map((h, i) => [h, ...series.map((s) => s.data[i]), totals[i]]) },
+      cap: capNote(hosts.length, all.length, "hosts with findings", "with the most findings"),
+      table: { head: ["Host", ...levels.map((l) => S.LEVEL_LABEL[l]), "Total"], num: [...levels.map((_, i) => i + 1), levels.length + 1], rows: all.map((h, i) => [h, ...allSeries.map((s) => s.data[i]), count(h)]) },
       points: barPoints(series, hosts) };
-  }, { height: rowsHeight(m.hosts.length) }));
+  }, { height: rowsHeight(findingHosts.size) }));
   return figs.length ? { id: "findings", title: "Findings", figs } : null;
 };
 
@@ -168,24 +178,29 @@ const resourcesGroup = (m, th) => {
         points: cells.map((x, d) => ({ s: 0, d, text: `${rs[x.y].host}, ${cols[x.x]}: ${x.v === null ? "no data" : pct(x.v)}`, goto: x.goto })) };
     }, { height: rowsHeight(rows.length, 180) }));
     figs.push(fig("Is memory use within the rule thresholds?", t ? `Bands mark the rule thresholds, ${t.memory[0]}% and ${t.memory[1]}%.` : "No thresholds: this report has no assessment.", (c) => {
-      const rs = scoped().slice().sort((a, b) => b.mem - a.mem);
-      return { empty: !rs.length, option: V.bullet(c, { rows: rs.map((r) => ({ name: r.host, value: r.mem, goto: r.goto })), bands: t && t.memory }),
-        summary: `Bullet chart of memory used per host. ${rs.map((r) => `${r.host} ${pct(r.mem)}`).join(", ")}.`,
+      const rs = scoped().slice().sort((a, b) => b.mem - a.mem), shown = rs.slice(0, CAP);
+      return { empty: !rs.length, option: V.bullet(c, { rows: shown.map((r) => ({ name: r.host, value: r.mem, goto: r.goto })), bands: t && t.memory }),
+        summary: `Bullet chart of memory used per host. ${shown.map((r) => `${r.host} ${pct(r.mem)}`).join(", ")}.`,
+        cap: capNote(shown.length, rs.length, "hosts", "highest"),
         table: { head: ["Host", "Memory used", "Against thresholds"], num: [1], rows: rs.map((r) => [link(r.host, r.goto), pct(r.mem), !t ? "Not assessed" : r.mem >= t.memory[1] ? "Above high threshold" : r.mem >= t.memory[0] ? "Above warning threshold" : "Below thresholds"]) },
-        points: rs.map((r, d) => ({ s: t ? 1 : 0, d, text: `${r.host}: ${pct(r.mem)}`, goto: r.goto })) };
+        points: shown.map((r, d) => ({ s: t ? 1 : 0, d, text: `${r.host}: ${pct(r.mem)}`, goto: r.goto })) };
     }, { height: rowsHeight(rows.length) }));
-    figs.push(fig("Which filesystems are filling up?", t ? `Every recorded mount, fullest first. Bands mark ${t.disk[0]}% and ${t.disk[1]}%.` : "Every recorded mount, fullest first.", (c) => {
+    figs.push(fig("Which filesystems are filling up?", t ? `Recorded mounts, fullest first. Bands mark ${t.disk[0]}% and ${t.disk[1]}%.` : "Recorded mounts, fullest first.", (c) => {
       const ds = scoped().flatMap((r) => r.disks.map((d) => ({ name: `${r.host} ${d.mount}`, value: d.pct, goto: r.goto }))).sort((a, b) => b.value - a.value);
-      return { empty: !ds.length, option: V.bullet(c, { rows: ds, bands: t && t.disk }),
-        summary: `Bullet chart of disk usage for ${ds.length} mounts.`,
+      const shown = ds.slice(0, CAP);
+      return { empty: !ds.length, option: V.bullet(c, { rows: shown, bands: t && t.disk }),
+        summary: `Bullet chart of disk usage for ${shown.length} of ${ds.length} mounts, fullest first.`,
+        cap: capNote(shown.length, ds.length, "mounts", "fullest"),
         table: { head: ["Host and mount", "Used"], num: [1], rows: ds.map((d) => [link(d.name, d.goto), pct(d.value)]) },
-        points: ds.map((d, i) => ({ s: t ? 1 : 0, d: i, text: `${d.name}: ${pct(d.value)}`, goto: d.goto })) };
+        points: shown.map((d, i) => ({ s: t ? 1 : 0, d: i, text: `${d.name}: ${pct(d.value)}`, goto: d.goto })) };
     }, { height: rowsHeight(rows.reduce((n, r) => n + r.disks.length, 0)) }));
     figs.push(fig("Which hosts stand out on memory and disk?", "Each point is a host: memory used against its fullest mount. Points beyond the dashed lines crossed a rule threshold.", (c) => {
       const rs = scoped().filter((r) => r.disk);
-      return { empty: !rs.length, option: V.scatter(c, { points: rs.map((r) => ({ name: r.host, x: r.mem, y: r.disk.pct, goto: r.goto, note: `Fullest mount ${r.disk.mount}` })),
+      const out = (r) => !!t && (r.mem >= t.memory[0] || r.disk.pct >= t.disk[0]);
+      return { empty: !rs.length, option: V.scatter(c, { points: rs.map((r) => ({ name: r.host, x: r.mem, y: r.disk.pct, goto: r.goto, note: `Fullest mount ${r.disk.mount}`, flag: out(r) })),
           xName: "Memory used", yName: "Fullest disk", xRefs: t ? [{ value: t.memory[0], label: `${t.memory[0]}%` }] : [], yRefs: t ? [{ value: t.disk[0], label: `${t.disk[0]}%` }] : [] }),
         summary: `Scatter plot of memory against fullest disk for ${rs.length} hosts.`,
+        cap: rs.length > 12 ? "With many hosts only the points beyond a threshold are named. Hover, use the arrow keys or open the data table for the others." : "",
         table: { head: ["Host", "Memory used", "Fullest disk", "Mount"], num: [1, 2], rows: rs.map((r) => [link(r.host, r.goto), pct(r.mem), pct(r.disk.pct), r.disk.mount]) },
         points: rs.map((r, d) => ({ s: 0, d, text: `${r.host}: memory ${pct(r.mem)}, disk ${pct(r.disk.pct)} on ${r.disk.mount}`, goto: r.goto })) };
     }, { height: 280 }));
@@ -199,20 +214,23 @@ const resourcesGroup = (m, th) => {
     }, { height: 240 }));
     figs.push(fig("How busy was the CPU during the check?", "One reading per host at the time of the check. The rules do not assess a single CPU reading.", (c) => {
       const rs = scoped();
-      const series = [{ name: "CPU busy", color: c.bar, data: rs.map((r) => ({ value: r.cpu, goto: r.goto })) }];
-      return { empty: !rs.length, option: V.bars(c, { cats: rs.map((r) => r.host), series, unit: "%", max: 100, horizontal: true }),
-        summary: `Column chart of CPU busy per host. ${rs.map((r) => `${r.host} ${pct(r.cpu)}`).join(", ")}.`,
+      const shown = rs.length > CAP ? rs.slice().sort((a, b) => b.cpu - a.cpu).slice(0, CAP) : rs;
+      const series = [{ name: "CPU busy", color: c.bar, data: shown.map((r) => ({ value: r.cpu, goto: r.goto })) }];
+      return { empty: !rs.length, option: V.bars(c, { cats: shown.map((r) => r.host), series, unit: "%", max: 100, horizontal: true }),
+        summary: `Bar chart of CPU busy per host. ${shown.map((r) => `${r.host} ${pct(r.cpu)}`).join(", ")}.`,
+        cap: capNote(shown.length, rs.length, "hosts", "busiest"),
         table: { head: ["Host", "CPU busy"], num: [1], rows: rs.map((r) => [link(r.host, r.goto), pct(r.cpu)]) },
-        points: barPoints(series, rs.map((r) => r.host), pct) };
+        points: barPoints(series, shown.map((r) => r.host), pct) };
     }, { height: rowsHeight(m.hosts.length) }));
     figs.push(fig("How long since each host restarted?", "Uptime in days at the time of the check.", (c) => {
-      const rs = scoped().slice().sort((a, b) => b.uptime - a.uptime);
+      const rs = scoped().slice().sort((a, b) => b.uptime - a.uptime), shown = rs.slice(0, CAP);
       const days = (s) => Math.round((s / 86400) * 10) / 10;
-      const series = [{ name: "Uptime", color: c.bar, data: rs.map((r) => ({ value: days(r.uptime), goto: r.goto })) }];
-      return { empty: !rs.length, option: V.bars(c, { cats: rs.map((r) => r.host), series, horizontal: true, fmt: (v) => `${v} d` }),
+      const series = [{ name: "Uptime", color: c.bar, data: shown.map((r) => ({ value: days(r.uptime), goto: r.goto })) }];
+      return { empty: !rs.length, option: V.bars(c, { cats: shown.map((r) => r.host), series, horizontal: true, fmt: (v) => `${v} d` }),
         summary: `Bar chart of uptime per host.`,
+        cap: capNote(shown.length, rs.length, "hosts", "longest running"),
         table: { head: ["Host", "Uptime"], num: [1], rows: rs.map((r) => [link(r.host, r.goto), S.days(r.uptime)]) },
-        points: barPoints(series, rs.map((r) => r.host), (v) => `${v} days`) };
+        points: barPoints(series, shown.map((r) => r.host), (v) => `${v} days`) };
     }, { height: rowsHeight(rows.length) }));
   } else if (legacy && legacy.rows.some((r) => S.ev(r, "health"))) {
     figs.push(fig("How full is the root filesystem?", t ? `Bands mark the rule thresholds, ${t.disk[0]}% and ${t.disk[1]}%.` : "No thresholds: this report has no assessment.", (c) => {
@@ -231,7 +249,8 @@ const securityGroup = (m, th) => {
   const t = th ? th.tls : null;
   if (items.length || failed.length) {
     figs.push(fig("How long until each certificate expires?", t ? `Days left on every verified endpoint. Dashed lines are the rule thresholds, ${t[0]} and ${t[1]} days; left of zero is expired.` : "Days left on every verified endpoint.", (c) => {
-      const its = items.filter((i) => inScope(i.host));
+      const every = items.filter((i) => inScope(i.host));
+      const its = every.length > CAP ? every.slice().sort((a, b) => a.days - b.days).slice(0, CAP) : every;
       const lo = Math.min(-10, ...its.map((i) => i.days));
       const series = [{ name: "Days remaining", color: c.bar, data: its.map((i) => ({ value: i.days, goto: i.goto, note: i.host,
         color: i.days < 0 ? c.status.ERROR : t && i.days <= t[1] ? c.status.ERROR : t && i.days <= t[0] ? c.status.WARNING : c.bar })) }];
@@ -240,7 +259,8 @@ const securityGroup = (m, th) => {
       opt.series[0].markArea = { silent: true, itemStyle: { color: c.band[2] }, label: { show: false }, data: [[{ xAxis: lo }, { xAxis: 0 }]] };
       return { empty: !its.length, option: opt,
         summary: `Bar chart of days until certificate expiry. ${its.map((i) => `${i.endpoint} on ${i.host}: ${i.days < 0 ? "expired " + -i.days + " days ago" : i.days + " days"}`).join(", ")}.${failed.length ? ` ${failed.length} endpoints could not be verified and have no expiry date.` : ""}`,
-        table: { head: ["Endpoint", "Host", "Days remaining", "Result"], num: [2], rows: [...its.map((i) => [i.endpoint, link(i.host, i.goto), i.days < 0 ? `Expired ${-i.days} d ago` : i.days, i.text]), ...failed.filter((f) => inScope(f.host)).map((f) => [f.endpoint, link(f.host, f.goto), "Not available", f.text])] },
+        cap: capNote(its.length, every.length, "endpoints", "closest to expiry"),
+        table: { head: ["Endpoint", "Host", "Days remaining", "Result"], num: [2], rows: [...every.map((i) => [i.endpoint, link(i.host, i.goto), i.days < 0 ? `Expired ${-i.days} d ago` : i.days, i.text]), ...failed.filter((f) => inScope(f.host)).map((f) => [f.endpoint, link(f.host, f.goto), "Not available", f.text])] },
         points: its.map((i, d) => ({ s: 0, d, text: `${i.endpoint} on ${i.host}: ${i.days < 0 ? "expired " + -i.days + " days ago" : i.days + " days"}`, goto: i.goto })) };
     }, { height: rowsHeight(items.length), note: failed.length ? `Not plotted: ${failed.map((f) => `${f.endpoint} on ${f.host} (${f.text.toLowerCase()})`).join("; ")}. A failed probe has no expiry date, so it is listed, not drawn as zero.` : null }));
   }
@@ -438,18 +458,44 @@ S.timelineFigure = (m) => {
 };
 
 /* ============================================================ section */
+/* Which chart groups open by default: Findings plus the group that answers
+ * the report's own question. The rest start closed (and cost no chart until
+ * opened). Order of groups never changes. */
+const PRIMARY = { comprehensive: "results", security: "security", health: "resources", routine: "resources",
+  updates: "updates", backup: "backup", applications: "results", custom: "results" };
+const CAT_GROUP = { health: "resources", logs: "results", security: "security", network: "security", application: "results",
+  backup: "backup", updates: "updates", maintenance: "maintenance" };
+const primaryGroup = (m) => {
+  if (m.profile) return PRIMARY[m.profile.id] || "results";
+  if (m.appChecks.length) return "maintenance";
+  const first = [...m.checks.keys()][0];
+  return first ? CAT_GROUP[S.checkCat(first)] || "results" : "results";
+};
+S.scopeNote = () => (S.scope.hosts ? `${S.scope.hosts.size} of ${S.scope.total} hosts` : "");
+
 S.visualSummary = (m, th) => {
   const groups = [findingsGroup(m), resultsGroup(m), resourcesGroup(m, th), securityGroup(m, th), updatesGroup(m), maintenanceGroup(m), backupGroup(m)].filter(Boolean);
   const figures = groups.reduce((n, g) => n + g.figs.length, 0);
   if (!figures) return { html: "", count: 0 };
   const hosts = m.hosts;
-  return { count: figures, html: html`
-    ${hosts.length > 1 ? html`<form class="viz-filter" data-scope aria-label="Hosts shown in the visual summary"><fieldset class="chipset"><legend>Hosts</legend>
-      ${hosts.map((h) => html`<label class="chip"><input type="checkbox" value="${h}" checked data-scope-host><span>${h}</span></label>`)}
-      <button class="btn btn-quiet" type="button" data-scope-all>All hosts</button></fieldset></form>` : ""}
-    ${groups.map((g) => html`<section class="viz-group" aria-label="Visual summary: ${g.title}"><h3 id="vg-${g.id}">${g.title}</h3>
-      ${g.tiles ? html`<div class="tiles" data-tiles="${g.id}"></div>` : ""}
-      <div class="viz-grid">${g.figs}</div></section>`)}`,
+  S.scope.total = hosts.length;
+  const primary = primaryGroup(m);
+  const open = new Set(["findings", primary]);
+  if (!groups.some((g) => open.has(g.id))) open.add(groups[0].id);
+  const chips = html`${hosts.map((h) => html`<label class="chip"><input type="checkbox" value="${h}" checked data-scope-host><span>${h}</span></label>`)}`;
+  return { count: figures, groups: groups.length, html: html`
+    ${hosts.length > 1 ? html`<form class="viz-filter" data-scope aria-describedby="scope-help">
+      <fieldset class="chipset"><legend>Hosts in these charts</legend>
+      ${hosts.length > 12 ? html`<details class="scope-more"><summary class="btn btn-s">Choose hosts</summary><div class="chipset-in">${chips}</div></details>` : chips}
+      <button class="btn btn-quiet btn-s" type="button" data-scope-all>All hosts</button></fieldset>
+      <p class="scope-help" id="scope-help"><b data-scope-state>Showing all ${hosts.length} hosts.</b> This filter changes the charts and tiles in Visual summary only. Requires attention, Results, Hosts, Coverage and Execution always list every host.</p></form>` : ""}
+    <div class="list-tools"><p class="hint">${S.plural(groups.length, "chart group")}, ${S.plural(figures, "chart")}. Closed groups open on request.</p>
+      <div class="expand"><button class="btn btn-quiet btn-s" type="button" data-expand="#summary details.viz-group" data-open="1">Expand all groups</button>
+      <button class="btn btn-quiet btn-s" type="button" data-expand="#summary details.viz-group" data-open="0">Collapse all groups</button></div></div>
+    ${groups.map((g) => html`<details class="viz-group" data-group="${g.id}" ${S.raw(open.has(g.id) ? "open" : "")}>
+      <summary><h3 id="vg-${g.id}">${g.title}</h3><span class="viz-count">${S.plural(g.figs.length, "chart")}</span><span class="viz-scope" data-scope-note></span>${S.icon("chev")}</summary>
+      <div class="viz-body">${g.tiles ? html`<div class="tiles" data-tiles="${g.id}"></div>` : ""}
+      <div class="viz-grid">${g.figs}</div></div></details>`)}`,
     tiles: groups.filter((g) => g.tiles) };
 };
 S.renderTiles = (groups) => groups.forEach((g) => {

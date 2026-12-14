@@ -14,11 +14,13 @@ const pages = ['/login', '/login?error=invalid', '/reports', '/reports?state=emp
     p.on('pageerror', e => errs.push(e.message));
     await p.goto(`file://${proto}/app.html?theme=${theme}#/login`);
     await p.evaluate(() => sessionStorage.setItem('sakura.session', JSON.stringify({ name: 'tester', method: 'local' })));
-    for (const path of pages) {
-      await p.goto(`file://${proto}/app.html?theme=${theme}#${path}`);
+    for (const entry of [...pages, ...(process.env.SCALE || '').split(',').filter(Boolean).map(i => 'S|/reports/' + i)]) {
+      const scale = entry.startsWith('S|'), path = scale ? entry.slice(2) : entry;
+      await p.goto(`file://${proto}/app.html?theme=${theme}&fixtures=${scale ? 'scale' : 'default'}#${path}`);
       await p.waitForTimeout(250);
-      // open every details so hidden content is scanned too
-      await p.evaluate(() => document.querySelectorAll('details').forEach(d => d.open = true));
+      // open every details so hidden content (closed checks, closed chart groups, folded rows) is scanned too
+      await p.evaluate(() => { document.querySelectorAll('details').forEach(d => d.open = true); document.querySelectorAll('[data-quiet]').forEach(b => b.click()); });
+      await p.waitForTimeout(300);
       const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       await p.addScriptTag({ content: axeSrc });
       const res = await p.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] })).violations.map(v => ({ id: v.id, impact: v.impact, n: v.nodes.length, sample: v.nodes[0].target.join(' '), msg: (v.nodes[0].failureSummary||'').split('\n')[1] })));

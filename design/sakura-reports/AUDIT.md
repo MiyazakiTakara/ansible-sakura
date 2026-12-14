@@ -1,9 +1,92 @@
 # Sakura Reports prototype: UX, accessibility and readability audit
 
 Date: 2026-12-14. Scope: `prototype/` on the synthetic fixtures, Chromium
-(Playwright) at 1440, 390 and 320 px, light and dark theme. Iteration 2 adds
-the data visualisation system and the UX fixes from the first review; its
-results come first, iteration 1 is kept below for reference.
+(Playwright) at 1440, 390 and 320 px, light and dark theme. Iteration 3 is the
+last design iteration: chart groups, shorter default length, chart lifecycle
+and a 40-host scale check. Its results come first. Iterations 2 and 1 are kept
+below for reference.
+
+## Iteration 3: results
+
+| Check | Tool | Coverage | Result |
+|---|---|---|---|
+| Automated accessibility | axe-core 4, rule sets `wcag2a`, `wcag2aa`, `wcag21aa`, `best-practice`; every `<details>` (closed chart groups included) and every folded row opened before the scan | 20 screens (10 report variants and 2 reports on 40 hosts) × 2 themes × 3 widths = 120 scans | **0 violations** (one `region` finding on the scale banner fixed, see H6) |
+| Reflow and overflow | `scrollWidth` compared with the viewport, everything opened | the same 120 loads, plus the 40-host reports with groups expanded | **none** |
+| Runtime errors | `pageerror` and console errors | the list and all 37 reports, plus the 2 scale reports | **none** (one found and fixed, H5) |
+| Interaction | `tools/clickthrough.js` | 77 behaviours (26 new) | **77/77 pass** |
+| Chart lifecycle | `Sakura.viz.stats()` in the click-through | open, close, Expand all and Collapse all groups; resize; rotation | charts exist only in open groups, closing disposes them, and resize and rotation redraw at the new width |
+| Contract and fixtures | `build_fixtures.py` and `build_scale.py` in `.venv` with ansible-core 2.20 | every operation event validated with `validate_operation`, assessment by `sakura_report_rules` | the 37 review reports rebuild byte for byte (no drift); 2 scale reports pass |
+| Repository tests | `python -m unittest discover -s tests` in `.venv` | whole suite | **291 run, OK, 0 skipped** (before: 287 run, 2 errors and 16 skipped without `ansible`) |
+| Chart dependencies | `npm ci`, `npm audit`, GitHub Advisory Database, licence fields, rebuild hash | echarts 6.1.0, zrender 6.1.0, tslib 2.3.0, esbuild 0.25.12 | 0 vulnerabilities; none in an affected range; reproducible build (SHA-256 `f8e9aa3e…`); zrender and tslib licences added to the vendor folder |
+| New colour pairs | `contrast-check.py` | scope note on `--accent-soft`, scale banner on `--warn-bg`, both themes | ≥ 11.9:1 |
+| Visual review | 48 screenshots plus crops, read one by one | every report type, both themes, 390 px, 40 hosts | issues below fixed |
+
+### Click-through evidence (new steps)
+
+```
+PASS  Findings and the report's own group open, the rest closed
+PASS  Charts in closed groups are not initialised ({"figures":17,"live":6})
+PASS  Closed group has no chart SVG
+PASS  Opening a group initialises its charts (6 -> 13)
+PASS  Chart drawn at its real width after opening
+PASS  Closing a group disposes its charts (13 -> 6)
+PASS  Expand all groups opens every chart group
+PASS  Collapse all groups closes them and frees every chart
+PASS  Window resize redraws charts at the new width (ResizeObserver) (574 -> 818)
+PASS  Scope note: filter states it affects Visual summary only
+PASS  Filtered state named in text and on every group header
+PASS  Host filter leaves Requires attention untouched
+PASS  Unfiltered: group headers carry no scope note
+PASS  A lone chart in a row spans the full width
+PASS  Long report opens only urgent checks
+PASS  Every chart, open or closed, has an accessible name
+PASS  Rotation to landscape: charts follow the new width, no overflow
+PASS  Rotation back to portrait: phone layout restored
+PASS  Scale set: banner says the data is the scale-test set
+PASS  Scale set: 40 host chips sit behind Choose hosts
+PASS  Scale set: plain OK rows fold behind a button
+PASS  Scale set: the button reveals every folded row of its table (32 rows)
+PASS  Scale set: hosts with findings are never folded
+PASS  Scale set: ranking charts draw at most 20 rows and say so
+PASS  Scale set: the data table still lists every mount
+PASS  Back to review fixtures removes the banner
+```
+
+### Problems found and fixed in iteration 3
+
+| # | Problem | Found by | Fix |
+|---|---|---|---|
+| H1 | Every check of an unreachable host opened by default (each carries `execution.*` and `measurement.missing_or_ambiguous` findings), so the Security report barely got shorter | Measuring open panels | Those findings, and failed-execution rows, no longer open a panel. They stay grouped in Requires attention, Hosts and Coverage. |
+| H2 | At 40 hosts the filesystem chart had 80 bars (over 1,200 px), and other ranking charts were as long | Scale screenshots | At most 20 rows, with a note naming which 20; the data table keeps all rows. |
+| H3 | Scatter labels piled up at 40 points | Scale screenshots | Over 12 points, only points beyond a threshold are named. |
+| H4 | Folding OK rows first hid hosts whose status was OK but that had findings (disk or memory above a threshold) | Click-through on scale data | A row with a finding for that host and check, or a flagged cell or gauge, never folds. |
+| H5 | The Updates report crashed: findings without a `check` fed the fold rule | Smoke run | Findings without a check are ignored by the fold rule. |
+| H6 | The scale banner sat outside the landmarks (axe `region`) | axe | The banner moved into the header. |
+| H7 | A 648 px ranking chart sat next to a 280 px scatter, leaving a large empty card | Scale screenshots | Charts pair only when their heights are within 1.8×; otherwise each spans the row. |
+| H8 | Cards in one row had different heights | Visual review | Grid rows stretch, content stays at the top. |
+
+### Open issues, status
+
+| # | Issue | Status |
+|---|---|---|
+| N1 | Phone rotation kept the phone layout until the next render | Fixed: the 720 px breakpoint rebuilds the options, and a shared `ResizeObserver` resizes the charts (tested) |
+| N2, O5 | No NVDA, VoiceOver or physical phone test | Open: stage 9 of `IMPLEMENTATION-PLAN.md` |
+| N3 | Chart bundle loaded on every page | Open: production loads it only on report pages (stage 9) |
+| N4 | Comprehensive report too long | Fixed: collapsible groups and the urgent-only open rule (−24% desktop, −28% phone) |
+| O4 | Nothing renders without JavaScript | Open: D9, stage 8 renders server-side |
+| O6 | Thresholds held in a UI-side table | Open: D7, stage 0 |
+| N5 | The scale-test fixture selector uses `document.write` in `app.html` | Prototype only; production has no fixture switch |
+
+### Anti-slop delivery gate, iteration 3 (antislop, mode: during)
+
+- **Hard gate:** no em dashes in new copy; no overflow (120 scans). The cap
+  notes name what is drawn, so no numbers are invented. The scale data is
+  labelled as synthetic on every screen. Every new control does what it says
+  (26 new click-through steps), and both themes were audited. PASS.
+- **Purpose gate:** no new colours apart from existing tokens; no new chart
+  types or modules; no animation. PASS.
+- **Liveliness:** dials unchanged (1/2/1). Shorter default pages make the key
+  figures band and Requires attention dominate the first screens. PASS.
 
 ## Iteration 2: results
 

@@ -11,7 +11,7 @@
 const S = window.Sakura, html = S.html;
 const V = S.viz = {};
 const specs = new Map();   // id -> { build, scope }
-const live = new Map();    // id -> echarts instance
+const live = new Map();    // id -> echarts instance, only for charts that are on screen or in an open group
 let seq = 0;
 
 /* ------------------------------------------------------------ palette (tokens) */
@@ -111,9 +111,11 @@ V.scatter = (c, { points, xName, yName, xRefs = [], yRefs = [], unit = "%", max 
   yAxis: valueAxis(c, { name: yName, nameLocation: "middle", nameGap: 44, min: 0, max, axisLabel: { ...axisText(c), formatter: `{value}${unit}` } }),
   series: [{ type: "scatter", symbolSize: 12,
     itemStyle: { color: c.cat[0], borderColor: c.surface, borderWidth: 2 },
-    label: { show: true, position: "right", formatter: (p) => p.data.name, color: c.ink, fontFamily: font, fontSize: 12 },
+    /* names every point while there are few; with many, only flagged ones */
+    label: { show: points.length <= 12, position: "right", formatter: (p) => p.data.name, color: c.ink, fontFamily: font, fontSize: 12 },
     labelLayout: { hideOverlap: true },
-    data: points.map((p) => ({ name: p.name, value: [p.x, p.y], goto: p.goto, note: p.note, itemStyle: p.color ? { color: p.color } : undefined })),
+    data: points.map((p) => ({ name: p.name, value: [p.x, p.y], goto: p.goto, note: p.note, itemStyle: p.color ? { color: p.color } : undefined,
+      label: points.length > 12 && p.flag ? { show: true } : undefined })),
     markLine: { silent: true, symbol: "none", data: [...xRefs.map((r) => refLine(c, "xAxis", r.value, r.label)), ...yRefs.map((r) => refLine(c, "yAxis", r.value, r.label))] } }],
 });
 
@@ -250,11 +252,60 @@ V.figure = ({ title, sub, build, height = 260, wide = false, note, level = 4 }) 
     <div class="viz-plot" style="height:${height}px" tabindex="0" role="img" data-plot></div>
     <p class="visually-hidden" aria-live="polite" data-live></p>
     ${note ? html`<p class="chart-note">${note}</p>` : ""}
+    <p class="chart-note" data-cap hidden></p>
     <details class="viz-data"><summary>Data table</summary><div data-table></div></details>
   </figure>`;
 };
 
-V.reset = () => { live.forEach((ch) => ch.dispose()); live.clear(); specs.clear(); seq = 0; };
+/* Lifecycle
+ * - mount(): builds every figure's option, data table and accessible summary
+ *   (cheap, no ECharts), and initialises ECharts only for figures that are not
+ *   inside a closed group. Closed groups cost no SVG and no listeners.
+ * - a group opening activates its charts; a group closing disposes them.
+ * - one ResizeObserver watches every live plot: it covers window resizing,
+ *   device rotation and disclosures changing the plot width.
+ * - crossing the 720 px breakpoint rebuilds the options (phone layouts).
+ * - reset() disposes everything when the page is re-rendered. */
+const ro = new ResizeObserver((entries) => entries.forEach((en) => {
+  const chart = live.get(en.target.closest("figure.viz")?.dataset.viz);
+  if (chart && en.contentRect.width > 0) chart.resize();
+}));
+const closedGroup = (fig) => { const d = fig.closest("details.viz-group"); return !!d && !d.open; };
+const release = (id) => {
+  const chart = live.get(id); if (!chart) return;
+  ro.unobserve(chart.getDom()); chart.dispose(); live.delete(id);
+};
+const activate = (fig) => {
+  const out = fig._out; if (!out || fig.hidden || closedGroup(fig)) return;
+  const id = fig.dataset.viz, plot = fig.querySelector("[data-plot]");
+  let chart = live.get(id);
+  if (!chart) {
+    chart = echarts.init(plot, null, { renderer: "svg" });
+    live.set(id, chart);
+    chart.on("click", (p) => { const g = p.data && p.data.goto; if (g && V.onGoto) V.onGoto(g); });
+    ro.observe(plot);
+  }
+  chart.setOption(out.option, true);
+};
+V.reset = () => { [...live.keys()].forEach(release); specs.clear(); seq = 0; };
+V.stats = () => ({ figures: specs.size, live: live.size });
+
+/* Grid rows: two figures share a row only when they are of similar height.
+ * A figure left alone in its row (last of an odd count, before a wide one, or
+ * next to a figure more than 1.8 times taller or shorter) spans both columns,
+ * so no row is left half empty. */
+const plotH = (f) => parseFloat(f.querySelector("[data-plot]").style.height) || 260;
+V.layout = (root = document) => root.querySelectorAll(".viz-grid").forEach((grid) => {
+  const figs = [...grid.children].filter((f) => f.matches("figure.viz") && !f.hidden);
+  figs.forEach((f) => f.classList.remove("viz-span"));
+  for (let k = 0; k < figs.length; k++) {
+    const f = figs[k], next = figs[k + 1];
+    if (f.classList.contains("viz-wide")) continue;
+    const pairable = next && !next.classList.contains("viz-wide") && Math.max(plotH(f), plotH(next)) / Math.min(plotH(f), plotH(next)) <= 1.8;
+    if (pairable) { k++; continue; }
+    f.classList.add("viz-span");
+  }
+});
 
 const renderTable = (t) => html`<div class="table-wrap" tabindex="0"><table class="data"><thead><tr>${t.head.map((h, i) => html`<th scope="col" class="${t.num && t.num.includes(i) ? "num" : ""}">${h}</th>`)}</tr></thead>
   <tbody>${t.rows.map((r) => html`<tr>${r.map((cell, i) => (i === 0 ? html`<th scope="row">${cell}</th>` : html`<td class="${t.num && t.num.includes(i) ? "num" : ""}">${cell}</td>`))}</tr>`)}</tbody></table></div>`;
@@ -265,31 +316,33 @@ V.mount = (root = document) => {
     const spec = specs.get(fig.dataset.viz);
     if (!spec) return;
     const plot = fig.querySelector("[data-plot]");
-    const c = V.colors();
-    const out = spec.build(c);
-    let chart = live.get(fig.dataset.viz);
-    if (!chart) {
-      chart = echarts.init(plot, null, { renderer: "svg" });
-      live.set(fig.dataset.viz, chart);
-      chart.on("click", (p) => { const g = p.data && p.data.goto; if (g && V.onGoto) V.onGoto(g); });
-      new ResizeObserver(() => chart.resize()).observe(plot);
-      keyboard(fig, chart);
-    }
-    chart.setOption(out.option, true);
+    const out = spec.build(V.colors());
+    fig._out = out;
     fig._points = out.points || [];
     plot.setAttribute("aria-label", out.summary + (fig._points.length ? " Use the arrow keys to read each value." : ""));
     fig.querySelector("[data-table]").innerHTML = renderTable(out.table).v;
+    const cap = fig.querySelector("[data-cap]"); cap.textContent = out.cap || ""; cap.hidden = !out.cap;
     fig.hidden = out.empty === true;
+    if (fig.hidden) release(fig.dataset.viz);
+    if (!fig._kb) { keyboard(fig); fig._kb = true; }
+    activate(fig);
+  });
+  V.layout(root);
+  root.querySelectorAll("details.viz-group").forEach((d) => {
+    if (d._lazy) return; d._lazy = true;
+    d.addEventListener("toggle", () => d.querySelectorAll("figure.viz[data-viz]").forEach((fig) => (d.open ? activate(fig) : release(fig.dataset.viz))));
   });
 };
 V.refresh = () => V.mount(document);
+/* phone and desktop layouts differ in legend position, ticks and labels */
+matchMedia("(max-width: 720px)").addEventListener("change", () => { if (specs.size) V.refresh(); });
 
 /* Keyboard: arrows move through the marks, Enter opens the measurement. */
-const keyboard = (fig, chart) => {
+const keyboard = (fig) => {
   const plot = fig.querySelector("[data-plot]"), out = fig.querySelector("[data-live]");
   let i = -1;
   const show = () => {
-    const pts = fig._points; if (!pts.length) return;
+    const pts = fig._points, chart = live.get(fig.dataset.viz); if (!pts.length || !chart) return;
     const p = pts[i];
     chart.dispatchAction({ type: "downplay" });
     chart.dispatchAction({ type: "highlight", seriesIndex: p.s, dataIndex: p.d });
@@ -303,8 +356,8 @@ const keyboard = (fig, chart) => {
     else if (e.key === "Home") { i = 0; show(); e.preventDefault(); }
     else if (e.key === "End") { i = pts.length - 1; show(); e.preventDefault(); }
     else if (e.key === "Enter" && i >= 0 && pts[i].goto && V.onGoto) { V.onGoto(pts[i].goto); e.preventDefault(); }
-    else if (e.key === "Escape") { chart.dispatchAction({ type: "hideTip" }); chart.dispatchAction({ type: "downplay" }); out.textContent = ""; i = -1; }
+    else if (e.key === "Escape" && live.get(fig.dataset.viz)) { const chart = live.get(fig.dataset.viz); chart.dispatchAction({ type: "hideTip" }); chart.dispatchAction({ type: "downplay" }); out.textContent = ""; i = -1; }
   });
-  plot.addEventListener("blur", () => { chart.dispatchAction({ type: "hideTip" }); chart.dispatchAction({ type: "downplay" }); });
+  plot.addEventListener("blur", () => { const chart = live.get(fig.dataset.viz); if (chart) { chart.dispatchAction({ type: "hideTip" }); chart.dispatchAction({ type: "downplay" }); } });
 };
 })();

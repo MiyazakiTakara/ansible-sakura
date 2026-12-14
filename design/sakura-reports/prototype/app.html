@@ -21,7 +21,17 @@
 </head>
 <body>
 <div id="app"><noscript><p style="padding:24px">The prototype needs JavaScript. The production viewer renders on the server.</p></noscript></div>
-<script src="data/fixtures.js"></script>
+<script>
+  /* Review fixtures by default. ?fixtures=scale switches this tab to the
+     40-host scale-test set (fixtures/build_scale.py); ?fixtures=default
+     switches back. A banner shows while the scale set is in use. */
+  (function () {
+    var q = new URLSearchParams(location.search).get("fixtures");
+    if (q === "scale" || q === "default") sessionStorage.setItem("sakura.fixtures", q);
+    var src = sessionStorage.getItem("sakura.fixtures") === "scale" ? "data/fixtures-scale.js" : "data/fixtures.js";
+    document.write('<script src="' + src + '"><\/script>');
+  })();
+</script>
 <script src="js/core.js"></script>
 <script src="js/checks.js"></script>
 <script src="vendor/echarts/echarts.sakura.min.js"></script>

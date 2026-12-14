@@ -59,7 +59,7 @@ const shell = (user, crumbs, body) => {
     <div class="topbar-tools">${themeButton()}
       <div class="account"><span class="who">Signed in as <strong>${user.name}</strong>${user.method === "sso" ? " (SSO)" : ""}</span>
         <button class="btn" type="button" data-action="signout">Sign out</button></div></div>
-  </div></header>
+  </div>${F.scale ? html`<p class="scale-banner" role="note">Scale-test data: 2 synthetic reports on 40 hosts. <a href="?fixtures=default#/reports">Back to the review fixtures</a></p>` : ""}</header>
   <main id="main" tabindex="-1">${body}</main>
   <footer class="foot"><span>Read-only view of reports saved by Sakura Ansible.</span><span>Times shown in Europe/Warsaw.</span></footer>`;
 };
@@ -281,14 +281,26 @@ const report = (id, params, user) => {
     const map = { FAILED: ["ERROR", "failed"], SKIPPED: ["NOT_CONFIGURED", "skipped"] };
     return order.filter((k) => counts[k]).map((k) => { const [st, word] = map[k] || [k]; return S.tag(st, `${counts[k]} ${word || (S.STATUS[st] || {}).label || k}`.replace(/ (OK|Warning|Error|Unknown)$/, (x) => x)); });
   };
+  const long = m.checks.size > 5;
   const checkBlock = (c) => {
     const fs = findingsFor(c.file);
     const worst = S.LEVELS.find((l) => fs.some((f) => f.severity === l));
     const problem = c.rows.some((x) => !["OK", "NA", "NOT_RECORDED", "NOT_ASSESSED"].includes(x.measurement)) || fs.length || (!m.assessed && m.checks.size <= 3);
+    /* Long reports open only the checks that need action now: a high or
+       critical finding about the check's own result, or a measurement that
+       returned Error or Unknown. Findings that only say a host or run did not
+       deliver (execution.*, measurement.missing_or_ambiguous) repeat in every
+       check of an unreachable host; they are already grouped once in Requires
+       attention, and the host shows as failed in Hosts and Coverage, so they
+       do not open every panel. Closed panels keep their counts in the header. */
+    const own = (f) => !/^execution\./.test(f.rule_id) && f.rule_id !== "measurement.missing_or_ambiguous";
+    const urgent = fs.some((f) => ["critical", "high"].includes(f.severity) && own(f)) ||
+      c.rows.some((x) => ["ERROR", "UNKNOWN"].includes(x.measurement) && !(x.exec && x.exec.execution === "failed"));
+    const openByDefault = long ? urgent : problem;
     const noStatus = c.rows.some((x) => x.measurement === "NOT_RECORDED");
     const render = S.renderers[c.file] || S.renderers.generic;
     const notes = [...new Set(c.runs.map((x) => x.note).filter(Boolean))];
-    return html`<details class="check" id="check-${c.file.replace(/\W/g, "-")}" data-problem="${problem ? "yes" : "no"}" ${S.raw(problem ? "open" : "")}>
+    return html`<details class="check" id="check-${c.file.replace(/\W/g, "-")}" data-problem="${problem ? "yes" : "no"}" ${S.raw(openByDefault ? "open" : "")}>
       <summary><div><h4>${S.checkName(c.file)} <span class="file">${c.file}</span></h4></div>
         <div class="tally">${worst ? S.sev(worst, { text: S.plural(fs.length, "finding") }) : ""}${tally(c)}</div>${S.icon("chev")}</summary>
       <div class="check-body">${notes.length ? html`<p class="note">Run note: ${notes.join(" ")}</p>` : ""}${noStatus ? html`<p class="note">This check does not report its own status, so rows show Not recorded. Problems appear only as findings from the assessment rules.</p>` : ""}${c.rows.length || c.skipped.length ? render(c, ctx) : html`<p class="note">This check was planned but has no recorded run.</p>`}</div></details>`;
@@ -328,7 +340,7 @@ const report = (id, params, user) => {
       <dt>Selected hosts</dt><dd>${r.profile.expected_hosts.join(", ")}</dd><dt>Planned checks</dt><dd>${S.plural(r.profile.checks.length, "check")}, ${S.plural(r.profile.entries.length, "execution")}</dd>
       ${r.profile.refreshes_apt_metadata ? html`<dt>Side effect</dt><dd>Refreshes APT package metadata; installs nothing.</dd>` : ""}
       <dt>Hosts with no applicable check</dt><dd>${r.profile.uncovered_hosts.length ? html`<span class="flag-warn">${r.profile.uncovered_hosts.join(", ")}</span>` : "None"}</dd></dl>` : html`<p class="hint" style="margin-bottom:16px">${m.legacy ? "Legacy reports have no recorded plan. Scope is taken from the hosts Ansible reported; it may not match what was intended." : "Single check. Scope is the validated target recorded with the run."}</p>`}
-    ${Object.keys(skippedByReason).length ? html`<h3 class="subhead">Skipped host and check pairs</h3>${S.raw(Object.entries(skippedByReason).map(([reason, items]) => html`<div class="table-wrap" tabindex="0" style="margin-bottom:16px"><table class="data"><caption>${S.SKIP_REASON[reason] || reason}: ${S.plural(items.length, "pair")}. Skipped pairs are not counted as healthy.</caption><thead><tr><th scope="col">Check</th><th scope="col">Hosts</th></tr></thead><tbody>${Object.entries(items.reduce((acc, s) => ((acc[s.check] = acc[s.check] || []).push(s.host), acc), {})).map(([chk, hs]) => html`<tr><td>${S.checkName(chk)} <span class="mono muted">${chk}</span></td><td class="mono">${hs.join(", ")}</td></tr>`)}</tbody></table></div>`.v).join(""))}` : ""}
+    ${Object.keys(skippedByReason).length ? html`<details class="check cov-skips" ${S.raw(Object.values(skippedByReason).reduce((n, x) => n + x.length, 0) > 12 ? "" : "open")}><summary><div><h3 class="subhead" style="margin:0">Skipped host and check pairs</h3></div><div class="tally">${S.tag("NOT_CONFIGURED", `${Object.values(skippedByReason).reduce((n, x) => n + x.length, 0)} skipped by plan`)}</div>${S.icon("chev")}</summary><div class="check-body">${S.raw(Object.entries(skippedByReason).map(([reason, items]) => html`<div class="table-wrap" tabindex="0" style="margin-bottom:16px"><table class="data"><caption>${S.SKIP_REASON[reason] || reason}: ${S.plural(items.length, "pair")}. Skipped pairs are not counted as healthy.</caption><thead><tr><th scope="col">Check</th><th scope="col">Hosts</th></tr></thead><tbody>${Object.entries(items.reduce((acc, s) => ((acc[s.check] = acc[s.check] || []).push(s.host), acc), {})).map(([chk, hs]) => html`<tr><td>${S.checkName(chk)} <span class="mono muted">${chk}</span></td><td class="mono">${hs.join(", ")}</td></tr>`)}</tbody></table></div>`.v).join(""))}</div></details>` : ""}
     ${notRun.length ? html`<h3 class="subhead">Checks not run</h3><div class="table-wrap" tabindex="0"><table class="data"><thead><tr><th scope="col">Check</th><th scope="col">Target</th><th scope="col">Reason</th></tr></thead><tbody>${notRun.map((x) => html`<tr><td>${S.checkName(x.file)}</td><td class="mono">${x.target}</td><td>${x.note}</td></tr>`)}</tbody></table></div>` : ""}
     ${!Object.keys(skippedByReason).length && !notRun.length && r.profile ? html`<p class="hint">No checks were skipped and every planned execution ran.</p>` : ""}`;
 
@@ -402,7 +414,7 @@ const report = (id, params, user) => {
       <p>Charts of the recorded values. They help compare hosts and spot outliers; the evidence stays in Results below. Each chart has a data table, and selecting a mark opens its measurement.</p></div>${vs.html}</section>` : ""}
     <section class="block" id="results" aria-labelledby="h-results"><div class="block-head"><h2 id="h-results">Results by check</h2>
       <div class="block-tools"><label class="nowrap hint"><input type="checkbox" data-problems> Only checks with problems</label>${expandButtons("#results details.check", "checks")}</div>
-      <p>Every recorded measurement, grouped by area. Checks with findings or non-OK results are expanded.</p></div>${results}</section>
+      <p>Every recorded measurement, grouped by area. ${m.checks.size > 5 ? "This report has many checks, so only checks with a high or critical finding, an error or a missing measurement are open; every other check keeps its counts in the header and opens with a click or Expand all." : "Checks with findings or non-OK results are expanded."}</p></div>${results}</section>
     <section class="block" id="hosts" aria-labelledby="h-hosts"><div class="block-head"><h2 id="h-hosts">Hosts</h2><p>Measurement state of every planned pair: checks in rows, grouped by area, hosts in columns. Select a cell to open its measurement, or a check name to open the check.</p></div>${matrix}</section>
     <section class="block" id="coverage" aria-labelledby="h-cov"><div class="block-head"><h2 id="h-cov">Coverage</h2><p>What was planned, what was skipped and why. A skipped or missing measurement is never counted as healthy.</p></div>${coverage}</section>
     <section class="block" id="execution" aria-labelledby="h-exec"><div class="block-head"><h2 id="h-exec">Execution</h2></div>${execution}</section>
@@ -412,6 +424,7 @@ const report = (id, params, user) => {
   const jump = (target) => {
     const el = document.getElementById(target);
     if (!el) return;
+    const tr = el.closest("tr"); if (tr && tr.hidden) revealQuiet(tr.closest("table"));
     let d = el.closest("details"); while (d) { d.open = true; d = d.parentElement.closest("details"); }
     el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     const row = el.closest("tr") || el;
@@ -442,6 +455,7 @@ const report = (id, params, user) => {
   const prob = app.querySelector("[data-problems]");
   prob.addEventListener("change", () => app.querySelectorAll("#results details.check").forEach((d) => { d.hidden = prob.checked && d.dataset.problem === "no"; }));
   collapseFiltersOnPhones();
+  foldQuietRows(new Set(m.findings.filter((f) => f.host && f.check).map((f) => S.anchor(f.check, f.host))));
 
   /* charts: mount, link marks to measurements, scope by host */
   if (S.viz) {
@@ -455,6 +469,10 @@ const report = (id, params, user) => {
         const on = boxes.filter((b) => b.checked).map((b) => b.value);
         S.scope.hosts = on.length === boxes.length ? null : new Set(on);
         S.viz.refresh(); S.renderTiles(vs.tiles || []);
+        const state = S.scope.hosts ? `Showing ${on.length} of ${boxes.length} hosts: ${on.join(", ")}.` : `Showing all ${boxes.length} hosts.`;
+        scope.querySelector("[data-scope-state]").textContent = state;
+        app.querySelectorAll("[data-scope-note]").forEach((n) => { n.textContent = S.scopeNote(); });
+        announce(state + " Charts updated; other sections unchanged.");
       };
       boxes.forEach((b) => b.addEventListener("change", () => { if (!boxes.some((x) => x.checked)) b.checked = true; apply(); }));
       scope.querySelector("[data-scope-all]").addEventListener("click", () => { boxes.forEach((b) => { b.checked = true; }); apply(); });
@@ -462,6 +480,33 @@ const report = (id, params, user) => {
   }
   const at = params.get("at"); if (at) setTimeout(() => jump(at), 0);
 };
+
+/* Large inventories: inside a result table with more than 12 hosts, the
+ * hosts whose row is plain OK (no finding, no flagged cell) fold behind one button, so
+ * the rows that need reading come first. Nothing is removed: the button
+ * reveals them, Expand all does too, and a link to a folded measurement
+ * reveals its table before scrolling. */
+const QUIET_MIN_HOSTS = 12;
+const revealQuiet = (table) => {
+  if (!table) return;
+  table.querySelectorAll("tr.quiet-row").forEach((tr) => { tr.hidden = false; });
+  const b = table.closest(".table-wrap").nextElementSibling;
+  if (b && b.matches("[data-quiet]")) b.remove();
+};
+const foldQuietRows = (withFindings) => app.querySelectorAll("#results .check-body table.data").forEach((t) => {
+  const groups = [];
+  [...t.tBodies[0].rows].forEach((tr) => { if (tr.querySelector("th.host")) groups.push([tr]); else if (groups.length) groups[groups.length - 1].push(tr); });
+  if (groups.length <= QUIET_MIN_HOSTS) return;
+  const quiet = groups.filter((g) => g[0].querySelector(".tag-ok") && !withFindings.has(g[0].querySelector("th.host").id) &&
+    !g.some((tr) => tr.querySelector(".flag, .flag-warn, .gauge-val.warn, .gauge-val.err")));
+  if (quiet.length < 6) return;
+  quiet.flat().forEach((tr) => { tr.hidden = true; tr.classList.add("quiet-row"); });
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "btn btn-quiet btn-s quiet-more"; b.dataset.quiet = "";
+  b.textContent = `Show ${quiet.length} more hosts with an OK result`;
+  b.addEventListener("click", () => { revealQuiet(t); announce(`${quiet.length} hosts shown`); });
+  t.closest(".table-wrap").after(b);
+});
 
 /* Filters fold away on narrow screens so results come first. */
 const collapseFiltersOnPhones = () => {
@@ -472,7 +517,7 @@ const collapseFiltersOnPhones = () => {
 const announce = (text) => { let el = document.getElementById("announcer"); if (!el) { el = document.createElement("p"); el.id = "announcer"; el.className = "visually-hidden"; el.setAttribute("aria-live", "polite"); document.body.append(el); } el.textContent = ""; setTimeout(() => { el.textContent = text; }, 30); };
 document.addEventListener("click", (e) => {
   const x = e.target.closest("[data-expand]");
-  if (x) { const open = x.dataset.open === "1"; app.querySelectorAll(x.dataset.expand).forEach((d) => { if (!d.hidden) d.open = open; }); announce(open ? "Expanded" : "Collapsed"); return; }
+  if (x) { const open = x.dataset.open === "1"; app.querySelectorAll(x.dataset.expand).forEach((d) => { if (!d.hidden) d.open = open; if (open) d.querySelectorAll("table.data").forEach(revealQuiet); }); announce(open ? "Expanded" : "Collapsed"); return; }
   const a = e.target.closest("[data-action]");
   const g = e.target.closest("[data-goto]");
   if (g && currentJump) { e.preventDefault(); currentJump(g.dataset.goto); return; }

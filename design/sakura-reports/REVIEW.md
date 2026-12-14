@@ -1,11 +1,19 @@
 # Przegląd prototypu Sakura Reports (issue #41)
 
-Instrukcja przeglądu wizualnego, iteracja 2: system wizualizacji danych i
-poprawki UX po pierwszym przeglądzie. Do akceptacji wizualnej: wykresy
-(sekcja 2E), **D5** (silnik wykresów, ponowna ocena), **D11** (miejsce
-„Visual summary”), **D12** (czytelne tytuły prac serwisowych) oraz nadal
-**D6** (nazwy checków i tytuły ustaleń). D7 (progi w raporcie) wymaga osobnej
-analizy technicznej i nie jest częścią tego przeglądu.
+Instrukcja przeglądu wizualnego, iteracja 3. To ostatnia, ograniczona
+iteracja projektowa: zwijane grupy wykresów, krótsze raporty Comprehensive i
+Security, lepsze wykorzystanie siatki, cykl życia wykresów i test na 40
+hostach (sekcja 2F).
+
+Do potwierdzenia zostały dwie decyzje:
+
+- **D5**, zaakceptowana warunkowo. Weryfikacja zależności jest zrobiona
+  (sekcja 3).
+- **D11**, zaakceptowana ze zwijanymi grupami. Do obejrzenia jest działanie
+  grup.
+
+D1–D4, D6, D8–D10 i D12 są zaakceptowane. D7 (progi w raporcie) czeka na
+analizę techniczną, która jest etapem 0 planu w `IMPLEMENTATION-PLAN.md`.
 
 Prototyp działa wyłącznie na danych syntetycznych (hosty `db-01`, `web-01`…,
 domeny `example.edu`). Logowanie jest symulowane, nie ma serwera ani API.
@@ -43,7 +51,7 @@ Widok telefonu: narzędzia deweloperskie (F12) → tryb urządzenia, szerokość
 
 ## 2. Ścieżka przeglądu
 
-Zalecana kolejność, ok. 45 minut (w tym ok. 15 minut na wykresy, sekcja E). Każdy wariant warto obejrzeć w obu motywach.
+Zalecana kolejność, ok. 45 minut (w tym ok. 15 minut na wykresy, sekcja E). Przy samej iteracji 3 wystarczy sekcja F, ok. 15 minut. Każdy wariant warto obejrzeć w obu motywach.
 
 ### A. Logowanie
 
@@ -121,12 +129,40 @@ Do oceny:
 - Kolory: status (zielony/bursztynowy/czerwony), ważność (od ciemnego
   bordowego), kategorie (śliwka, bursztyn, morski, fiolet, zieleń), skala
   śliwkowa w mapie cieplnej. Czy rozróżnialne w obu motywach?
-- Czy raport zbiorczy nie jest za długi? (Można domyślnie zwinąć część grup,
-  D11.)
+- Długość raportu zbiorczego: rozwiązana w iteracji 3 zwijanymi grupami
+  (sekcja F).
 
 Linie, obszary i sparkline są zaprojektowane na przyszłą historię raportów,
 ale nie są pokazywane: wersja 1.1 nie przechowuje historii, a prototyp jej nie
 generuje.
+
+### F. Iteracja 3: grupy, długość i skala
+
+Raport zbiorczy: `#/reports/20261214T054005-550c618a9261`.
+
+| Co | Jak sprawdzić | Czego oczekiwać |
+|---|---|---|
+| Domyślnie otwarte grupy | Wejdź w raport zbiorczy, potem w Security (`20261213T190900-fe1b3b106980`), Health (`20261209T054615-c7fd02635545`) i Updates (`20261212T060755-e6e92a8161e5`) | Zawsze Findings oraz grupa właściwa dla raportu (Measurement results, Security and exposure, System resources, Updates); pozostałe zwinięte z liczbą wykresów w nagłówku |
+| Expand all groups / Collapse all groups | Przyciski nad grupami | Otwiera lub zamyka wszystkie grupy naraz |
+| Leniwe wykresy | Otwórz zwiniętą grupę | Wykresy pojawiają się od razu w pełnej szerokości; zamknięcie zwalnia je (sprawdzone testem) |
+| Zakres filtra hostów | Odznacz jeden chip | Pod chipami „Showing 5 of 6 hosts: …” i informacja, że filtr dotyczy tylko Visual summary; w nagłówku każdej grupy „5 of 6 hosts”; Requires attention bez zmian |
+| Krótsze raporty | Results by check w raporcie zbiorczym | Otwarte tylko checki z ustaleniem high/critical albo wynikiem Error/Unknown; pozostałe zwinięte z liczbami w nagłówku. Expand all pokazuje wszystko |
+| Siatka | System resources w raporcie Health | Pojedynczy wykres w wierszu zajmuje całą szerokość; karty w wierszu mają równą wysokość |
+| Zmiana rozmiaru i obrót | Zwęź okno albo przełącz tryb urządzenia 390 ↔ 800 px | Wykresy dopasowują się bez przeładowania |
+| 40 hostów | `app.html?fixtures=scale#/reports` (powrót: `?fixtures=default`) | Baner „Scale-test data”; chipy pod „Choose hosts”; wykresy rankingowe do 20 wierszy z notką, które pokazują; wiersze OK zwinięte pod „Show n more hosts with an OK result”; hosty z ustaleniami zawsze widoczne |
+
+Nowe zrzuty: `21-report-comprehensive-groups-expanded`,
+`22-scale-comprehensive-40-hosts`, `23-scale-security-40-hosts`,
+`24-mobile-scale-report`, każdy w obu motywach.
+
+Długość strony przed zmianami i po nich:
+
+| Raport | Desktop | Telefon |
+|---|---|---|
+| Comprehensive | o 24% krótszy | o 28% krótszy |
+| Security | o 16% krótszy | o 17% krótszy |
+
+Żadne dane ani rekomendacje nie zostały usunięte.
 
 ## 3. Pytania do decyzji
 
@@ -140,32 +176,41 @@ generuje.
 - Czy pas kluczowych liczb (ustalenia, status, pokrycie, hosty) przyciąga
   uwagę jako pierwszy?
 
-### D5: silnik wykresów (ponowna ocena)
+### D5: silnik wykresów, wynik weryfikacji zależności
 
-Rekomendacja: jeden wspólny silnik, Apache ECharts 6.1.0, okrojona lokalna
-paczka SVG (213 KB gzip), bez CDN. Porównanie z własnym CSS/SVG (utrzymanie,
-interaktywność, dostępność, bezpieczeństwo, rozmiar): DESIGN.md, sekcja 5a.
-Wersje poniżej 6.1.0 mają lukę XSS (GHSA-fgmj-fm8m-jvvx), dlatego 6.1.0.
+Szczegóły i polecenia do powtórzenia są w `tools/echarts/README.md`.
 
-### D11: Visual summary
+- **Zależności w paczce:** echarts 6.1.0 (Apache-2.0), zrender 6.1.0
+  (BSD-3-Clause) i tslib 2.3.0 (0BSD). esbuild 0.25.12 (MIT) służy tylko do
+  budowania.
+- **Podatności:** `npm audit` nie zgłasza żadnej. W GitHub Advisory Database:
+  - echarts: luka XSS GHSA-fgmj-fm8m-jvvx dotyczy wersji poniżej 6.1.0, więc
+    nie tej;
+  - zrender: GHSA-fhv8-fx5f-7fxf dotyczy wersji 5.0.0–5.2.0 oraz 4.3.2 i
+    starszych;
+  - esbuild: zakresy aktywnych zgłoszeń nie obejmują 0.25.12;
+  - tslib: brak zgłoszeń.
+- **Licencje:** w katalogu `prototype/vendor/echarts/` dodałem licencje
+  zrender i tslib. Licencja BSD-3 wymaga dołączania noty przy dystrybucji.
+- **Powtarzalność:** `package-lock.json` przypina wersje, a czysta instalacja
+  z `npm ci` daje paczkę identyczną bajt w bajt (SHA-256 `f8e9aa3e…`).
+  Biblioteka nadal jest serwowana lokalnie, bez CDN.
 
-- Osobna sekcja zaraz po „Requires attention”, z chipami hostów, które
-  zawężają tylko wykresy. Czy to dobre miejsce, czy wykresy powinny być przy
-  checkach?
+Pytanie: czy po tej weryfikacji akceptujecie D5 bez warunku?
 
-### D12: tytuły prac serwisowych
+### D11: Visual summary ze zwijanymi grupami
 
-- `aktualizacje-pakiety.yml | Apply` → „Package update, applied”, Preview →
-  „preview only”; oryginalny tytuł jako „Stored as”. Mapa nazw:
-  `prototype/js/core.js`, `S.reportTitle`.
+Opis jest w DESIGN.md, sekcja 5b.
 
-### D6: nazwy i tytuły
+- Czy wybór grupy otwieranej domyślnie dla danego rodzaju raportu jest
+  właściwy?
+- Czy próg 20 wierszy w wykresach rankingowych przy dużej liczbie hostów jest
+  odpowiedni?
 
-- Nazwy checków: `prototype/js/core.js`, obiekt `S.CHECKS` (klucz to plik
-  playbooka, np. `ssh-audyt.yml` → „SSH configuration”).
-- Tytuły ustaleń: `prototype/js/core.js`, obiekt `S.RULES` (klucz to
-  `rule_id`, np. `disk.capacity` → „Filesystem nearly full”).
-- Rekomendacje nie są tu do oceny: pochodzą z reguł oceny bez zmian.
+### Stan pozostałych decyzji
+
+- **Zaakceptowane:** D1–D4, D6, D8–D10 i D12.
+- **D7:** etap 0 planu implementacji.
 
 ## 4. Zgłaszanie uwag
 
@@ -178,8 +223,8 @@ Dla D6 wystarczy lista „klucz → proponowana nazwa”.
 - Renderowanie w przeglądarce (produkcja: po stronie serwera, D9).
 - Adresy z `#` (produkcja: `/reports/<id>`, D10).
 - 15 raportów na stronę, by pokazać stronicowanie (produkcja: 25, D8).
-- Progi reguł zapisane w UI według wersji reguł (D7, do analizy).
-- Brak testów czytnikiem ekranu i na fizycznym telefonie (także odczytu
-  wykresów strzałkami).
-- Wykresy budowane dla szerokości okna przy renderowaniu; po obrocie telefonu
-  układ odświeża się przy następnym renderze.
+- Progi reguł są zapisane w UI według wersji reguł (D7, etap 0 planu).
+- Nie było testów czytnikiem ekranu ani na fizycznym telefonie, także dla
+  odczytu wykresów strzałkami (etap 9 planu).
+- Przełącznik danych testowych `?fixtures=scale` istnieje tylko w prototypie i
+  używa `document.write`.

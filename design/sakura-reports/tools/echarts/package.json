@@ -5,5 +5,5 @@
   "scripts": {
     "build": "esbuild entry.js --bundle --minify --format=iife --target=es2020 --legal-comments=none --define:process.env.NODE_ENV=\"production\" --outfile=../../prototype/vendor/echarts/echarts.sakura.min.js"
   },
-  "devDependencies": { "echarts": "6.1.0", "esbuild": "^0.25.0" }
+  "devDependencies": { "echarts": "6.1.0", "esbuild": "0.25.12" }
 }
