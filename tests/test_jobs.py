@@ -148,8 +148,11 @@ class JobsTests(unittest.TestCase):
             self.assertEqual(path.read_text(), "unmanaged")
 
     def test_activation_gate(self):
+        jobs.save_job(self.store, self.job)
         with patch.object(jobs, "timer_properties", return_value={"LoadState": "not-found"}), \
-                patch.object(core, "check_key"), patch.object(jobs.subprocess, "run") as process, \
+                patch("sakura_custom_schedule.snapshot", return_value=("tested",)), \
+                patch("sakura_custom_schedule.current_units", return_value=(None, False, False)), \
+                patch.object(jobs.subprocess, "run") as process, \
                 patch.object(jobs, "selected_hosts", return_value={"node-a"}), \
                 patch.object(self.store, "run", return_value={"status": "BŁĄD"}), \
                 patch.object(jobs, "install_job") as install, patch.object(core, "systemctl") as ctl:
