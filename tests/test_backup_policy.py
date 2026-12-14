@@ -119,7 +119,8 @@ class BackupPolicyTests(unittest.TestCase):
         self.assertEqual(len(backup.ids(self.store)), 1)
 
     def test_timer_is_disabled_at_configuration_and_captured_in_backup(self):
-        with patch.object(core, "systemctl") as ctl, patch.object(backup, "unit_state", return_value={}):
+        configured = (policy.unit_text(self.store, dict(policy.policy(self.store), time="03:30")), False, False)
+        with patch.object(core, "systemctl") as ctl, patch.object(policy, "current_units", side_effect=[(None, False, False), configured]):
             policy.configure_schedule(self.store, "03:30")
             ctl.assert_called_once_with("daemon-reload")
         paths = policy.existing_units(self.store, policy.policy(self.store))
@@ -134,7 +135,8 @@ class BackupPolicyTests(unittest.TestCase):
             policy.disable_schedule(self.store)
 
     def test_enable_requires_verified_backup_and_linger(self):
-        with patch.object(core, "systemctl"), patch.object(backup, "unit_state", return_value={}):
+        configured = (policy.unit_text(self.store, dict(policy.policy(self.store), time="02:30")), False, False)
+        with patch.object(core, "systemctl"), patch.object(policy, "current_units", side_effect=[(None, False, False), configured]):
             policy.configure_schedule(self.store, "02:30")
         contents = policy.unit_text(self.store, policy.policy(self.store))
         before = (contents, False, False)
@@ -151,14 +153,15 @@ class BackupPolicyTests(unittest.TestCase):
 
 
     def test_configure_failure_rolls_back_new_units_and_policy(self):
-        with patch.object(backup, "unit_state", return_value={}), patch.object(core, "systemctl", side_effect=[ValueError("reload failed"), None]):
+        with patch.object(policy, "current_units", return_value=(None, False, False)), patch.object(core, "systemctl", side_effect=[ValueError("reload failed"), None]):
             with self.assertRaisesRegex(ValueError, "reload failed"):
                 policy.configure_schedule(self.store, "03:30")
         self.assertFalse((self.store.base / policy.POLICY).exists())
         self.assertTrue(all(not p.exists() for p in policy.unit_paths()))
 
     def test_guarded_update_pauses_active_backup_timer(self):
-        with patch.object(core, "systemctl"), patch.object(backup, "unit_state", return_value={}):
+        configured = (policy.unit_text(self.store, dict(policy.policy(self.store), time="02:30")), False, False)
+        with patch.object(core, "systemctl"), patch.object(policy, "current_units", side_effect=[(None, False, False), configured]):
             policy.configure_schedule(self.store, "02:30")
         paths = {p.name: p for p in policy.unit_paths()}
         states = {policy.TIMER: "active", policy.SERVICE: "inactive"}
