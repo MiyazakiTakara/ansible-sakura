@@ -31,10 +31,10 @@ updates. This is a source review, not a penetration test or certification.
 | SEC-01 | P1 | Custom and backup timer activation releases the runner lock before systemctl enable. Guarded update also pauses timers outside that lock. Concurrent Sakura lifecycle operations can interfere. | Addressed in the first RC-06 patch by an independent per-controller lifecycle lock. Merged at 1741301; both CI workflows passed. |
 | SEC-02 | P1 | Custom unit ownership was checked by a marker alone; activation did not verify active/enabled state or restore the original unit pair on failure. | Addressed in RC-06b: canonical unit pair and effective systemd metadata checks, activation verification and rollback; Merged via #39 at 7d5c574; both CI workflows passed. |
 | SEC-03 | P1 | Custom activation revalidated job and host aliases but not effective host variables, Ansible config and automation key after testing. | Addressed in RC-06b: compare configuration and digests before and after the unattended test, require exact successful coverage; Merged via #39 at 7d5c574; both CI workflows passed. |
-| SEC-04 | P1 | Guarded update did not check effective systemd fragment paths/drop-ins or verify all restored timer states. | Addressed in RC-06c: validate canonical pairs and effective unit metadata before pausing; compare file fingerprints and active/enabled state after restoration; attempt each timer independently. CI pending. |
-| SEC-05 | P2 | Backup activation did not restore prior state if enable or final state verification failed. | Addressed in RC-06c: verify configuration/activation/disable, restore previous timer state or prior configuration, fail explicitly if rollback cannot be verified. CI pending. |
-| SEC-06 | P2 | Private state reads check type, owner and permission bits but do not uniformly reject hard links. Controller runner lock also lacks a regular-file/owner check. | Open: align private-file and lock validation, with compatibility tests. |
-| SEC-07 | P2 | Scheduled jobs can contend for the nonblocking runner lock. | RC-06b and RC-06c add a bounded 90-second wait to custom and backup scheduled runners, matching daily runners. Longer collisions and reporting/housekeeping coordination require final review. |
+| SEC-04 | P1 | Guarded update did not check effective systemd fragment paths/drop-ins or verify all restored timer states. | Addressed in RC-06c: validate canonical pairs and effective unit metadata before pausing; compare file fingerprints and active/enabled state after restoration; attempt each timer independently. Merged via #40 at d6e4299; both CI workflows passed. |
+| SEC-05 | P2 | Backup activation did not restore prior state if enable or final state verification failed. | Addressed in RC-06c: verify configuration/activation/disable, restore previous timer state or prior configuration, fail explicitly if rollback cannot be verified. Merged via #40 at d6e4299; both CI workflows passed. |
+| SEC-06 | P2 | Private state and runner locks did not uniformly reject hard links or enforce ownership/type/mode. | Addressed in RC-06d: descriptor-based checks for JSON and runner lock, strict automation/Vault key validation and ciphertext validation before decrypting. CI pending. |
+| SEC-07 | P2 | Scheduled jobs can contend for the nonblocking runner lock. | RC-06b–d: 90-second bounded waits for scheduled daily/custom/backup runners and housekeeping; revalidate saved single-playbook job after acquiring the lock. CI pending. Residual long-collision limit requires operator acceptance; no durable queue or blind replay. |
 
 ## Coordination design
 
@@ -78,3 +78,24 @@ recovery. A verified pre-update backup is not an automatic code rollback.
 The unit checks cover managed unit files discovered in the controller user's
 systemd directory, under the trusted single-controller model; manual external
 unit edits and systemd commands are not serialized by Sakura.
+
+
+## Final security acceptance
+
+RC-06d does not protect against a malicious controller owner or root, a
+compromised repository or arbitrary external changes to inventory/systemd.
+The private file checks fail closed rather than repairing unsafe files
+or deleting locks. Existing unsafe or hardlinked files require operator
+inspection. Saved scheduled jobs recheck their definition after waiting
+for the execution lock; a changed job must not run with the stale target.
+
+The bounded wait deliberately does not implement a persistent scheduler
+queue. A collision longer than 90 seconds can cause a scheduled invocation
+or post-run housekeeping to fail. The saved report remains if housekeeping
+fails; do not rerun diagnostics merely to repeat housekeeping. Use spaced
+schedules, inspect unit logs, and retry only the intended safe operation.
+The operator must explicitly accept this residual limitation before release.
+
+See [administrator guide](administrator-guide.md) for the final production
+acceptance procedure, security boundaries and incident handling. The code
+review and isolated tests do not establish production runtime acceptance.
