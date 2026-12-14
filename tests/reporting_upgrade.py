@@ -83,7 +83,7 @@ def main():
         new_data = json.loads(new_report.read_text())
         assert new_data["schema_version"] == 2 and new_data["profile"]["id"] == "custom-upgrade"
         assert len(new_data["runs"]) == 2
-        assert new_data["assessment"]["rules_version"] == 3
+        assert new_data["assessment"]["rules_version"] == 4
         assert all(p.read_bytes() == value for p, value in preserved.items())
         assert not (home / ".config/systemd/user").exists()
         print("PASS: actual pre-RF installation and upgrade; legacy reports, jobs, Vault and settings unchanged")

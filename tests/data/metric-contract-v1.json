@@ -1,0 +1,668 @@
+{
+ "checks": {
+  "aktualizacje-audyt-szczegolowy.yml": {
+   "adapter": "audit",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "aktualizacje-audyt.yml": {
+   "adapter": "legacy",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "aktualizacje-dnf.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Available candidate count": "count",
+    "Candidates": "texts",
+    "Mode": "text",
+    "Operation applied": "bool",
+    "Reboot required": "text",
+    "Result": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode"
+   ]
+  },
+  "aktualizacje-instalacja.yml": {
+   "adapter": "package_delta",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "aktualizacje-pakiety.yml": {
+   "adapter": "package_delta",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "aktualizacje-security-kontrolowane.yml": {
+   "adapter": "package_delta",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "aktualizacje-security.yml": {
+   "adapter": "legacy",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "apache-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Configuration syntax": "text",
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status",
+    "Configuration syntax"
+   ]
+  },
+  "apt-czyszczenie.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Cached DEB bytes after": "count",
+    "Cached DEB bytes before": "count",
+    "Mode": "text",
+    "Operation applied": "bool",
+    "Result": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode"
+   ]
+  },
+  "backup-konfiguracji.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Archive": "text",
+    "Archive bytes": "count",
+    "Mode": "text",
+    "Operation applied": "bool",
+    "Result": "text",
+    "Source count": "count",
+    "Sources": "texts"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode"
+   ]
+  },
+  "backup-weryfikacja.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Archive": "text",
+    "Archive bytes": "count",
+    "Archive structure": "text",
+    "Mode": "text",
+    "Restore test": "text",
+    "Result": "text",
+    "SHA256 verification": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode",
+    "Archive",
+    "Archive bytes",
+    "SHA256 verification",
+    "Archive structure",
+    "Restore test"
+   ]
+  },
+  "certyfikaty-audyt.yml": {
+   "adapter": "operations",
+   "fields": {},
+   "patterns": [
+    [
+     "[A-Za-z0-9.-]{1,253}:[0-9]{1,5} days remaining",
+     "integer"
+    ],
+    [
+     "[A-Za-z0-9.-]{1,253}:[0-9]{1,5}",
+     "text"
+    ]
+   ],
+   "required_ok": []
+  },
+  "cron-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Candidate scheduled entries": "count",
+    "Readable crontab files": "count",
+    "Scope": "text",
+    "Service checks": "text",
+    "Unreadable or oversized files": "count"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "Readable crontab files",
+    "Candidate scheduled entries",
+    "Unreadable or oversized files"
+   ]
+  },
+  "diagnostyka-rozszerzona.yml": {
+   "adapter": "operations",
+   "fields": {
+    "CPU busy percent": "percent",
+    "Memory total MiB": "count",
+    "Memory used percent": "percent",
+    "Swap total MiB": "count",
+    "Swap used MiB": "count",
+    "Uptime seconds": "count"
+   },
+   "patterns": [
+    [
+     "Disk percent /[A-Za-z0-9_.@:+/-]{0,159}",
+     "count"
+    ],
+    [
+     "Inode percent /[A-Za-z0-9_.@:+/-]{0,159}",
+     "count"
+    ]
+   ],
+   "required_ok": [
+    "CPU busy percent",
+    "Memory total MiB",
+    "Memory used percent",
+    "Swap total MiB",
+    "Swap used MiB",
+    "Uptime seconds"
+   ]
+  },
+  "diagnostyka.yml": {
+   "adapter": "health",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "docker-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Container count": "count",
+    "Container states": "texts",
+    "Containers": "text",
+    "Expected containers": "text",
+    "Expected containers missing": "texts",
+    "Expected containers not running": "texts",
+    "Running count": "count",
+    "Unhealthy or dead containers": "texts"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "Container count",
+    "Running count",
+    "Container states",
+    "Expected containers missing",
+    "Expected containers not running",
+    "Unhealthy or dead containers"
+   ]
+  },
+  "glpi-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Endpoint scope": "text",
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status"
+   ]
+  },
+  "infrastruktura-discover.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Candidate web names": "texts",
+    "Detected service units": "texts",
+    "Docker discovery": "text",
+    "Listening TCP ports": "ports",
+    "Running containers": "texts",
+    "Scope": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Detected service units",
+    "Candidate web names",
+    "Listening TCP ports",
+    "Scope"
+   ]
+  },
+  "journal-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Error records last 24h": "count",
+    "Units with errors": "texts"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Error records last 24h",
+    "Units with errors"
+   ]
+  },
+  "kernel-czyszczenie.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Mode": "text",
+    "Operation applied": "bool",
+    "Packages planned for removal": "texts",
+    "Remaining bootable releases": "texts",
+    "Result": "text",
+    "Running kernel": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode"
+   ]
+  },
+  "keycloak-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Endpoint scope": "text",
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status"
+   ]
+  },
+  "konfiguracja-integralnosc.yml": {
+   "adapter": "operations",
+   "fields": {},
+   "patterns": [
+    [
+     "/[A-Za-z0-9_.@:+/-]{0,159}",
+     "text"
+    ]
+   ],
+   "required_ok": []
+  },
+  "librenms-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Poller heartbeat": "text",
+    "Poller heartbeat age seconds": "integer",
+    "Poller heartbeat maximum age seconds": "count",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status",
+    "Poller heartbeat age seconds",
+    "Poller heartbeat maximum age seconds"
+   ]
+  },
+  "logi-czyszczenie.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Mode": "text",
+    "Operation applied": "bool",
+    "Result": "text",
+    "Retention days": "count",
+    "Scope": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode"
+   ]
+  },
+  "lynis-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Hardening index": "percent",
+    "Lynis": "text",
+    "Suggestions": "count",
+    "Warnings": "count"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Warnings",
+    "Suggestions"
+   ]
+  },
+  "moodle-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Cron heartbeat": "text",
+    "Cron heartbeat age seconds": "integer",
+    "Cron heartbeat maximum age seconds": "count",
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status",
+    "Cron heartbeat age seconds",
+    "Cron heartbeat maximum age seconds"
+   ]
+  },
+  "mount-audyt.yml": {
+   "adapter": "operations",
+   "fields": {},
+   "patterns": [
+    [
+     "/[A-Za-z0-9_.@:+/-]{0,159}",
+     "text"
+    ]
+   ],
+   "required_ok": []
+  },
+  "mysql-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Local authenticated query": "text",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "Local authenticated query"
+   ]
+  },
+  "nginx-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Configuration syntax": "text",
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status",
+    "Configuration syntax"
+   ]
+  },
+  "oom-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "OOM kills last 24h": "count",
+    "Victims": "texts"
+   },
+   "patterns": [],
+   "required_ok": [
+    "OOM kills last 24h",
+    "Victims"
+   ]
+  },
+  "php-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "FPM syntax": "text",
+    "Scope": "text",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ],
+    [
+     "(?:Syntax|Pools) (?:php[0-9]+\\.[0-9]+-fpm|php-fpm)",
+     "text"
+    ],
+    [
+     "Configured pools (?:php[0-9]+\\.[0-9]+-fpm|php-fpm)",
+     "texts"
+    ]
+   ],
+   "required_ok": [
+    "Scope"
+   ]
+  },
+  "porty-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Listeners": "texts",
+    "Listening sockets": "count"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Listening sockets",
+    "Listeners"
+   ]
+  },
+  "postgresql-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Connection acceptance": "text",
+    "Local authenticated query": "text",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "Local authenticated query"
+   ]
+  },
+  "restart-kontrolowany.yml": {
+   "adapter": "maintenance",
+   "fields": {},
+   "patterns": [],
+   "required_ok": []
+  },
+  "semaphore-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Scope": "text",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status"
+   ]
+  },
+  "ssh-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Scope": "text",
+    "kbdinteractiveauthentication": "text",
+    "passwordauthentication": "text",
+    "permitemptypasswords": "text",
+    "permitrootlogin": "text",
+    "pubkeyauthentication": "text",
+    "x11forwarding": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "permitrootlogin",
+    "passwordauthentication",
+    "pubkeyauthentication"
+   ]
+  },
+  "stalwart-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Mail probes": "text",
+    "Scope": "text",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ],
+    [
+     "Mail port (?:25|143|465|587|993)",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "Scope"
+   ]
+  },
+  "sudo-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Accounts explicitly denied sudo": "texts",
+    "Local interactive accounts with sudo rules": "texts",
+    "Scope": "text",
+    "UID zero accounts": "texts",
+    "Unresolved accounts": "texts"
+   },
+   "patterns": [],
+   "required_ok": [
+    "UID zero accounts",
+    "Local interactive accounts with sudo rules",
+    "Accounts explicitly denied sudo",
+    "Unresolved accounts"
+   ]
+  },
+  "systemd-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Expected timers configured": "count",
+    "Failed services": "texts"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "Failed services",
+    "Expected timers configured"
+   ]
+  },
+  "usluga-reload.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Configuration validation": "text",
+    "Mode": "text",
+    "Operation applied": "bool",
+    "Result": "text",
+    "Service": "text",
+    "State after": "text",
+    "State before": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode"
+   ]
+  },
+  "usluga-restart.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Mode": "text",
+    "Operation applied": "bool",
+    "Result": "text",
+    "Service": "text",
+    "State after": "text",
+    "State before": "text"
+   },
+   "patterns": [],
+   "required_ok": [
+    "Mode"
+   ]
+  },
+  "wazuh-agent-audyt.yml": {
+   "adapter": "operations",
+   "fields": {
+    "Agent audit": "text",
+    "Agent package": "text",
+    "Agent version": "text",
+    "Manager connection": "text",
+    "Manager package": "text",
+    "Manager version": "text",
+    "Role": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "Agent package",
+    "Manager package",
+    "Role"
+   ]
+  },
+  "wazuh-diagnostyka.yml": {
+   "adapter": "operations",
+   "fields": {
+    "HTTP check": "text",
+    "HTTP status": "count",
+    "Service checks": "text"
+   },
+   "patterns": [
+    [
+     "Service [A-Za-z0-9_.@:+/-]{1,160}",
+     "text"
+    ]
+   ],
+   "required_ok": [
+    "HTTP status"
+   ]
+  }
+ },
+ "version": 1
+}

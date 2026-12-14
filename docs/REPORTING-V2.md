@@ -280,3 +280,76 @@ directory is missing or unsafe, an I/O error, invalid configuration) are
 queued there and retried after the next saved report, or with
 `retry_pending`. Content refusals are not retried. Publication never raises
 into `save_report`, and never changes the stored report or the e-mail.
+
+
+## RF-08: registry-driven presentation and rules v4 (issue #41, stage 1a)
+
+**Presentation lives in the registry.** `sakura_report_registry.py` stays the
+single source of field definitions and now also holds:
+
+- the unit and format catalogue (`UNITS`, `FORMATS`, `CHART_TYPES`, `STATS`);
+- optional `display` blocks on `operation(...)` entries.
+
+The extended diagnostics, OOM, journal, TLS certificate and backup
+verification checks declare one. Their stored contracts are unchanged. The
+extended-diagnostics disk and inode pattern was split in two, accepting
+exactly the same keys.
+
+**Validation.** `display_errors` checks each declaration:
+
+- every key is a registered field or pattern;
+- units, formats, statistics and charts come from the vocabularies and are
+  compatible with the field kind;
+- labels and questions are plain text, and placeholders are known;
+- referenced policies exist and share the field's unit;
+- there are no duplicates and at most 6 charts.
+
+At run time, an invalid block is ignored and logged without data; the check
+falls back to neutral kind-based defaults. `sakura_report_rules.self_check()`
+must return no errors.
+
+**Formatting.** `sakura_report_format.py` is the single formatter for tables,
+tooltips and chart axes. It scales with one unit per column and axis, never
+rounds a value onto a threshold it has not reached, and shows missing values
+as "No data".
+
+**Versioned contracts.**
+
+- Version 1 is the `operation(...)` entry. Later versions are `Revision`
+  entries that add or retire fixed fields and dynamic patterns, replace the
+  required set and replace enum values. `contract(check, version)` resolves
+  them, and `contract_errors` rejects invalid revisions.
+- `validate_operation(filename, event, version)` and `field_spec(..., version)`
+  use the contract of the run's `metric_contract_version`, and refuse unknown
+  future versions. A missing version means a run saved before versions were
+  recorded: version 1.
+- Before/After application checks store `metric_contract_version` (records
+  without one are version 1). The rules, publication and `comparable()`
+  validate each record under its own version, and compare Before with After
+  only at equal versions.
+- New strict kinds: `decimal`, `ip`, `version`, `timestamp`, `enum`. No
+  existing field uses them, so `VERSION` stays 1.
+- `tests/data/metric-contract-v1.json` snapshots version 1.
+
+**Rules v4** implements ADR 0001.
+
+- Thresholds and direction come only from named policies (`POLICIES`): unit,
+  direction, levels, rule, title and recommendation.
+- A field opts in with `Field(..., policy=...)`. One generic rule evaluates
+  every declared policy.
+- Policy levels are checked: strictly rising or falling, nested ranges for
+  `outside_range`, unit bounds. Invalid policies fail the self-check and are
+  ignored at run time.
+- Each assessment records the policies it applied in `assessment.policies`,
+  with the fields (check, declaration) each applied to.
+- Publication checks stored policies for meaning (unit, order, nesting,
+  registered fields, known titles) and withholds the rest.
+- `HISTORICAL_POLICIES` freezes the levels of rules v1 to v3, and
+  `policies_for` returns the stored policies, else the history table, else
+  nothing.
+- All 38 stored assessments in the synthetic fixtures are reproduced exactly,
+  including finding order. E-mail and text output are byte-identical.
+- Saved assessments are never recalculated, and the fixtures stay historical
+  rules v3 reports.
+
+`docs/REPORTING-PLAYBOOKS.md` explains how to add a playbook.

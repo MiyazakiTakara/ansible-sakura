@@ -23,8 +23,9 @@ import stat
 import time
 
 from sakura_report_model import REPORT_ID
-from sakura_report_registry import CHECKS, HOST, SAFE, STATES, VERSION as CONTRACT_VERSION, validate_operation
-from sakura_report_rules import LEVELS
+import sakura_report_registry as registry
+from sakura_report_registry import CHECKS, HOST, SAFE, STATES, UNITS, validate_operation
+from sakura_report_rules import HEALTH_ROOT, LEVELS, POLICIES, level_errors
 
 FORMAT_VERSION = 1
 CONFIG_NAME = "publish.json"
@@ -45,6 +46,7 @@ TASK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 RUN_ID = re.compile(r"run-[0-9]{4}")
 RULE_ID = re.compile(r"[a-z][a-z_]{0,40}(?:\.[a-z][a-z_]{0,40}){1,3}")
 POLICY = re.compile(r"[a-z][a-z0-9_]{0,40}")
+NOTE_LABEL = re.compile(r"[A-Za-z0-9 ,.;:()'-]+")
 GATE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}")
 PROFILE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 UNIT_NAME = re.compile(r"[A-Za-z0-9_.@:\\-]+\.service")
@@ -148,7 +150,6 @@ EXECUTION = frozenset(("complete", "partial", "failed", "not_run", "skipped", "n
 MEASUREMENT = STATES | {"NOT_RECORDED", "NOT_CONFIGURED"}
 PHASES = frozenset(("run", "profile", "report", "Before", "After"))
 SKIP_REASONS = frozenset(("not_configured", "unsupported_os", "not_applicable"))
-DIRECTIONS = frozenset(("higher_is_worse", "lower_is_worse", "outside_range"))
 
 
 class Refused(Exception):
@@ -209,7 +210,7 @@ def _hosts(value):
 class _Projection:
     def __init__(self):
         self.withheld = {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0,
-                         "titles": 0, "recommendations": 0}
+                         "titles": 0, "recommendations": 0, "policies": 0}
         self.metric_keys = {}
 
     def note(self, value):
@@ -232,7 +233,7 @@ class _Projection:
     def recommendation(self, value):
         if not isinstance(value, str):
             raise Refused("malformed")
-        if value in RECOMMENDATIONS:
+        if value in RECOMMENDATIONS or any(value == p.recommendation for p in POLICIES.values()):
             return value
         self.withheld["recommendations"] += 1
         return RECOMMENDATION_WITHHELD
@@ -246,9 +247,9 @@ class _Projection:
             return {"type": "withheld"}
         if check is None or check.adapter != "operations":
             reason = "unregistered"
-        elif version is not None and not _int(version, 1, CONTRACT_VERSION):
+        elif version is not None and not _int(version, 1, registry.VERSION):
             reason = "contract"
-        elif not validate_operation(filename, event):
+        elif not validate_operation(filename, event, version):
             reason = "invalid"
         elif any(secret_like(text) for key, value in event["metrics"].items()
                  for text in (key, *_text_values(value))):
@@ -365,12 +366,18 @@ class _Projection:
         name = item.get("playbook")
         if not _text(name, 81, GATE_NAME):
             raise Refused("malformed")
+        version = item.get("metric_contract_version")
+        if version is not None and not _int(version, 1, 10**6):
+            raise Refused("malformed")
         out = {"host": item["host"], "playbook": name, "phase": item["phase"],
                "status": item["status"], "note": self.note(item.get("note")), "metrics": {}}
+        if version is not None:  # absent on records saved before stage 1a: version 1
+            out["metric_contract_version"] = version
         metrics = item.get("metrics") or {}
         if metrics:
             event = {"type": "operations", "host": item["host"], "status": item["status"], "metrics": metrics}
-            if validate_operation(name, event) and not any(
+            # Validated under the record's own contract version (None: version 1).
+            if validate_operation(name, event, version) and not any(
                     secret_like(text) for key, value in metrics.items() for text in (key, *_text_values(value))):
                 out["metrics"] = {k: list(v) if isinstance(v, list) else v for k, v in metrics.items()}
             else:
@@ -502,31 +509,88 @@ def _assessment(value, projection):
         out = {"rules_version": value["rules_version"], "checks": checks, "findings": findings,
                "severity_counts": dict(counts)}
         if "policies" in value:
-            out["policies"] = _policies(value["policies"])
+            out["policies"] = _policies(value["policies"], projection)
         return out
     except (KeyError, TypeError, AttributeError):
         raise Refused("malformed") from None
 
 
-def _policies(items):
-    """Rules v4 (ADR 0001): applied threshold policies, passed through when valid."""
+POLICY_KEYS = frozenset(("name", "unit", "direction", "warning", "high", "critical", "rule_id", "title",
+                         "fields"))
+# Policy titles are free text written by the rules module: only known titles are published.
+POLICY_TITLES = frozenset((
+    "Filesystem usage above threshold", "Inode usage above threshold", "Memory use above threshold",
+    "Certificate expires soon or has expired",
+))
+POLICY_TITLE_WITHHELD = "Threshold policy"
+
+
+def _binding(entry):
+    """A (check, declaration) pair is published only when the registry declares it."""
+    if not (isinstance(entry, list) and len(entry) == 2 and all(isinstance(x, str) for x in entry)):
+        return False
+    check, declaration = entry
+    if tuple(entry) == HEALTH_ROOT:
+        return True
+    if check not in CHECKS:
+        return False
+    fields, patterns = registry.history(CHECKS[check])
+    return declaration in fields or declaration in patterns
+
+
+def _policy(item, projection):
+    """One stored policy, checked for meaning as well as shape; None when it is withheld."""
+    if not isinstance(item, dict) or set(item) - POLICY_KEYS:
+        raise Refused("malformed")
+    if (not _text(item.get("name"), 41, POLICY) or not isinstance(item.get("unit"), str)
+            or item["unit"] not in UNITS or "warning" not in item or "high" not in item):
+        return None
+    levels = [item.get(key) for key in ("warning", "high", "critical")]
+    if not all(x is None or type(x) in (int, float) or (
+            isinstance(x, list) and all(type(n) in (int, float) for n in x)) for x in levels):
+        return None
+    if any(not math.isfinite(n) or abs(n) > 10**12
+           for x in levels if x is not None for n in (x if isinstance(x, list) else [x])):
+        return None
+    if level_errors(item.get("direction"), *levels, item["unit"]):
+        return None
+    if "rule_id" in item and not _text(item["rule_id"], 90, RULE_ID):
+        return None
+    out = {key: item[key] for key in ("name", "unit", "direction", "warning", "high", "critical") if key in item}
+    if "rule_id" in item:
+        out["rule_id"] = item["rule_id"]
+    if "title" in item:
+        if item["title"] in POLICY_TITLES or any(item["title"] == p.title for p in POLICIES.values()):
+            out["title"] = item["title"]
+        else:
+            projection.withheld["titles"] += 1
+            out["title"] = POLICY_TITLE_WITHHELD
+    if "fields" in item:
+        if not isinstance(item["fields"], list) or len(item["fields"]) > 500:
+            return None
+        out["fields"] = [list(x) for x in item["fields"] if _binding(x)]
+        if len(out["fields"]) != len(item["fields"]):
+            return None
+    return out
+
+
+def _policies(items, projection):
+    """Rules v4 (ADR 0001): the applied threshold policies, published only when they make sense.
+
+    A policy with unknown units, levels out of order, ranges that do not nest
+    or fields the registry never declared is withheld, so the viewer falls
+    back to neutral charts instead of drawing wrong bands.
+    """
     if not isinstance(items, list) or len(items) > 200:
         raise Refused("malformed")
-    out = []
+    out, names = [], set()
     for item in items:
-        if (not isinstance(item, dict) or set(item) - {"name", "unit", "direction", "warning", "high", "rule_id"}
-                or not _text(item.get("name"), 41, POLICY) or not _text(item.get("unit"), 20, POLICY)
-                or item.get("direction") not in DIRECTIONS):
-            raise Refused("malformed")
-        for key in ("warning", "high"):
-            value = item.get(key)
-            numbers = value if isinstance(value, list) else [value]
-            if not 1 <= len(numbers) <= 2 or not all(
-                    type(n) in (int, float) and math.isfinite(n) and abs(n) <= 10**12 for n in numbers):
-                raise Refused("malformed")
-        if "rule_id" in item and not _text(item["rule_id"], 90, RULE_ID):
-            raise Refused("malformed")
-        out.append(dict(item))
+        policy = _policy(item, projection)
+        if policy is None or policy["name"] in names:
+            projection.withheld["policies"] += 1
+            continue
+        names.add(policy["name"])
+        out.append(policy)
     return out
 
 
