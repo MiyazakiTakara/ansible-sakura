@@ -83,8 +83,8 @@ def prune(store, *, apply=False):
         return prune_locked(store, apply=apply)
 
 
-def scheduled(store):
-    with store.lock():
+def scheduled(store, *, wait_for_lock=0):
+    with store.lock(wait=wait_for_lock) if wait_for_lock else store.lock():
         cfg = policy(store)
         m = backup.create_locked(store)
         print("Verified scheduled backup: " + backup.summary(m), flush=True)
@@ -125,6 +125,45 @@ def existing_units(store, cfg):
             backup.require(stream.read(65537).decode() == expected,
                            "Refusing to manage a changed or foreign backup unit: " + str(path))
     return paths
+
+
+def current_units(store, *, idle_service=True):
+    from sakura_daily_schedule import properties
+    paths = unit_paths()
+    cfg = policy(store)
+    existing = existing_units(store, cfg)
+    states = [properties(path.name) for path in paths]
+    if existing is None:
+        backup.require(all(state.get("LoadState") == "not-found" for state in states),
+                       "Backup schedule exists outside the managed directory.")
+        return None, False, False
+    for path, state in zip(paths, states):
+        backup.require(state.get("LoadState") == "loaded" and
+                       state.get("FragmentPath") == str(path) and
+                       not state.get("DropInPaths") and state.get("NeedDaemonReload") == "no",
+                       "Unexpected or changed backup systemd unit: " + path.name)
+    if idle_service:
+        backup.require(states[0].get("ActiveState") in ("inactive", "failed"),
+                       "Backup service is running; retry after it finishes.")
+    active, enabled = states[1].get("ActiveState"), states[1].get("UnitFileState")
+    backup.require(active in ("active", "inactive") and enabled in ("enabled", "disabled"),
+                   "Backup timer has an unsupported state; manual review required.")
+    return unit_text(store, cfg), active == "active", enabled == "enabled"
+
+
+def restore_timer_state(store, before):
+    # Activation does not rewrite files; restore only the original timer state.
+    contents, active, enabled = before
+    observed = current_units(store, idle_service=False)
+    backup.require(observed[0] == contents, "Backup units changed; refusing restoration.")
+    if not active:
+        core.systemctl("stop", TIMER)
+    core.systemctl("enable" if enabled else "disable", TIMER)
+    if active:
+        core.systemctl("start", TIMER)
+    backup.require(current_units(store, idle_service=False) == before,
+                   "Previous backup schedule state could not be verified.")
+
 
 
 @serialized
@@ -173,30 +212,47 @@ def configure_schedule(store, when):
 @serialized
 def enable_schedule(store):
     with store.lock():
-        cfg = policy(store)
-        backup.require(existing_units(store, cfg) is not None, "Configure the backup schedule first.")
+        before = current_units(store)
+        backup.require(before[0] is not None, "Configure the backup schedule first.")
         linger = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
                                 capture_output=True, text=True, timeout=10)
         backup.require(linger.returncode == 0 and linger.stdout.strip() == "yes",
                        "User linger is disabled. Enable linger for this account first.")
         m = backup.create_locked(store)
         print("Verified activation backup: " + backup.summary(m), flush=True)
-    # Persistent timers may immediately start a job; release the run lock first.
-    core.systemctl("enable", "--now", TIMER)
-    state = backup.unit_state(TIMER)
-    backup.require(state.get("ActiveState") == "active" and state.get("UnitFileState") == "enabled",
-                   "Backup schedule activation could not be verified.")
+        try:
+            core.systemctl("enable", TIMER)
+            core.systemctl("start", TIMER)
+            backup.require(current_units(store, idle_service=False) == (before[0], True, True),
+                           "Backup schedule activation could not be verified.")
+        except BaseException:
+            try:
+                restore_timer_state(store, before)
+            except Exception:
+                raise ValueError("Backup schedule activation and restoration failed; inspect systemd before retrying.") from None
+            raise
     print("Backup schedule: active, enabled.")
 
 
 @serialized
 def disable_schedule(store):
     with store.lock():
-        if existing_units(store, policy(store)) is None:
+        before = current_units(store, idle_service=False)
+        if before[0] is None:
             print("No backup schedule configured.")
             return
-        core.systemctl("disable", "--now", TIMER)
+        try:
+            core.systemctl("disable", "--now", TIMER)
+            backup.require(current_units(store, idle_service=False) == (before[0], False, False),
+                           "Backup schedule disable could not be verified.")
+        except BaseException:
+            try:
+                restore_timer_state(store, before)
+            except Exception:
+                raise ValueError("Backup schedule disable and restoration failed; inspect systemd before retrying.") from None
+            raise
     print("Backup schedule disabled.")
+
 
 
 def retention(store, args):
@@ -290,7 +346,7 @@ def main():
     if os.geteuid() == 0:
         parser.error("Run as the Ansible user, without sudo.")
     try:
-        return scheduled(core.Store(args.root))
+        return scheduled(core.Store(args.root), wait_for_lock=90)
     except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
         print("Scheduled backup failed: " + str(exc), file=sys.stderr)
         return 1
