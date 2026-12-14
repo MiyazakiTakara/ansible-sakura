@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import time
 
 from sakura_report_model import REPORT_ID
 from sakura_report_registry import CHECKS, HOST, SAFE, STATES, VERSION as CONTRACT_VERSION, validate_operation
@@ -31,6 +32,7 @@ STATUS_NAME = "publish-status.json"
 MAX_INPUT_BYTES = 32 * 1024 * 1024
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 FILE_MODE = 0o640
+STALE_SECONDS = 600
 REPO = Path(__file__).resolve().parent
 
 LOG = logging.getLogger("sakura.reports.publish")
@@ -50,8 +52,95 @@ PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?")
 PACKAGE_VERSION = re.compile(r"[A-Za-z0-9.+:~-]+")
 SERVICE = re.compile(r"(ssh|sshd|cron|crond|systemd-journald): "
                      r"(active|inactive|failed|activating|deactivating|unknown)")
-# Free-text notes and recommendations: no paths, addresses or markup.
-NOTE = re.compile(r"[A-Za-z0-9 _.,;:()'+%-]*")
+# Free text is never trusted for its characters alone. Notes must match a
+# message the runner itself writes; anything else, such as an exception text
+# that could carry a path, host variable or credential, is withheld.
+_NOTES = (
+    r"Job timed out or was interrupted\.",
+    r"Execution did not cover exactly the (?:selected|planned) hosts\.",
+    r"Report measurement contract rejected [0-9]{1,6} event\(s\)\.",
+    r"Unable to run: [A-Za-z]{1,40}",
+    r"Target validation failed: [A-Za-z]{1,40}",
+    r"Scheduled profile validation failed; no checks executed\.",
+    r"Scope or applicability validation failed; further checks not run\.",
+    r"Profile interrupted; further checks not run\.",
+    r"Profile timed out or was interrupted; further checks not run\.",
+    r"Scheduled profile time budget exhausted; further checks not run\.",
+    r"Unexpected result scope; further checks not run\.",
+    r"Profile interrupted during execution; result unavailable\.",
+    r"Diagnostic execution unavailable\.?",
+    r"Missing or unexpected host measurement",
+    r"Execution failed",
+    r"Interrupted or timed out; further checks not run",
+    r"Inventory validation failed",
+    r"Scope or application settings changed",
+    r"Maintenance interrupted or timed out; verify remote state manually",
+    r"Application settings changed; comparison unavailable",
+    r"Post-maintenance checks unavailable",
+    r"Missing required settings: [a-z0-9_]{1,64}(?:, [a-z0-9_]{1,64}){0,20}",
+    r"Invalid or unsupported configuration",
+    r"No complete application diagnostic configured",
+)
+NOTE = re.compile("(?:" + "|".join(_NOTES) + ")(?: (?:" + "|".join(_NOTES) + "))*")
+NOTE_WITHHELD = "Details withheld."
+# Recommendations are fixed text written by the rules. Only the exact texts of
+# rules v1 to v3 (git history) and the current rules are published.
+RECOMMENDATIONS = frozenset((
+    'Arrange an isolated restore test; checksum verification alone does not prove recoverability.',
+    'Check agent connectivity, service and manager registration.',
+    'Compare with the approved configuration and establish whether the change was authorized.',
+    'Confirm sustained memory pressure, swap and process usage.',
+    'Error records last 24h',
+    'Failed services',
+    'Identify failed units and assess their impact before restarting anything.',
+    'Manager connection',
+    'OOM kills last 24h',
+    'Plan an approved maintenance window; do not reboot automatically.',
+    'Restore test',
+    'Review OOM victims, kernel logs and memory limits.',
+    'Review accounts with UID zero and validate authorization.',
+    'Review affected units and recurring journal errors.',
+    'Review candidates not included in the simulated upgrade.',
+    'Review container state and health checks before taking action.',
+    'Review execution failure, target coverage or timeout; repeat read-only checks when safe.',
+    'Review existing package holds; do not remove them automatically.',
+    'Review filesystem usage and growth; plan capacity or safe cleanup.',
+    'Review inode consumption and file growth.',
+    'Review missing or duplicate measurements; do not rely on this check.',
+    'Review missing settings or unavailable measurements and repeat the check.',
+    'Review official Ubuntu security candidates and plan approved maintenance.',
+    'Review profile applicability and explicit host configuration.',
+    'Review reboot requirements and schedule approved maintenance.',
+    'Review simulated package changes and dependencies before approval.',
+    'Review the disk threshold configured for this check.',
+    'Review the effective SSH policy and validate alternate access before any change.',
+    'Review the expected unit and assess service impact.',
+    'Review the failed diagnostic and its recorded evidence.',
+    'Review the interrupted or changed profile plan before repeating the check.',
+    'Review the measurement contract; no valid result is available.',
+    'Review the recorded warning and its scope.',
+    'Review the report execution summary; the report did not complete successfully.',
+    'Review unresolved sudo policy checks.',
+    'Stop further maintenance and verify observed package state.',
+    'UID zero accounts',
+    'Unresolved accounts',
+    'Verify all three base service measurements.',
+    'Verify certificate ownership and arrange renewal before expiry.',
+    'Verify endpoint reachability, certificate chain and trust.',
+    'Verify host reachability and Ansible execution; missing data is not a healthy result.',
+    'Verify the base service and review its status and logs.',
+    'Verify the marker timestamp and system clock.',
+    'Verify the real successful-run marker and scheduled worker.',
+))
+RECOMMENDATION_WITHHELD = "Recommendation withheld; see the rule documentation."
+# Defence in depth for every published free-text value: credential-shaped
+# content is withheld even when it passed the producer contract.
+SECRET_LIKE = re.compile(
+    r"-----BEGIN|\beyJ[A-Za-z0-9_-]{8,}\.|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}"
+    r"|\b(?:password|passwd|pwd|secret|token|api[_ -]?key|private[_ -]?key|bearer|authorization)\b\s*[=:]"
+    r"|[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
+OPAQUE = re.compile(r"[A-Za-z0-9+_=-]{24,}")
+TITLE_FALLBACK = "Report"
 STATS_KEYS = ("ok", "changed", "failures", "unreachable", "skipped", "rescued", "ignored")
 AUDIT_COUNTS = ("kandydaci", "ubuntu_security", "symulacja_upgrade", "symulacja_nieaktualizowane")
 LEGACY_TASKS = {"health": "diagnostyka.yml", "audit": "aktualizacje-audyt-szczegolowy.yml"}
@@ -93,6 +182,24 @@ def _time(value):
     return True
 
 
+def secret_like(value):
+    """True for text that looks like a credential, key, token or URL password."""
+    if not isinstance(value, str):
+        return False
+    if SECRET_LIKE.search(value):
+        return True
+    return any(re.search(r"[A-Za-z]", t) and re.search(r"[0-9]", t) for t in OPAQUE.findall(value))
+
+
+def _text_values(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, str):
+                yield item
+
+
 def _hosts(value):
     if not isinstance(value, list) or len(value) > 5000 or not all(_host(h) for h in value):
         raise Refused("malformed")
@@ -101,16 +208,34 @@ def _hosts(value):
 
 class _Projection:
     def __init__(self):
-        self.withheld = {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0}
+        self.withheld = {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0,
+                         "titles": 0, "recommendations": 0}
         self.metric_keys = {}
 
     def note(self, value):
         if value in ("", None):
             return ""
-        if _text(value, 200, NOTE):
+        if _text(value, 400, NOTE):
             return value
         self.withheld["notes"] += 1
-        return "Details withheld."
+        return NOTE_WITHHELD
+
+    def title(self, value):
+        """Titles are built-in names or admin-chosen labels already used in e-mail."""
+        if not _text(value, 200):
+            raise Refused("malformed")
+        if secret_like(value):
+            self.withheld["titles"] += 1
+            return TITLE_FALLBACK
+        return value
+
+    def recommendation(self, value):
+        if not isinstance(value, str):
+            raise Refused("malformed")
+        if value in RECOMMENDATIONS:
+            return value
+        self.withheld["recommendations"] += 1
+        return RECOMMENDATION_WITHHELD
 
     def operations(self, filename, version, event):
         check = CHECKS.get(filename)
@@ -125,6 +250,9 @@ class _Projection:
             reason = "contract"
         elif not validate_operation(filename, event):
             reason = "invalid"
+        elif any(secret_like(text) for key, value in event["metrics"].items()
+                 for text in (key, *_text_values(value))):
+            reason = "suspected_secret"
         else:
             metrics = {key: list(value) if isinstance(value, list) else value
                        for key, value in event["metrics"].items()}
@@ -242,7 +370,8 @@ class _Projection:
         metrics = item.get("metrics") or {}
         if metrics:
             event = {"type": "operations", "host": item["host"], "status": item["status"], "metrics": metrics}
-            if validate_operation(name, event):
+            if validate_operation(name, event) and not any(
+                    secret_like(text) for key, value in metrics.items() for text in (key, *_text_values(value))):
                 out["metrics"] = {k: list(v) if isinstance(v, list) else v for k, v in metrics.items()}
             else:
                 self.withheld["metrics"] += 1
@@ -281,11 +410,11 @@ def _keys(event):
     return {k for k in event if k not in ("type", "host")}
 
 
-def _profile(profile):
+def _profile(profile, projection):
     try:
         if not isinstance(profile, dict) or not _text(profile["id"], 81, PROFILE_ID):
             raise Refused("malformed")
-        if not _int(profile["version"], 1, 10**6) or not _text(profile["title"], 200):
+        if not _int(profile["version"], 1, 10**6):
             raise Refused("malformed")
         if not _text(profile["target"], 63, TARGET):
             raise Refused("malformed")
@@ -307,7 +436,7 @@ def _profile(profile):
         refreshes = profile.get("refreshes_apt_metadata", False)
         if type(refreshes) is not bool:
             raise Refused("malformed")
-        return {"id": profile["id"], "version": profile["version"], "title": profile["title"],
+        return {"id": profile["id"], "version": profile["version"], "title": projection.title(profile["title"]),
                 "target": profile["target"], "expected_hosts": _hosts(profile["expected_hosts"]),
                 "checks": list(checks), "entries": entries, "skipped": skipped,
                 "uncovered_hosts": _hosts(profile["uncovered_hosts"]),
@@ -354,10 +483,8 @@ def _assessment(value, projection):
             out = _source(item, {})
             if not _text(item["rule_id"], 90, RULE_ID) or item["severity"] not in LEVELS:
                 raise Refused("malformed")
-            if not _text(item["recommendation"], 300, NOTE):
-                raise Refused("malformed")
             out.update(rule_id=item["rule_id"], severity=item["severity"],
-                       recommendation=item["recommendation"])
+                       recommendation=projection.recommendation(item["recommendation"]))
             if "metric" in item:
                 if "application_index" in out:
                     keys = projection.metric_keys.get(("application", out["application_index"]), set())
@@ -411,7 +538,7 @@ def project(report, report_id):
         raise Refused("malformed")
     if "report_id" in report and report["report_id"] != report_id:
         raise Refused("id_mismatch")
-    if not _text(report.get("title"), 200) or report.get("status") not in REPORT_STATUSES:
+    if report.get("status") not in REPORT_STATUSES:
         raise Refused("malformed")
     if not _time(report.get("started")) or not _time(report.get("finished")):
         raise Refused("malformed")
@@ -422,13 +549,14 @@ def project(report, report_id):
     if schema is not None and not _int(schema, 1, 10**6):
         raise Refused("malformed")
     projection = _Projection()
+    title = projection.title(report.get("title"))
     try:
         runs = [projection.run(index, run) for index, run in enumerate(report["runs"], 1)]
         out = {"publication_version": FORMAT_VERSION, "report_id": report_id, "schema_version": schema,
-               "title": report["title"], "status": report["status"], "target": target,
+               "title": title, "status": report["status"], "target": target,
                "started": report["started"], "finished": report["finished"], "runs": runs}
         if report.get("profile") is not None:
-            out["profile"] = _profile(report["profile"])
+            out["profile"] = _profile(report["profile"], projection)
         if "application_checks" in report:
             items = report["application_checks"]
             if not isinstance(items, list) or len(items) > 5000:
@@ -455,6 +583,11 @@ def encode(projection):
 
 
 def _open_directory(directory):
+    """The directory must be private to the controller user and the viewer group.
+
+    Owner: the current user. Mode: no group write and no access for others
+    (for example 0750 or 2750), so only the viewer's group can read reports.
+    """
     path = Path(directory)
     if not path.is_absolute() or os.path.realpath(path) != str(path):
         raise Refused("unsafe_directory")
@@ -463,26 +596,55 @@ def _open_directory(directory):
     except OSError:
         raise Refused("unsafe_directory") from None
     info = os.fstat(fd)
-    if info.st_uid != os.getuid() or info.st_mode & 0o022:
+    if info.st_uid != os.getuid() or info.st_mode & 0o027:
         os.close(fd)
         raise Refused("unsafe_directory")
     return fd
 
 
 def _read_existing(fd, name):
-    try:
-        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    except OSError:
-        raise Refused("conflict") from None
-    with os.fdopen(handle, "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_OUTPUT_BYTES:
-            raise Refused("conflict")
-        return stream.read(MAX_OUTPUT_BYTES + 1)
+    # A concurrent writer holds a second link (its temporary name) for a moment
+    # between link() and unlink(); wait for it instead of reporting a conflict.
+    for _ in range(50):
+        try:
+            handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        except OSError:
+            raise Refused("conflict") from None
+        with os.fdopen(handle, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_OUTPUT_BYTES or info.st_uid != os.getuid():
+                raise Refused("conflict")
+            if info.st_nlink == 1:
+                if stat.S_IMODE(info.st_mode) != FILE_MODE:
+                    raise Refused("unsafe_file")
+                return stream.read(MAX_OUTPUT_BYTES + 1)
+        time.sleep(0.02)
+    raise Refused("conflict")
+
+
+def _remove_stale(fd, report_id):
+    """Remove temporary files left by an interrupted publication of this ID."""
+    prefix = "." + report_id + "."
+    for name in os.listdir(fd):
+        if name.startswith(prefix) and name.endswith(".tmp"):
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                # Only files old enough to belong to an interrupted run; a
+                # concurrent writer's fresh temporary file is left alone.
+                if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                        and time.time() - info.st_mtime > STALE_SECONDS):
+                    os.unlink(name, dir_fd=fd)
+            except FileNotFoundError:
+                pass
 
 
 def write(directory, report_id, data):
-    """Atomically create ``<report_id>.json``; identical content is a no-op."""
+    """Atomically create ``<report_id>.json``; identical content is a no-op.
+
+    Safe for concurrent writers: the final name is created with link(), which
+    never replaces an existing file, so exactly one writer publishes and the
+    others see identical content ("unchanged") or a conflict.
+    """
     if not isinstance(report_id, str) or not REPORT_ID.fullmatch(report_id):
         raise Refused("invalid_id")
     if len(data) > MAX_OUTPUT_BYTES:
@@ -500,16 +662,15 @@ def write(directory, report_id, data):
             if _read_existing(fd, name) == data:
                 return "unchanged"
             raise Refused("conflict")
-        handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+        _remove_stale(fd, report_id)
         try:
+            handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
             with os.fdopen(handle, "wb") as stream:
                 stream.write(data)
                 stream.flush()
                 os.fchmod(stream.fileno(), FILE_MODE)
                 os.fsync(stream.fileno())
             try:
-                # link() never replaces an existing name, so a concurrent
-                # publication of the same ID cannot be overwritten.
                 os.link(temp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
             except FileExistsError:
                 if _read_existing(fd, name) == data:
@@ -517,10 +678,12 @@ def write(directory, report_id, data):
                 raise Refused("conflict") from None
             os.fsync(fd)
             return "published"
+        except OSError:
+            raise Refused("io_error") from None
         finally:
             try:
                 os.unlink(temp, dir_fd=fd)
-            except FileNotFoundError:
+            except OSError:
                 pass
     finally:
         os.close(fd)
@@ -564,10 +727,10 @@ def _private_json(path):
     with os.fdopen(handle, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 4096):
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 65536):
             raise Refused("invalid_config")
         try:
-            return json.loads(stream.read(4097).decode("utf-8"))
+            return json.loads(stream.read(65537).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise Refused("invalid_config") from None
 
@@ -594,29 +757,97 @@ def configured_directory(store):
     return directory
 
 
-def after_save(store, report):
-    """Hook for ``Store.save_report``. Never raises and never changes ``report``."""
+# Refusals worth retrying later: the destination, not the report, was the problem.
+TRANSIENT = frozenset(("unsafe_directory", "io_error", "internal_error", "invalid_config"))
+MAX_PENDING = 200
+
+
+def _attempt(store, directory, report=None, report_id=None):
     try:
-        directory = configured_directory(store)
-        if directory is None:
-            return "disabled"
-        result = publish(report, directory)
+        if report is not None:
+            return publish(report, directory)
+        return publish_file(Path(store.history) / (report_id + ".json"), directory)
     except Refused as exc:
-        result = "refused:" + exc.code
+        return "refused:" + exc.code
     except Exception:  # noqa: BLE001 - publication must never block the report or e-mail
-        result = "refused:internal_error"
-    report_id = report.get("report_id") if isinstance(report, dict) else None
+        return "refused:internal_error"
+
+
+def _log(result, report_id):
     if result.startswith("refused:"):
         LOG.warning("Report publication refused (%s) for %s", result[8:],
                     report_id if isinstance(report_id, str) and REPORT_ID.fullmatch(report_id) else "unknown report")
-    _record_status(store, report_id, result)
-    return result
 
 
-def _record_status(store, report_id, result):
-    """Keep the last outcome privately for the operations CLI (stage 11)."""
+def after_save(store, report):
+    """Hook for ``Store.save_report``. Never raises and never changes ``report``.
+
+    A publication that failed for a transient reason (directory missing or
+    unsafe, I/O error) is queued and retried after the next saved report, or
+    with ``retry_pending``. Reports refused for their content are not retried.
+    """
+    report_id = report.get("report_id") if isinstance(report, dict) else None
+    try:
+        try:
+            directory = configured_directory(store)
+        except Refused as exc:
+            directory, result = None, "refused:" + exc.code
+        else:
+            if directory is None:
+                return "disabled"
+            result = _attempt(store, directory, report=report)
+        _log(result, report_id)
+        pending = _load_pending(store)
+        if result.startswith("refused:") and result[8:] in TRANSIENT and _valid_id(report_id):
+            pending.append(report_id)
+        elif directory is not None and result in ("published", "unchanged"):
+            pending = _retry(store, directory, pending)
+        _record_status(store, report_id, result, pending)
+        return result
+    except Exception:  # noqa: BLE001
+        return "refused:internal_error"
+
+
+def retry_pending(store):
+    """Retry queued publications (for the operations CLI, stage 11)."""
+    directory = configured_directory(store)
+    if directory is None:
+        return []
+    pending = _retry(store, directory, _load_pending(store))
+    _record_status(store, None, "retried", pending)
+    return pending
+
+
+def _retry(store, directory, pending):
+    remaining = []
+    for report_id in pending:
+        result = _attempt(store, directory, report_id=report_id)
+        _log(result, report_id)
+        if result.startswith("refused:") and result[8:] in TRANSIENT:
+            remaining.append(report_id)
+    return remaining
+
+
+def _valid_id(value):
+    return isinstance(value, str) and REPORT_ID.fullmatch(value) is not None
+
+
+def _load_pending(store):
+    try:
+        status = _private_json(Path(store.base) / STATUS_NAME)
+    except (OSError, Refused, ValueError):
+        return []
+    items = status.get("pending") if isinstance(status, dict) else None
+    if not isinstance(items, list):
+        return []
+    return list(dict.fromkeys(x for x in items if _valid_id(x)))[-MAX_PENDING:]
+
+
+def _record_status(store, report_id, result, pending):
+    """Keep the last outcome and the retry queue privately (mode 0600)."""
     status = {"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "result": result,
-              "report_id": report_id if isinstance(report_id, str) and REPORT_ID.fullmatch(report_id) else None}
+              "report_id": report_id if _valid_id(report_id) else None,
+              "pending": list(dict.fromkeys(pending))[-MAX_PENDING:]}
     temp = Path(store.base) / (".publish-status." + secrets.token_hex(8))
     try:
         handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

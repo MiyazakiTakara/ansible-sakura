@@ -1,6 +1,8 @@
 """Stage 1 (issue #41): allow-listed, opt-in publication for the report viewer."""
+import ast
 import copy
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import stat
@@ -15,6 +17,8 @@ from sakura_report_rules import assessment
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "design" / "sakura-reports" / "fixtures" / "reports"
+SCALE = ROOT / "design" / "sakura-reports" / "fixtures" / "scale"
+NOTHING_WITHHELD = {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0, "titles": 0, "recommendations": 0}
 SECRET = "SyntheticSecret-7f3a"
 
 
@@ -53,14 +57,16 @@ class PublicationDirectory(unittest.TestCase):
 
 class CompatibilityTests(PublicationDirectory):
     def test_every_synthetic_fixture_publishes_without_withholding(self):
-        files = sorted(FIXTURES.glob("*.json"))
-        self.assertEqual(len(files), 37)
+        files = sorted(FIXTURES.glob("*.json")) + sorted(SCALE.glob("*.json"))
+        self.assertEqual(len(files), 39)
         for path in files:
             with self.subTest(path.name):
                 self.assertEqual(publish.publish_file(path, self.dir), "published")
                 source = json.loads(path.read_text())
                 out = json.loads(self.published(path.stem))
-                self.assertEqual(out["withheld"], {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0})
+                # One synthetic gate note is not a message the runner writes, so it is withheld.
+                notes = 1 if path.stem == "20261210T210650-e57b93f3cfc7" else 0
+                self.assertEqual(out["withheld"], {**NOTHING_WITHHELD, "notes": notes})
                 self.assertNotIn("delivery", out)
                 self.assertEqual(len(out["runs"]), len(source["runs"]))
                 for a, b in zip(out["runs"], source["runs"]):
@@ -153,7 +159,7 @@ class IsolationTests(PublicationDirectory):
         out = json.loads(self.published())
         self.assertEqual(out["runs"][0]["events"][1], {"type": "withheld"})
         self.assertEqual(out["runs"][0]["events"][3], {"type": "failure", "host": "node", "ignored": False})
-        self.assertEqual(out["runs"][0]["note"], "Details withheld.")
+        self.assertEqual(out["runs"][0]["note"], publish.NOTE_WITHHELD)
         self.assert_absent(SECRET, "inventory", "10.0.0.5", "stdout", "/home/admin", "fingerprint")
 
     def test_hostile_host_and_application_notes_are_withheld(self):
@@ -166,7 +172,7 @@ class IsolationTests(PublicationDirectory):
         out = json.loads(self.published())
         self.assertEqual(out["runs"][0]["events"][-1], {"type": "withheld"})
         self.assertEqual(out["application_checks"][0]["metrics"], {})
-        self.assertEqual(out["application_checks"][0]["note"], "Details withheld.")
+        self.assertEqual(out["application_checks"][0]["note"], publish.NOTE_WITHHELD)
         self.assert_absent(SECRET, "<script>", "etc/passwd")
 
 
@@ -240,9 +246,12 @@ class RefusalTests(PublicationDirectory):
                 with self.assertRaises(publish.Refused) as ctx:
                     publish.publish(r, directory)
                 self.assertEqual(ctx.exception.code, "unsafe_directory")
-        os.chmod(self.dir, 0o777)
-        with self.assertRaises(publish.Refused):
-            publish.publish(r, self.dir)
+        for mode in (0o777, 0o770, 0o755, 0o751):
+            with self.subTest(oct(mode)):
+                os.chmod(self.dir, mode)
+                with self.assertRaises(publish.Refused) as ctx:
+                    publish.publish(r, self.dir)
+                self.assertEqual(ctx.exception.code, "unsafe_directory")
         os.chmod(self.dir, 0o750)
         outside = self.dir.parent / "outside.json"
         outside.write_text("{}")
@@ -267,6 +276,183 @@ class RefusalTests(PublicationDirectory):
         self.assertEqual(names, ["20261214T070005-0123456789ab.json"])  # no temporary file left
         mode = stat.S_IMODE((self.dir / names[0]).stat().st_mode)
         self.assertEqual(mode, 0o640)
+
+
+class ScaleTests(PublicationDirectory):
+    def test_both_40_host_reports_publish_completely(self):
+        files = sorted(SCALE.glob("*.json"))
+        self.assertEqual([p.stem for p in files], ["20261213T210450-acabd8b6fdbe", "20261214T041831-d8bf9711699c"])
+        for path in files:
+            with self.subTest(path.name):
+                source = json.loads(path.read_text())
+                self.assertEqual(len(source["profile"]["expected_hosts"]), 40)
+                self.assertEqual(publish.publish_file(path, self.dir), "published")
+                out = json.loads(self.published(path.stem))
+                self.assertEqual(out["withheld"], NOTHING_WITHHELD)
+                self.assertEqual(out["assessment"], source["assessment"])
+                for a, b in zip(out["runs"], source["runs"]):
+                    measured = [e for e in b["events"] if e["type"] == "operations"]
+                    self.assertEqual([e for e in a["events"] if e["type"] == "operations"], measured)
+                hosts = {e["host"] for r in out["runs"] for e in r["events"] if "host" in e}
+                self.assertEqual(len(hosts), 40)
+                self.assertLess(len(self.published(path.stem)), publish.MAX_OUTPUT_BYTES)
+
+
+class FreeTextTests(PublicationDirectory):
+    """Character validation alone is not enough for free text (stage 1 review)."""
+
+    def assert_absent(self, *needles):
+        data = self.published().decode("utf-8")
+        for needle in needles:
+            self.assertNotIn(needle, data)
+
+    def test_exception_text_in_notes_is_withheld_even_with_safe_characters(self):
+        for note in ("Unsafe file permissions or links: /etc/sakura/vault.key",
+                     "Invalid target webprod01 password Hunter2Hunter2",
+                     "Configure a dedicated unattended SSH key.",
+                     "Execution failed for db-01 with token abc"):
+            with self.subTest(note):
+                r = report(run("oom-audyt.yml", OOM, note=note))
+                publish.publish(r, self.dir)
+                out = json.loads(self.published())
+                self.assertEqual(out["runs"][0]["note"], publish.NOTE_WITHHELD)
+                self.assertEqual(out["withheld"]["notes"], 1)
+                (self.dir / (r["report_id"] + ".json")).unlink()
+
+    def test_runner_notes_and_combinations_are_kept(self):
+        for note in ("Job timed out or was interrupted. Report measurement contract rejected 2 event(s).",
+                     "Unable to run: OSError", "Missing required settings: sakura_moodle_url, sakura_moodle_cron_max_age"):
+            self.assertTrue(publish.NOTE.fullmatch(note), note)
+
+    def test_every_note_written_by_the_runner_is_publishable(self):
+        sources = ["sakura_console.py", "sakura_playbooks.py", "sakura_report_profiles.py",
+                   "sakura_maintenance_gate.py"]
+        found = set()
+        for name in sources:
+            tree = ast.parse((ROOT / name).read_text())
+            for node in ast.walk(tree):
+                values = []
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) in (
+                        "unexecuted", "record"):
+                    values = node.args[1:] if getattr(node.func, "id", None) == "unexecuted" else node.args[4:5]
+                elif isinstance(node, ast.Dict):
+                    values = [v for k, v in zip(node.keys, node.values)
+                              if isinstance(k, ast.Constant) and k.value == "note"]
+                elif isinstance(node, ast.Assign) and any(
+                        (isinstance(t, ast.Name) and t.id in ("stop", "note")) or
+                        (isinstance(t, ast.Subscript) and getattr(t.slice, "value", None) in ("note",)) or
+                        (isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name) and t.value.id == "problems")
+                        for t in node.targets):
+                    values = [node.value]
+                for value in values:
+                    if isinstance(value, ast.IfExp):
+                        value = [value.body, value.orelse]
+                    for v in value if isinstance(value, list) else [value]:
+                        if isinstance(v, ast.Constant) and isinstance(v.value, str) and v.value:
+                            found.add(v.value)
+                        elif isinstance(v, ast.BinOp) and isinstance(v.left, ast.Constant):
+                            found.add(v.left.value)
+        found.discard("Untrusted detail")
+        self.assertGreaterEqual(len(found), 20)
+        # Concatenated messages end with an exception class or setting names.
+        missing = sorted(n for n in found if not any(
+            publish.NOTE.fullmatch(n + tail) for tail in ("", "OSError", "sakura_setting")))
+        self.assertEqual(missing, [])
+
+    def test_recommendations_must_be_known_rule_texts(self):
+        r = report(run("oom-audyt.yml", {"OOM kills last 24h": 2, "Victims": ["demo"]}, "WARNING"))
+        r["assessment"]["findings"][0]["recommendation"] = "Rotate the key AKIAABCDEFGHIJKLMNOP now."
+        publish.publish(r, self.dir)
+        out = json.loads(self.published())
+        self.assertEqual(out["assessment"]["findings"][0]["recommendation"], publish.RECOMMENDATION_WITHHELD)
+        self.assertEqual(out["withheld"]["recommendations"], 1)
+        self.assert_absent("AKIA")
+
+    def test_current_rules_texts_are_all_in_the_catalogue(self):
+        tree = ast.parse((ROOT / "sakura_report_rules.py").read_text())
+        texts = {a.value for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and getattr(node.func, "id", None) in ("add", "measure", "above")
+                 for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str) and " " in a.value}
+        self.assertTrue(texts)
+        self.assertEqual(texts - publish.RECOMMENDATIONS, set())
+
+    def test_credential_shaped_titles_are_replaced(self):
+        for title in ("Nightly password=Hunter2", "Deploy ghp_" + "a1" * 12, "Backup -----BEGIN KEY",
+                      "Sync https://svc:pa55@example.org", "Token X9kLmQ2vR7tY4wZ8nB3cD6fG"):
+            with self.subTest(title):
+                r = report(run("oom-audyt.yml", OOM))
+                r["title"] = title
+                publish.publish(r, self.dir)
+                out = json.loads(self.published())
+                self.assertEqual(out["title"], publish.TITLE_FALLBACK)
+                self.assertEqual(out["withheld"]["titles"], 1)
+                (self.dir / (r["report_id"] + ".json")).unlink()
+        for title in ("Daily report", "Weekly security review", "aktualizacje-pakiety.yml | Run report",
+                      "Comprehensive diagnostics (web-01 group)"):
+            self.assertFalse(publish.secret_like(title), title)
+
+    def test_credential_shaped_value_in_a_registered_text_field_is_withheld(self):
+        metrics = {"Mode": "Verify", "Result": "Archive verified", "Archive": "token: X9kLmQ2vR7tY4wZ8",
+                   "Archive bytes": 1, "SHA256 verification": "OK", "Archive structure": "Readable",
+                   "Restore test": "Not performed"}
+        r = report(run("backup-weryfikacja.yml", metrics))
+        publish.publish(r, self.dir)
+        event = json.loads(self.published())["runs"][0]["events"][0]
+        self.assertEqual(event["withheld"], "suspected_secret")
+        self.assert_absent("X9kLmQ2vR7tY4wZ8", "Archive verified")
+
+
+def _publish_same(args):
+    report_json, directory = args
+    try:
+        return publish.publish(json.loads(report_json), directory)
+    except publish.Refused as exc:
+        return "refused:" + exc.code
+
+
+class ConcurrencyAndRetryTests(PublicationDirectory):
+    def test_concurrent_publication_of_one_report_publishes_exactly_once(self):
+        r = json.dumps(report(run("oom-audyt.yml", OOM)))
+        with multiprocessing.get_context("fork").Pool(8) as pool:
+            results = pool.map(_publish_same, [(r, str(self.dir))] * 24)
+        self.assertEqual(results.count("published"), 1)
+        self.assertEqual(results.count("unchanged"), 23)
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["20261214T070005-0123456789ab.json"])
+        json.loads(self.published())
+
+    def test_concurrent_conflicting_publications_keep_one_complete_file(self):
+        a = json.dumps(report(run("oom-audyt.yml", OOM)))
+        b = json.dumps(report(run("oom-audyt.yml", {"OOM kills last 24h": 1, "Victims": ["x"]}, "WARNING")))
+        with multiprocessing.get_context("fork").Pool(8) as pool:
+            results = pool.map(_publish_same, [(a, str(self.dir)), (b, str(self.dir))] * 8)
+        self.assertEqual(results.count("published"), 1)
+        self.assertEqual(results.count("published") + results.count("unchanged") + results.count("refused:conflict"), 16)
+        self.assertIn(self.published(), (publish.encode(publish.project(json.loads(a), json.loads(a)["report_id"])),
+                                         publish.encode(publish.project(json.loads(b), json.loads(b)["report_id"]))))
+
+    def test_interrupted_publication_leaves_no_partial_file_and_is_cleaned(self):
+        r = report(run("oom-audyt.yml", OOM))
+        stale = self.dir / ("." + r["report_id"] + ".deadbeefdeadbeef.tmp")
+        stale.write_text('{"partial":')
+        fresh = self.dir / ("." + r["report_id"] + ".0123456789abcdef.tmp")
+        fresh.write_text('{"in progress":')
+        os.utime(stale, (0, 0))
+        with patch("sakura_report_publish.os.link", side_effect=OSError("disk full")):
+            with self.assertRaises(publish.Refused) as ctx:
+                publish.publish(r, self.dir)
+        self.assertEqual(ctx.exception.code, "io_error")
+        # The stale and the new temporary file are removed; a concurrent writer's fresh one is kept.
+        self.assertEqual(list(self.dir.iterdir()), [fresh])
+        fresh.unlink()
+        self.assertEqual(publish.publish(r, self.dir), "published")
+
+    def test_existing_file_with_wrong_mode_is_reported(self):
+        r = report(run("oom-audyt.yml", OOM))
+        publish.publish(r, self.dir)
+        os.chmod(self.dir / (r["report_id"] + ".json"), 0o644)
+        with self.assertRaises(publish.Refused) as ctx:
+            publish.publish(r, self.dir)
+        self.assertEqual(ctx.exception.code, "unsafe_file")
 
 
 class OptInTests(unittest.TestCase):
@@ -334,6 +520,84 @@ class OptInTests(unittest.TestCase):
         self.assertIn(b"Synthetic", data)
         self.assertIn("unsafe_directory", logs.output[0])
         self.assertNotIn(str(self.root), logs.output[0])
+
+    def synthetic(self, title="Synthetic"):
+        return {"title": title, "target": "node", "started": "2026-12-14T07:00:00+00:00",
+                "finished": "2026-12-14T07:00:05+00:00", "runs": [run("oom-audyt.yml", OOM)],
+                "status": "OK", "delivery": {"status": "Nie wysłano"}}
+
+    def status(self):
+        return json.loads((self.store.base / publish.STATUS_NAME).read_text())
+
+    def test_failed_publication_is_queued_and_retried_later(self):
+        target = Path(self.tmp.name).resolve() / "published"
+        self.configure(target)
+        with self.assertLogs("sakura.reports.publish", "WARNING"):
+            self.saved(self.synthetic(), {"smtp_host": ""})
+        first, = self.store.reports()
+        self.assertEqual(self.status()["pending"], [first.stem])
+        self.assertEqual(stat.S_IMODE((self.store.base / publish.STATUS_NAME).stat().st_mode), 0o600)
+        target.mkdir(mode=0o750)
+        r = self.synthetic()
+        with patch("sakura_console.uuid.uuid4") as uid, patch.object(Store, "deliver"):
+            uid.return_value.hex = "ffffffffffff" + "0" * 20
+            self.store.save_report(r, {"smtp_host": ""})
+        self.assertEqual(sorted(p.name for p in target.iterdir()),
+                         sorted(p.name for p in self.store.reports()))
+        self.assertEqual(self.status()["pending"], [])
+        self.assertEqual(publish.retry_pending(self.store), [])
+
+    def test_retry_pending_without_a_new_report(self):
+        target = Path(self.tmp.name).resolve() / "published"
+        self.configure(target)
+        with self.assertLogs("sakura.reports.publish", "WARNING"):
+            self.saved(self.synthetic(), {"smtp_host": ""})
+        with self.assertLogs("sakura.reports.publish", "WARNING"):
+            self.assertEqual(len(publish.retry_pending(self.store)), 1)  # still missing: kept
+        target.mkdir(mode=0o750)
+        self.assertEqual(publish.retry_pending(self.store), [])
+        self.assertEqual(len(list(target.iterdir())), 1)
+
+    def test_content_refusals_are_not_retried(self):
+        target = Path(self.tmp.name).resolve() / "published"
+        target.mkdir(mode=0o750)
+        self.configure(target)
+        bad = {"report_id": "20261214T070005-0123456789ab", "title": "x", "status": "MAYBE", "runs": []}
+        with self.assertLogs("sakura.reports.publish", "WARNING"):
+            self.assertEqual(publish.after_save(self.store, bad), "refused:malformed")
+        self.assertEqual(self.status()["pending"], [])
+
+    def test_failed_publication_leaves_report_and_mail_identical_to_disabled(self):
+        disabled, deliver_off = self.saved(self.synthetic(), {"smtp_host": "mail"})
+        report_off = deliver_off.call_args.args[1]
+        failures = {
+            "missing directory": lambda: self.configure(self.root / "missing"),
+            "unsafe configuration": lambda: (self.store.base / publish.CONFIG_NAME).write_text("{}"),
+        }
+        for name, setup in failures.items():
+            with self.subTest(name):
+                for path in self.store.reports():
+                    path.unlink()
+                setup()
+                with self.assertLogs("sakura.reports.publish", "WARNING"):
+                    data, deliver = self.saved(self.synthetic(), {"smtp_host": "mail"})
+                self.assertEqual(data, disabled)
+                self.assertEqual(deliver.call_args.args[1], report_off)
+                self.assertEqual(deliver.call_args.args[2], {"smtp_host": "mail"})
+        for path in self.store.reports():
+            path.unlink()
+        target = Path(self.tmp.name).resolve() / "published"
+        target.mkdir(mode=0o750)
+        self.configure(target)
+        (self.store.base / publish.STATUS_NAME).unlink()
+        (self.store.base / publish.STATUS_NAME).mkdir()  # the status file cannot be written either
+        with patch("sakura_report_publish.os.link", side_effect=OSError("disk full")), \
+                self.assertLogs("sakura.reports.publish", "WARNING") as logs:
+            data, deliver = self.saved(self.synthetic(), {"smtp_host": "mail"})
+        self.assertEqual(data, disabled)
+        self.assertEqual(deliver.call_args.args[1], report_off)
+        self.assertIn("io_error", logs.output[0])
+        self.assertNotIn("disk full", "".join(logs.output))
 
     def test_internal_error_is_contained(self):
         target = Path(self.tmp.name).resolve() / "published"
