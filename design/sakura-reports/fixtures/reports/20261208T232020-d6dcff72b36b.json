@@ -1,0 +1,190 @@
+{
+  "title": "Backup verification",
+  "target": "linux",
+  "started": "2026-12-08T23:20:00+00:00",
+  "runs": [
+    {
+      "task": "backup-weryfikacja.yml",
+      "playbook": "backup-weryfikacja.yml",
+      "started": "2026-12-08T23:20:00+00:00",
+      "finished": "2026-12-08T23:20:10+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "db-01",
+          "status": "OK",
+          "metrics": {
+            "Mode": "Verify",
+            "Result": "Archive verified",
+            "Archive": "config-20261208T2300.tar.gz",
+            "Archive bytes": 47920113,
+            "SHA256 verification": "OK",
+            "Archive structure": "Readable",
+            "Restore test": "Not performed"
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "db-01",
+      "expected_hosts": [
+        "db-01"
+      ],
+      "run_id": "run-0001"
+    },
+    {
+      "task": "backup-weryfikacja.yml",
+      "playbook": "backup-weryfikacja.yml",
+      "started": "2026-12-08T23:20:10+00:00",
+      "finished": "2026-12-08T23:20:20+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "mail-01",
+          "status": "ERROR",
+          "metrics": {
+            "Mode": "Verify",
+            "Result": "Checksum mismatch",
+            "Archive": "config-20261208T2300.tar.gz",
+            "Archive bytes": 1022,
+            "SHA256 verification": "Mismatch",
+            "Archive structure": "Not checked",
+            "Restore test": "Not performed"
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "mail-01",
+      "expected_hosts": [
+        "mail-01"
+      ],
+      "run_id": "run-0002"
+    }
+  ],
+  "status": "BŁĄD",
+  "profile": {
+    "id": "backup",
+    "version": 1,
+    "title": "Backup verification",
+    "target": "linux",
+    "expected_hosts": [
+      "db-01",
+      "mail-01"
+    ],
+    "checks": [
+      "backup-weryfikacja.yml"
+    ],
+    "entries": [
+      {
+        "check": "backup-weryfikacja.yml",
+        "target": "linux",
+        "expected_hosts": [
+          "db-01",
+          "mail-01"
+        ]
+      }
+    ],
+    "skipped": [],
+    "uncovered_hosts": [],
+    "refreshes_apt_metadata": false
+  },
+  "delivery": {
+    "status": "Nie wysłano"
+  },
+  "finished": "2026-12-08T23:20:20+00:00",
+  "schema_version": 2,
+  "report_id": "20261208T232020-d6dcff72b36b",
+  "assessment": {
+    "rules_version": 3,
+    "checks": [
+      {
+        "run_id": "run-0001",
+        "check": "backup-weryfikacja.yml",
+        "host": "db-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "backup-weryfikacja.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "ERROR"
+      }
+    ],
+    "findings": [
+      {
+        "run_id": "run-0001",
+        "check": "backup-weryfikacja.yml",
+        "host": "db-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "backup.restore_unverified",
+        "severity": "info",
+        "recommendation": "Arrange an isolated restore test; checksum verification alone does not prove recoverability.",
+        "metric": "Restore test"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "backup-weryfikacja.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "backup.restore_unverified",
+        "severity": "info",
+        "recommendation": "Arrange an isolated restore test; checksum verification alone does not prove recoverability.",
+        "metric": "Restore test"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "backup-weryfikacja.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "event_index": 0,
+        "rule_id": "check.error",
+        "severity": "high",
+        "recommendation": "Review the failed diagnostic and its recorded evidence."
+      }
+    ],
+    "severity_counts": {
+      "critical": 0,
+      "high": 1,
+      "medium": 0,
+      "low": 0,
+      "info": 2
+    }
+  }
+}

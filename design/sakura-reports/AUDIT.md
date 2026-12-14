@@ -1,0 +1,123 @@
+# Sakura Reports prototype: UX, accessibility and readability audit
+
+Date: 2026-12-14. Scope: `prototype/` on the synthetic fixtures, Chromium
+(Playwright) at 1440, 390 and 320 px, light and dark theme.
+
+## Method
+
+| Check | Tool | Coverage |
+|---|---|---|
+| Automated accessibility | axe-core 4, rule sets `wcag2a`, `wcag2aa`, `wcag21aa`, `best-practice`, all `<details>` opened before scanning | 15 screens × 2 themes × 3 widths = 90 scans |
+| Reflow and overflow | `scrollWidth` vs viewport | the same 90 page loads |
+| Contrast of design tokens | antislop `contrast-check.py` (WCAG 2.x formula) | 27 token pairs, both themes |
+| Interaction | scripted click-through (`tools/clickthrough.js`) | 31 behaviours, keyboard included |
+| Runtime errors | `pageerror` and console listeners | every scripted page |
+| Visual review | full-page screenshots, read one by one | all report variants, both themes, mobile |
+| Data honesty | fixtures built with the repository's own validator and rules v3 | 36 reports |
+
+## Results
+
+**axe-core: 0 violations** after fixes (90 scans). **Overflow: none** at 1440,
+390 and 320 px. **Runtime errors: none.** **Click-through: 31/31 pass.**
+
+### Contrast (computed, not estimated)
+
+| Pair | Light | Dark |
+|---|---|---|
+| ink on page | 13.81 | 15.44 |
+| secondary text on surface | 7.39 | 7.60 |
+| accent text / button | 7.70 | 7.37 (button text 7.54) |
+| OK tag | 6.96 | 7.94 |
+| Warning tag | 6.49 | 8.96 |
+| Error tag | 6.86 | 7.52 |
+| Unknown tag | 7.69 | 7.63 |
+| Not applicable tag | 6.26 | 6.58 |
+| severity high / medium text on surface | 7.17 / 5.93 | 8.28 / 10.66 |
+
+Decorative rules (`line`, `line-strong`) are below 3:1 by design; every
+control boundary uses the separate `control` token (3:1).
+
+### Click-through evidence
+
+```
+PASS  Deep link without session redirects to sign-in with next
+PASS  Sign-in names the report it will open
+PASS  Empty local form shows field errors
+PASS  Focus moves to first invalid field
+PASS  Wrong password shows generic sign-in error, next kept
+PASS  Local sign-in returns to the exact report
+PASS  Sign out ends session and shows notice
+PASS  External or malformed next is replaced by /reports
+PASS  Theme toggle switches theme and keeps focus on toggle
+PASS  List shows 15 rows on page 1
+PASS  Pagination Next opens page 2
+PASS  Status filter keeps only Error rows
+PASS  Clear filters resets the list
+PASS  Search filters by host and keeps focus in the field
+PASS  No-match state explains and offers Clear filters
+PASS  Order Oldest first puts the legacy report first
+PASS  Clicking anywhere on a row opens the report
+PASS  Unchecking Medium hides medium findings (16 -> 10)
+PASS  Host filter keeps only findings for that host
+PASS  Enter on a finding expands affected items
+PASS  View measurement opens the check and highlights the row
+PASS  Matrix cell jumps to its measurement
+PASS  Section index scrolls to Coverage
+PASS  Only checks with problems hides clean checks (22 -> 12)
+PASS  Check summary toggles its details
+PASS  Expired report shows 410 page
+PASS  Invalid report shows validation page
+PASS  Path-like report ID is treated as not found
+PASS  First Tab reaches Skip to content
+PASS  Skip link moves focus to main
+PASS  No JavaScript errors during click-through
+```
+
+## Problems found and fixed during the audit
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| F1 | Check panels grew to the width of their widest table: 130 px horizontal scroll on mobile (maintenance, timed-out report) | High | `grid-template-columns: minmax(0, 1fr)` on the check body |
+| F2 | Wide tables scrollable but not reachable by keyboard (axe `scrollable-region-focusable`) | High | Table containers focusable |
+| F3 | Pager overflowed by 1 px at 320 px | Medium | Pager wraps |
+| F4 | Heading order skipped a level in Execution | Medium | Correct heading level |
+| F5 | Verdict band and Coverage section both exposed as "Coverage" landmarks | Medium | Verdict cells are groups, not landmarks |
+| F6 | Matrix glyphs inherited link colour, so all states looked the same; legend glyphs invisible | High | Status colour on cells and legend |
+| F7 | Severity filter chips drew nested borders | Medium | Child selector |
+| F8 | "Not applicable (nothing configured to check)" stated a reason the report does not contain | High (honesty) | "Reported as not applicable" |
+| F9 | Heartbeat value shown as a bare number (5820) | Medium | Shown as age (1.6 h) with limit |
+| F10 | Generic fallback findings ("Check reported an error") listed before concrete risks | Medium | Order: execution failures, concrete risks, fallbacks |
+| F11 | Expired certificate titled "Certificate expiring" | Medium | "Certificate expired" for the critical case |
+| F12 | Five application checks with zero applicable hosts took five panels | Low | One sentence per area, details under Coverage |
+| F13 | "Not recorded" and "Not applicable" merged in the coverage bar | Medium | Separate segments and explanation in the check |
+| F14 | Findings as separate cards produced a long, airy page | Medium | One ruled list |
+
+## Open issues (not fixed, for decision)
+
+| # | Issue | Impact | Proposal |
+|---|---|---|---|
+| O1 | On phones the four list filters fill the first screen | Medium | Collapse filters behind a "Filters" disclosure below 720 px |
+| O2 | The host × check matrix with 27 checks scrolls sideways on phones | Low | Acceptable (sticky host column); alternatively a per-host list on phones |
+| O3 | Comprehensive reports have a long Execution table (24 runs) | Low | Collapse after 10 rows |
+| O4 | Prototype renders in the browser; without JavaScript nothing shows | High for production | Server-side rendering (decision D9) |
+| O5 | Not tested with NVDA/VoiceOver or on a physical phone | Medium | Part of implementation acceptance |
+| O6 | Thresholds are a UI-side table keyed by rules version | Medium | Store them additively in the assessment (D7) |
+
+## Anti-slop delivery gate (antislop, mode: during)
+
+Hard gate: no em dashes in written copy; no overflow at 320/390 px; no
+invented statistics (every number is a fixture value produced by the
+repository's code, and fixtures are labelled synthetic); no testimonials or
+people; no logo created (wordmark is text); no navigation to missing pages
+(top bar has only Reports, theme and sign-out); all text ≥ 4.5:1; every
+control does something (31-step click-through); empty, loading and error
+states exist for list and report; keyboard and focus verified; both themes
+audited; no claims about security or compliance. PASS.
+
+Purpose gate: no gradients, glow or glass; icons are product-specific glyphs
+for measurement states; monospace limited to identifiers; no badges without a
+state; one shadow (sign-in card, the only floating element). PASS.
+
+Liveliness: dials declared (1/2/1); one focal point per screen (verdict band,
+sign-in card, list table); one accent (plum); identity motif (severity
+meter). PASS.

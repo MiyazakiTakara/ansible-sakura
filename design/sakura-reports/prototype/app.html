@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sakura Reports</title>
+<script>
+  /* Apply the saved or system theme before first paint. */
+  (function () {
+    var t = localStorage.getItem("sakura.theme");
+    if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    var q = new URLSearchParams(location.search).get("theme");
+    if (q === "light" || q === "dark") t = q;
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app"><noscript><p style="padding:24px">The prototype needs JavaScript. The production viewer renders on the server.</p></noscript></div>
+<script src="data/fixtures.js"></script>
+<script src="js/core.js"></script>
+<script src="js/checks.js"></script>
+<script src="js/views.js"></script>
+</body>
+</html>

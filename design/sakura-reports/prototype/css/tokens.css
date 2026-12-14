@@ -1,0 +1,128 @@
+/* Sakura Reports design tokens. See ../../DESIGN.md for the reasoning. */
+
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
+  src: url(../fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
+  src: url(../fonts/ibm-plex-sans-latin-ext-400-normal.woff2) format("woff2");
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
+  src: url(../fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+2212; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
+  src: url(../fonts/ibm-plex-sans-latin-ext-500-normal.woff2) format("woff2");
+  unicode-range: U+0100-02AF, U+1E00-1EFF; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
+  src: url(../fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+2212; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
+  src: url(../fonts/ibm-plex-sans-latin-ext-600-normal.woff2) format("woff2");
+  unicode-range: U+0100-02AF, U+1E00-1EFF; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap;
+  src: url(../fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap;
+  src: url(../fonts/ibm-plex-mono-latin-ext-400-normal.woff2) format("woff2");
+  unicode-range: U+0100-02AF, U+1E00-1EFF; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap;
+  src: url(../fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F; }
+
+:root {
+  color-scheme: light;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* type scale (px), 1.2 ratio around a 15px data base */
+  --t-xs: 0.8125rem;  /* 13 meta, table captions */
+  --t-sm: 0.875rem;   /* 14 tables */
+  --t-md: 0.9375rem;  /* 15 body */
+  --t-lg: 1.125rem;   /* 18 section titles */
+  --t-xl: 1.5rem;     /* 24 page titles */
+  --t-2xl: 2rem;      /* 32 verdict numerals */
+
+  /* spacing scale */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
+  --radius-s: 3px;   /* tags, inputs */
+  --radius-m: 6px;   /* panels */
+  --measure: 72ch;
+  --page-max: 1280px;
+
+  /* neutrals (mauve-grey lineage of the existing Sakura e-mail report) */
+  --page: #F5F2F4;
+  --surface: #FFFFFF;
+  --surface-2: #FAF7F9;
+  --ink: #29232A;
+  --ink-2: #5E525D;
+  --line: #E3DAE0;
+  --line-strong: #CBBFC8;
+  --control: #8A7C87;          /* input and control borders, 3:1 on surface */
+
+  /* the one accent: Sakura plum from the existing reports */
+  --accent: #8B3457;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #F6E9EF;
+  --focus: #8B3457;
+
+  /* measurement status (producer outcome) */
+  --ok: #1F5C43;   --ok-bg: #E8F4EC;
+  --warn: #7A4D00; --warn-bg: #FDF1D8;
+  --err: #8F2A3B;  --err-bg: #FAE6EA;
+  --unk: #3F4570;  --unk-bg: #E9EBF5;
+  --na: #5E525D;   --na-bg: #EFEBEE;
+
+  /* finding severity (risk), rendered as a meter plus a word */
+  --sev-critical: #6E1426;
+  --sev-high: #A3283E;
+  --sev-medium: #8A5A00;
+  --sev-low: #3F4570;
+  --sev-info: #5E525D;
+  --sev-track: #DDD3DA;
+
+  /* charts: threshold zones are textures + labels, not colour alone */
+  --chart-bar: #5E525D;
+  --chart-track: #EFEBEE;
+  --chart-warn: #B87A00;
+  --chart-err: #A3283E;
+  --chart-rule: #29232A;
+
+  --shadow-raised: 0 1px 2px rgb(41 35 42 / 0.08), 0 4px 16px rgb(41 35 42 / 0.06);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #141114;
+  --surface: #1D191D;
+  --surface-2: #231E23;
+  --ink: #EEE7ED;
+  --ink-2: #B4A8B2;
+  --line: #352E34;
+  --line-strong: #4A4149;
+  --control: #85798A;
+
+  --accent: #E58FB3;
+  --accent-ink: #2A0F1B;
+  --accent-soft: #3A2230;
+  --focus: #E58FB3;
+
+  --ok: #7CD3A4;   --ok-bg: #15301F;
+  --warn: #F2C46B; --warn-bg: #33270F;
+  --err: #F39AAA;  --err-bg: #3A1820;
+  --unk: #AEB5F0;  --unk-bg: #22253C;
+  --na: #B4A8B2;   --na-bg: #2A252A;
+
+  --sev-critical: #FFB3C0;
+  --sev-high: #F39AAA;
+  --sev-medium: #F2C46B;
+  --sev-low: #AEB5F0;
+  --sev-info: #B4A8B2;
+  --sev-track: #3E363D;
+
+  --chart-bar: #B4A8B2;
+  --chart-track: #2A252A;
+  --chart-warn: #F2C46B;
+  --chart-err: #F39AAA;
+  --chart-rule: #EEE7ED;
+
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.35);
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sakura Reports prototype: screens for review</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .catalogue { max-width: 880px; margin: 0 auto; padding: 48px 24px; }
+  .catalogue h1 { font-size: var(--t-xl); margin-bottom: 8px; }
+  .catalogue > p { color: var(--ink-2); max-width: var(--measure); margin-bottom: 32px; }
+  .catalogue h2 { font-size: var(--t-lg); margin: 32px 0 12px; }
+  .catalogue ul { margin: 0; padding: 0; list-style: none; }
+  .catalogue li { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
+  .catalogue li span { color: var(--ink-2); font-size: var(--t-sm); }
+  .catalogue li a + a { margin-left: 12px; }
+</style>
+</head>
+<body>
+<main class="catalogue">
+  <h1>Sakura Reports: prototype screens</h1>
+  <p>Static prototype on synthetic fixtures (issue #41, design stage). Each link opens the screen in the app. Switch theme with the button in the top bar, or add <code>?theme=dark</code> before the <code>#</code>. Sign-in is simulated: any username works, password <code>wrong</code> shows the failure state. Nothing here talks to a server.</p>
+
+  <h2>Sign in</h2>
+  <ul>
+    <li><a href="app.html?theme=light#/login">Sign in</a><span>SSO and local account</span></li>
+    <li><a href="app.html#/login?next=/reports/20261214T054005-550c618a9261">Sign in from an e-mail link</a><span>Returns to the exact report</span></li>
+    <li><a href="app.html#/login?error=no_role">SSO account without the viewer role</a><span>Error state</span></li>
+    <li><a href="app.html#/login?error=invalid">Wrong credentials or disabled account</a><span>Generic error</span></li>
+    <li><a href="app.html#/login?error=rate_limited">Too many attempts</a><span>Rate limit</span></li>
+    <li><a href="app.html#/login?error=expired">Session ended</a><span>Expiry or revalidation</span></li>
+  </ul>
+
+  <h2>Report list</h2>
+  <ul>
+    <li><a href="app.html#/reports">All reports</a><span>36 fixtures, 15 per page</span></li>
+    <li><a href="app.html#/reports?severity=high&amp;status=ERROR">Filtered</a><span>Status and highest finding</span></li>
+    <li><a href="app.html#/reports?q=nothing-matches">No matches</a><span>Empty filter result</span></li>
+    <li><a href="app.html#/reports?state=empty">Nothing published yet</a><span>First-run state</span></li>
+    <li><a href="app.html#/reports?state=loading">Loading</a><span>Loading state</span></li>
+    <li><a href="app.html#/reports?state=error">Index unreadable</a><span>Error state</span></li>
+  </ul>
+
+  <h2>Report detail</h2>
+  <ul>
+    <li><a href="app.html#/reports/20261214T054005-550c618a9261">Comprehensive profile</a><span>Composite: health, security, applications, backup</span></li>
+    <li><a href="app.html#/reports/20261213T190900-fe1b3b106980">Security audit</a><span>Expired certificate, unreachable host</span></li>
+    <li><a href="app.html#/reports/20261212T060755-e6e92a8161e5">Ubuntu update audit</a><span>Updates, Oracle Linux skipped</span></li>
+    <li><a href="app.html#/reports/20261211T054540-62b8e9f0fcf8">TLS certificate expiry</a><span>Single reviewed check</span></li>
+    <li><a href="app.html#/reports/20261210T210650-e57b93f3cfc7">Package update with Before/After</a><span>Controlled maintenance</span></li>
+    <li><a href="app.html#/reports/20261209T054615-c7fd02635545">Infrastructure health, timed out</a><span>Partial, not run, unreachable</span></li>
+    <li><a href="app.html#/reports/20261208T232020-d6dcff72b36b">Backup verification</a><span>Checksum mismatch</span></li>
+    <li><a href="app.html#/reports/20261208T053128-bd669946d722">Routine diagnostics, clean</a><span>No findings</span></li>
+    <li><a href="app.html#/reports/20261102T053210-a95d3fc31a98">Legacy daily report</a><span>No schema version, not assessed</span></li>
+    <li><a href="app.html#/reports/20261001T053012-3c0ffee00001">Expired by retention</a><span>HTTP 410</span></li>
+    <li><a href="app.html#/reports/20261020T053009-badc0ffee000">Failed validation</a><span>Not displayed</span></li>
+    <li><a href="app.html#/reports/20990101T000000-000000000000">Unknown ID</a><span>HTTP 404</span></li>
+  </ul>
+</main>
+</body>
+</html>

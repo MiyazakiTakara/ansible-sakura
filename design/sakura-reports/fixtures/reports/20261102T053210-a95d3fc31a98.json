@@ -1,0 +1,291 @@
+{
+  "title": "Daily report",
+  "target": null,
+  "started": "2026-11-02T05:30:00+00:00",
+  "finished": "2026-11-02T05:32:10+00:00",
+  "runs": [
+    {
+      "task": "health",
+      "started": "2026-11-02T05:30:00+00:00",
+      "finished": "2026-11-02T05:30:35+00:00",
+      "rc": 0,
+      "events": [
+        {
+          "type": "health",
+          "host": "db-01",
+          "root": 58,
+          "warning": false
+        },
+        {
+          "type": "service",
+          "host": "db-01",
+          "status": "ssh: active"
+        },
+        {
+          "type": "service",
+          "host": "db-01",
+          "status": "cron: active"
+        },
+        {
+          "type": "service",
+          "host": "db-01",
+          "status": "systemd-journald: active"
+        },
+        {
+          "type": "health",
+          "host": "mail-01",
+          "root": 40,
+          "warning": false
+        },
+        {
+          "type": "service",
+          "host": "mail-01",
+          "status": "ssh: active"
+        },
+        {
+          "type": "service",
+          "host": "mail-01",
+          "status": "cron: active"
+        },
+        {
+          "type": "service",
+          "host": "mail-01",
+          "status": "systemd-journald: active"
+        },
+        {
+          "type": "health",
+          "host": "mon-01",
+          "root": 87,
+          "warning": true
+        },
+        {
+          "type": "service",
+          "host": "mon-01",
+          "status": "ssh: active"
+        },
+        {
+          "type": "service",
+          "host": "mon-01",
+          "status": "cron: active"
+        },
+        {
+          "type": "service",
+          "host": "mon-01",
+          "status": "systemd-journald: active"
+        },
+        {
+          "type": "health",
+          "host": "web-01",
+          "root": 64,
+          "warning": false
+        },
+        {
+          "type": "service",
+          "host": "web-01",
+          "status": "ssh: active"
+        },
+        {
+          "type": "service",
+          "host": "web-01",
+          "status": "cron: active"
+        },
+        {
+          "type": "service",
+          "host": "web-01",
+          "status": "systemd-journald: active"
+        },
+        {
+          "type": "health",
+          "host": "web-02",
+          "root": 50,
+          "warning": false
+        },
+        {
+          "type": "service",
+          "host": "web-02",
+          "status": "ssh: active"
+        },
+        {
+          "type": "service",
+          "host": "web-02",
+          "status": "cron: active"
+        },
+        {
+          "type": "service",
+          "host": "web-02",
+          "status": "systemd-journald: active"
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mon-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": ""
+    },
+    {
+      "task": "audit",
+      "started": "2026-11-02T05:30:35+00:00",
+      "finished": "2026-11-02T05:32:10+00:00",
+      "rc": 0,
+      "events": [
+        {
+          "type": "audit",
+          "host": "db-01",
+          "kandydaci": 9,
+          "ubuntu_security": 4,
+          "symulacja_upgrade": 9,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": false
+        },
+        {
+          "type": "audit",
+          "host": "mail-01",
+          "kandydaci": 2,
+          "ubuntu_security": 0,
+          "symulacja_upgrade": 2,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": false
+        },
+        {
+          "type": "audit",
+          "host": "mon-01",
+          "kandydaci": 18,
+          "ubuntu_security": 7,
+          "symulacja_upgrade": 16,
+          "symulacja_nieaktualizowane": 2,
+          "hold": 2,
+          "held_candidates": 2,
+          "restart": true
+        },
+        {
+          "type": "audit",
+          "host": "web-01",
+          "kandydaci": 1,
+          "ubuntu_security": 0,
+          "symulacja_upgrade": 1,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": false
+        },
+        {
+          "type": "audit",
+          "host": "web-02",
+          "kandydaci": 4,
+          "ubuntu_security": 1,
+          "symulacja_upgrade": 4,
+          "symulacja_nieaktualizowane": 0,
+          "hold": 0,
+          "held_candidates": 0,
+          "restart": false
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mail-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mon-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 1,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": ""
+    }
+  ],
+  "status": "OSTRZEŻENIE",
+  "delivery": {
+    "status": "Wysłano",
+    "attempts": 1
+  }
+}

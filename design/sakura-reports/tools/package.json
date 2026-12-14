@@ -1,0 +1,6 @@
+{
+  "name": "sakura-reports-design-checks",
+  "private": true,
+  "description": "Prototype checks only: screenshots, axe-core audit and click-through. Not part of the controller.",
+  "devDependencies": { "axe-core": "^4.10.0", "playwright": "^1.50.0" }
+}

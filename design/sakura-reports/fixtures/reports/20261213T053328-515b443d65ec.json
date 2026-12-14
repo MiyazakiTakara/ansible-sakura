@@ -1,0 +1,1138 @@
+{
+  "title": "Routine reviewed diagnostics",
+  "target": "linux",
+  "started": "2026-12-13T05:30:00+00:00",
+  "runs": [
+    {
+      "task": "diagnostyka-rozszerzona.yml",
+      "playbook": "diagnostyka-rozszerzona.yml",
+      "started": "2026-12-13T05:30:00+00:00",
+      "finished": "2026-12-13T05:30:48+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "db-01",
+          "status": "OK",
+          "metrics": {
+            "CPU busy percent": 21.0,
+            "Memory total MiB": 7936,
+            "Memory used percent": 69.5,
+            "Swap total MiB": 2047,
+            "Swap used MiB": 96,
+            "Uptime seconds": 2419200,
+            "Disk percent /": 48,
+            "Disk percent /var": 40,
+            "Inode percent /": 9
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mail-01",
+          "status": "OK",
+          "metrics": {
+            "CPU busy percent": 7.9,
+            "Memory total MiB": 7936,
+            "Memory used percent": 58.0,
+            "Swap total MiB": 2047,
+            "Swap used MiB": 96,
+            "Uptime seconds": 2419200,
+            "Disk percent /": 65,
+            "Disk percent /var": 33,
+            "Inode percent /": 9
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mon-01",
+          "status": "OK",
+          "metrics": {
+            "CPU busy percent": 5.3,
+            "Memory total MiB": 7936,
+            "Memory used percent": 53.9,
+            "Swap total MiB": 2047,
+            "Swap used MiB": 96,
+            "Uptime seconds": 2419200,
+            "Disk percent /": 55,
+            "Disk percent /var": 48,
+            "Inode percent /": 9
+          }
+        },
+        {
+          "type": "operations",
+          "host": "ol-app-01",
+          "status": "OK",
+          "metrics": {
+            "CPU busy percent": 19.0,
+            "Memory total MiB": 7936,
+            "Memory used percent": 39.4,
+            "Swap total MiB": 2047,
+            "Swap used MiB": 96,
+            "Uptime seconds": 2419200,
+            "Disk percent /": 51,
+            "Disk percent /var": 60,
+            "Inode percent /": 9
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-01",
+          "status": "OK",
+          "metrics": {
+            "CPU busy percent": 5.4,
+            "Memory total MiB": 7936,
+            "Memory used percent": 57.1,
+            "Swap total MiB": 2047,
+            "Swap used MiB": 96,
+            "Uptime seconds": 2419200,
+            "Disk percent /": 35,
+            "Disk percent /var": 36,
+            "Inode percent /": 9
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-02",
+          "status": "OK",
+          "metrics": {
+            "CPU busy percent": 20.4,
+            "Memory total MiB": 7936,
+            "Memory used percent": 57.9,
+            "Swap total MiB": 2047,
+            "Swap used MiB": 96,
+            "Uptime seconds": 2419200,
+            "Disk percent /": 39,
+            "Disk percent /var": 33,
+            "Inode percent /": 9
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mon-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "ol-app-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "linux",
+      "expected_hosts": [
+        "db-01",
+        "mail-01",
+        "mon-01",
+        "ol-app-01",
+        "web-01",
+        "web-02"
+      ],
+      "run_id": "run-0001"
+    },
+    {
+      "task": "oom-audyt.yml",
+      "playbook": "oom-audyt.yml",
+      "started": "2026-12-13T05:30:48+00:00",
+      "finished": "2026-12-13T05:31:28+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "db-01",
+          "status": "OK",
+          "metrics": {
+            "OOM kills last 24h": 0,
+            "Victims": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mail-01",
+          "status": "OK",
+          "metrics": {
+            "OOM kills last 24h": 0,
+            "Victims": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mon-01",
+          "status": "OK",
+          "metrics": {
+            "OOM kills last 24h": 0,
+            "Victims": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "ol-app-01",
+          "status": "OK",
+          "metrics": {
+            "OOM kills last 24h": 0,
+            "Victims": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-01",
+          "status": "OK",
+          "metrics": {
+            "OOM kills last 24h": 0,
+            "Victims": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-02",
+          "status": "OK",
+          "metrics": {
+            "OOM kills last 24h": 0,
+            "Victims": []
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mon-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "ol-app-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "linux",
+      "expected_hosts": [
+        "db-01",
+        "mail-01",
+        "mon-01",
+        "ol-app-01",
+        "web-01",
+        "web-02"
+      ],
+      "run_id": "run-0002"
+    },
+    {
+      "task": "systemd-audyt.yml",
+      "playbook": "systemd-audyt.yml",
+      "started": "2026-12-13T05:31:28+00:00",
+      "finished": "2026-12-13T05:32:08+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "db-01",
+          "status": "OK",
+          "metrics": {
+            "Failed services": [],
+            "Expected timers configured": 0
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mail-01",
+          "status": "OK",
+          "metrics": {
+            "Failed services": [],
+            "Expected timers configured": 0
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mon-01",
+          "status": "ERROR",
+          "metrics": {
+            "Failed services": [
+              "librenms-scheduler.service"
+            ],
+            "Expected timers configured": 0
+          }
+        },
+        {
+          "type": "operations",
+          "host": "ol-app-01",
+          "status": "OK",
+          "metrics": {
+            "Failed services": [],
+            "Expected timers configured": 0
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-01",
+          "status": "OK",
+          "metrics": {
+            "Failed services": [],
+            "Expected timers configured": 0
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-02",
+          "status": "OK",
+          "metrics": {
+            "Failed services": [],
+            "Expected timers configured": 0
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mon-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "ol-app-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "linux",
+      "expected_hosts": [
+        "db-01",
+        "mail-01",
+        "mon-01",
+        "ol-app-01",
+        "web-01",
+        "web-02"
+      ],
+      "run_id": "run-0003"
+    },
+    {
+      "task": "journal-audyt.yml",
+      "playbook": "journal-audyt.yml",
+      "started": "2026-12-13T05:32:08+00:00",
+      "finished": "2026-12-13T05:32:48+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "db-01",
+          "status": "OK",
+          "metrics": {
+            "Error records last 24h": 0,
+            "Units with errors": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mail-01",
+          "status": "OK",
+          "metrics": {
+            "Error records last 24h": 0,
+            "Units with errors": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mon-01",
+          "status": "OK",
+          "metrics": {
+            "Error records last 24h": 0,
+            "Units with errors": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "ol-app-01",
+          "status": "OK",
+          "metrics": {
+            "Error records last 24h": 0,
+            "Units with errors": []
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-01",
+          "status": "WARNING",
+          "metrics": {
+            "Error records last 24h": 31,
+            "Units with errors": [
+              "php8.3-fpm.service"
+            ]
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-02",
+          "status": "OK",
+          "metrics": {
+            "Error records last 24h": 0,
+            "Units with errors": []
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mon-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "ol-app-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "linux",
+      "expected_hosts": [
+        "db-01",
+        "mail-01",
+        "mon-01",
+        "ol-app-01",
+        "web-01",
+        "web-02"
+      ],
+      "run_id": "run-0004"
+    },
+    {
+      "task": "wazuh-agent-audyt.yml",
+      "playbook": "wazuh-agent-audyt.yml",
+      "started": "2026-12-13T05:32:48+00:00",
+      "finished": "2026-12-13T05:33:28+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "events": [
+        {
+          "type": "operations",
+          "host": "db-01",
+          "status": "OK",
+          "metrics": {
+            "Agent package": "4.9.2",
+            "Manager package": "absent",
+            "Role": "Agent",
+            "Agent version": "4.9.2",
+            "Manager connection": "connected",
+            "Service wazuh-agent": "active"
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mail-01",
+          "status": "OK",
+          "metrics": {
+            "Agent package": "4.9.2",
+            "Manager package": "absent",
+            "Role": "Agent",
+            "Agent version": "4.9.2",
+            "Manager connection": "connected",
+            "Service wazuh-agent": "active"
+          }
+        },
+        {
+          "type": "operations",
+          "host": "mon-01",
+          "status": "OK",
+          "metrics": {
+            "Agent package": "4.9.2",
+            "Manager package": "absent",
+            "Role": "Agent",
+            "Agent version": "4.9.2",
+            "Manager connection": "connected",
+            "Service wazuh-agent": "active"
+          }
+        },
+        {
+          "type": "operations",
+          "host": "ol-app-01",
+          "status": "WARNING",
+          "metrics": {
+            "Agent package": "4.7.5",
+            "Manager package": "absent",
+            "Role": "Agent",
+            "Agent version": "4.7.5",
+            "Manager connection": "disconnected",
+            "Service wazuh-agent": "active"
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-01",
+          "status": "OK",
+          "metrics": {
+            "Agent package": "4.9.2",
+            "Manager package": "absent",
+            "Role": "Agent",
+            "Agent version": "4.9.2",
+            "Manager connection": "connected",
+            "Service wazuh-agent": "active"
+          }
+        },
+        {
+          "type": "operations",
+          "host": "web-02",
+          "status": "OK",
+          "metrics": {
+            "Agent package": "4.9.2",
+            "Manager package": "absent",
+            "Role": "Agent",
+            "Agent version": "4.9.2",
+            "Manager connection": "connected",
+            "Service wazuh-agent": "active"
+          }
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "db-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mail-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "mon-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "ol-app-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-01": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            },
+            "web-02": {
+              "ok": 9,
+              "changed": 0,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 2,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "note": "",
+      "target": "linux",
+      "expected_hosts": [
+        "db-01",
+        "mail-01",
+        "mon-01",
+        "ol-app-01",
+        "web-01",
+        "web-02"
+      ],
+      "run_id": "run-0005"
+    }
+  ],
+  "status": "BŁĄD",
+  "profile": {
+    "id": "routine",
+    "version": 1,
+    "title": "Routine reviewed diagnostics",
+    "target": "linux",
+    "expected_hosts": [
+      "db-01",
+      "mail-01",
+      "mon-01",
+      "ol-app-01",
+      "web-01",
+      "web-02"
+    ],
+    "checks": [
+      "diagnostyka-rozszerzona.yml",
+      "oom-audyt.yml",
+      "systemd-audyt.yml",
+      "journal-audyt.yml",
+      "wazuh-agent-audyt.yml"
+    ],
+    "entries": [
+      {
+        "check": "diagnostyka-rozszerzona.yml",
+        "target": "linux",
+        "expected_hosts": [
+          "db-01",
+          "mail-01",
+          "mon-01",
+          "ol-app-01",
+          "web-01",
+          "web-02"
+        ]
+      },
+      {
+        "check": "oom-audyt.yml",
+        "target": "linux",
+        "expected_hosts": [
+          "db-01",
+          "mail-01",
+          "mon-01",
+          "ol-app-01",
+          "web-01",
+          "web-02"
+        ]
+      },
+      {
+        "check": "systemd-audyt.yml",
+        "target": "linux",
+        "expected_hosts": [
+          "db-01",
+          "mail-01",
+          "mon-01",
+          "ol-app-01",
+          "web-01",
+          "web-02"
+        ]
+      },
+      {
+        "check": "journal-audyt.yml",
+        "target": "linux",
+        "expected_hosts": [
+          "db-01",
+          "mail-01",
+          "mon-01",
+          "ol-app-01",
+          "web-01",
+          "web-02"
+        ]
+      },
+      {
+        "check": "wazuh-agent-audyt.yml",
+        "target": "linux",
+        "expected_hosts": [
+          "db-01",
+          "mail-01",
+          "mon-01",
+          "ol-app-01",
+          "web-01",
+          "web-02"
+        ]
+      }
+    ],
+    "skipped": [],
+    "uncovered_hosts": [],
+    "refreshes_apt_metadata": false
+  },
+  "delivery": {
+    "status": "Wysłano",
+    "attempts": 1
+  },
+  "finished": "2026-12-13T05:33:28+00:00",
+  "schema_version": 2,
+  "report_id": "20261213T053328-515b443d65ec",
+  "assessment": {
+    "rules_version": 3,
+    "checks": [
+      {
+        "run_id": "run-0001",
+        "check": "diagnostyka-rozszerzona.yml",
+        "host": "db-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "diagnostyka-rozszerzona.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "diagnostyka-rozszerzona.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "diagnostyka-rozszerzona.yml",
+        "host": "ol-app-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "diagnostyka-rozszerzona.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0001",
+        "check": "diagnostyka-rozszerzona.yml",
+        "host": "web-02",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "oom-audyt.yml",
+        "host": "db-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "oom-audyt.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "oom-audyt.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "oom-audyt.yml",
+        "host": "ol-app-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "oom-audyt.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0002",
+        "check": "oom-audyt.yml",
+        "host": "web-02",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "db-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "ERROR"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "ol-app-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "web-02",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0004",
+        "check": "journal-audyt.yml",
+        "host": "db-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0004",
+        "check": "journal-audyt.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0004",
+        "check": "journal-audyt.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0004",
+        "check": "journal-audyt.yml",
+        "host": "ol-app-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0004",
+        "check": "journal-audyt.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "WARNING"
+      },
+      {
+        "run_id": "run-0004",
+        "check": "journal-audyt.yml",
+        "host": "web-02",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "wazuh-agent-audyt.yml",
+        "host": "db-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "wazuh-agent-audyt.yml",
+        "host": "mail-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "wazuh-agent-audyt.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "wazuh-agent-audyt.yml",
+        "host": "ol-app-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "WARNING"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "wazuh-agent-audyt.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "wazuh-agent-audyt.yml",
+        "host": "web-02",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "OK"
+      }
+    ],
+    "findings": [
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "event_index": 2,
+        "rule_id": "service.failed_units",
+        "severity": "high",
+        "recommendation": "Identify failed units and assess their impact before restarting anything.",
+        "metric": "Failed services"
+      },
+      {
+        "run_id": "run-0003",
+        "check": "systemd-audyt.yml",
+        "host": "mon-01",
+        "phase": "run",
+        "event_index": 2,
+        "rule_id": "check.error",
+        "severity": "high",
+        "recommendation": "Review the failed diagnostic and its recorded evidence."
+      },
+      {
+        "run_id": "run-0004",
+        "check": "journal-audyt.yml",
+        "host": "web-01",
+        "phase": "run",
+        "event_index": 4,
+        "rule_id": "logs.errors",
+        "severity": "medium",
+        "recommendation": "Review affected units and recurring journal errors.",
+        "metric": "Error records last 24h"
+      },
+      {
+        "run_id": "run-0005",
+        "check": "wazuh-agent-audyt.yml",
+        "host": "ol-app-01",
+        "phase": "run",
+        "event_index": 3,
+        "rule_id": "wazuh.agent_connection",
+        "severity": "high",
+        "recommendation": "Check agent connectivity, service and manager registration.",
+        "metric": "Manager connection"
+      }
+    ],
+    "severity_counts": {
+      "critical": 0,
+      "high": 3,
+      "medium": 1,
+      "low": 0,
+      "info": 0
+    }
+  }
+}
