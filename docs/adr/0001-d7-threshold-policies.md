@@ -1,6 +1,6 @@
 # ADR 0001 (D7): where the viewer gets thresholds and direction
 
-- Status: proposed for owner acceptance (Sakura Reports, issue #41, stage 0).
+- Status: accepted by the owner on 2026-12-14 (Sakura Reports, issue #41, stage 0).
 - Scope: the assessment snapshot (RF-03), the future report viewer, rules v4.
   No change to e-mail, the TUI, playbooks, schedules or report status.
 
