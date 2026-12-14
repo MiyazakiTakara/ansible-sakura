@@ -157,7 +157,7 @@ def verify_result(result, entry):
 
 
 def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=None,
-            job=None, unattended=False):
+            job=None, unattended=False, wait_for_lock=0):
     """Execute a fresh or explicitly reviewed plan; save exactly one report.
 
     Scope and applicability are revalidated before each run. A timeout,
@@ -172,7 +172,7 @@ def execute(store, name, target, *, notify=False, confirmed_plan=None, progress=
 
     if unattended and job is None:
         raise ValueError("Unattended profile execution requires a saved schedule.")
-    with store.lock():
+    with store.lock(wait=wait_for_lock) if wait_for_lock else store.lock():
         started, cfg = now(), store.config()
         deadline = time.monotonic() + SCHEDULE_BUDGET if job is not None else None
         try:

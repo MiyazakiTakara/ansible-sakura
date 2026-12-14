@@ -28,13 +28,13 @@ updates. This is a source review, not a penetration test or certification.
 
 | ID | Priority | Finding | Disposition |
 | --- | --- | --- | --- |
-| SEC-01 | P1 | Custom and backup timer activation releases the runner lock before systemctl enable. Guarded update also pauses timers outside that lock. Concurrent Sakura lifecycle operations can interfere. | Addressed in the first RC-06 patch by an independent per-controller lifecycle lock. CI pending. |
-| SEC-02 | P1 | Custom unit ownership is checked by a marker alone. Activation does not verify the resulting active/enabled state or restore the original unit pair on failure. | Open: validate canonical units, reject foreign roots and drop-ins, verify and roll back activation. |
-| SEC-03 | P1 | Custom activation revalidates the job and host aliases but not effective host variables, Ansible config and automation key after the unattended test. | Open: compare effective configuration and exact tested scope before activation. |
+| SEC-01 | P1 | Custom and backup timer activation releases the runner lock before systemctl enable. Guarded update also pauses timers outside that lock. Concurrent Sakura lifecycle operations can interfere. | Addressed in the first RC-06 patch by an independent per-controller lifecycle lock. Merged at 1741301; both CI workflows passed. |
+| SEC-02 | P1 | Custom unit ownership was checked by a marker alone; activation did not verify active/enabled state or restore the original unit pair on failure. | Addressed in RC-06b: canonical unit pair and effective systemd metadata checks, activation verification and rollback; CI pending. |
+| SEC-03 | P1 | Custom activation revalidated job and host aliases but not effective host variables, Ansible config and automation key after testing. | Addressed in RC-06b: compare configuration and digests before and after the unattended test, require exact successful coverage; CI pending. |
 | SEC-04 | P1 | Guarded update validates service inactivity and managed unit markers but does not check effective systemd fragment paths/drop-ins or verify all restored timer states. | Open: validate effective units and post-restore states. |
 | SEC-05 | P2 | Backup activation does not restore prior state if enable or final state verification fails. | Open: preserve prior enabled/active state and verify rollback. |
 | SEC-06 | P2 | Private state reads check type, owner and permission bits but do not uniformly reject hard links. Controller runner lock also lacks a regular-file/owner check. | Open: align private-file and lock validation, with compatibility tests. |
-| SEC-07 | P2 | Scheduled jobs can contend for the nonblocking runner lock. A persistent custom or backup timer may fail immediately when another report is running. | Open: define bounded wait/retry behavior and test it without duplicating execution. |
+| SEC-07 | P2 | Scheduled jobs can contend for the nonblocking runner lock. | Partially addressed in RC-06b: custom scheduled runners wait up to 90 seconds, matching daily runners. Backup and broader collision handling remain open. |
 
 ## Coordination design
 

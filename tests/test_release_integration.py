@@ -130,10 +130,11 @@ class ScopeTests(unittest.TestCase):
             job = {"id": "0123456789ab", "name": "Lab report", "task": "health",
                    "target": "lab-node", "time": "07:00", "frequency": "daily"}
             jobs.save_job(store, job)
-            report = {"status": "OK", "runs": [{"events": [
+            report = {"status": "OK", "runs": [{"task": "health", "rc": 0, "events": [
                 {"type": "stats", "hosts": {"lab-node": {"ok": 2}}}]}]}
             with patch.object(jobs, "assert_disabled"), \
-                 patch.object(core, "check_key"), \
+                 patch("sakura_custom_schedule.snapshot", return_value=("tested",)), \
+                 patch("sakura_custom_schedule.current_units", return_value=(None, False, False)), \
                  patch.object(jobs.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "yes\n", "")), \
                  patch.object(store, "run", return_value=report), \
                  patch.object(jobs, "selected_hosts", side_effect=[{"lab-node"}, {"lab-node", "other"}]), \
@@ -143,7 +144,8 @@ class ScopeTests(unittest.TestCase):
                 install.assert_not_called()
             jobs.save_job(store, {**job, "time": "08:00"})
             with patch.object(jobs, "assert_disabled"), \
-                 patch.object(core, "check_key"), \
+                 patch("sakura_custom_schedule.snapshot", return_value=("tested",)), \
+                 patch("sakura_custom_schedule.current_units", return_value=(None, False, False)), \
                  patch.object(jobs.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "yes\n", "")), \
                  patch.object(store, "run", return_value=report), \
                  patch.object(jobs, "selected_hosts", return_value={"lab-node"}), \

@@ -103,6 +103,7 @@ class CustomProfileTests(unittest.TestCase):
 
     def test_activation_rejects_incomplete_measurement(self):
         self.create()
+        jobs.save_job(self.store, self.job)
         plan = {"expected_hosts": ["a"], "checks": self.checks,
                 "entries": [{}, {}]}
         report = {"status": "OSTRZEŻENIE", "profile": plan,
@@ -110,7 +111,9 @@ class CustomProfileTests(unittest.TestCase):
                   "assessment": {"checks": [
                       {"measurement_status": "OK", "execution": "complete"},
                       {"measurement_status": "UNKNOWN", "execution": "complete"}]}}
-        with patch.object(jobs, "assert_disabled"), patch.object(core, "check_key"), \
+        with patch.object(jobs, "assert_disabled"), \
+             patch("sakura_custom_schedule.snapshot", return_value=("tested",)), \
+             patch("sakura_custom_schedule.current_units", return_value=(None, False, False)), \
              patch.object(jobs.subprocess, "run") as process, \
              patch.object(profiles, "schedule_plan", return_value=plan), \
              patch.object(jobs, "run_job", return_value=report), \

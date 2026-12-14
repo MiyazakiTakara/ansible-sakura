@@ -897,7 +897,7 @@ def main():
     if args.scheduled_job:
         job = load_job(store, args.scheduled_job)
         from sakura_jobs import run_job
-        report = run_job(store, job, unattended=True)
+        report = run_job(store, job, unattended=True, wait_for_lock=90)
     else:
         report = store.run("daily" if args.scheduled else args.run, unattended=args.scheduled,
                            wait_for_lock=90 if args.scheduled else 0)
