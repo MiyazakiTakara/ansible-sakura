@@ -119,10 +119,15 @@ def vault_failure(result):
 def read_vault_key():
     require(not VAULT_KEY.is_symlink() and VAULT_KEY.is_file(),
             'Missing valid Vault key. Run the installer.')
-    info = VAULT_KEY.stat()
-    require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o600,
-            'Vault key must be owned by the current user with mode 600.')
-    password = VAULT_KEY.read_text().rstrip('\n')
+    directory = VAULT_KEY.parent.lstat()
+    require(stat.S_ISDIR(directory.st_mode) and directory.st_uid == os.getuid()
+            and not directory.st_mode & 0o077, 'Unsafe Vault key directory.')
+    with os.fdopen(os.open(VAULT_KEY, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'r') as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o600,
+                'Vault key must be a single-link regular file owned by the current user with mode 600.')
+        password = stream.read().rstrip('\n')
     require(password and not any(c in password for c in '\r\n\0'),
             'Invalid Vault key.')
     return password
@@ -130,7 +135,7 @@ def read_vault_key():
 
 def verify_vault(master):
     for path in vault_files():
-        require(not path.is_symlink() and path.is_file(), 'Invalid Vault file.')
+        saved_ciphertext(path.parent.name)
         result = vault_command('decrypt', master, '--output', '-', str(path))
         require(result.returncode == 0, 'Could not decrypt the existing Vault. Key unchanged. ' + vault_failure(result))
         require(isinstance(json.loads(result.stdout).get('ansible_become_password'), str),
@@ -238,10 +243,16 @@ def saved_ciphertext(alias):
     require(not path.is_symlink() and not path.parent.is_symlink()
             and not path.parent.parent.is_symlink() and path.is_file(),
             'Missing valid Sakura Vault file.')
-    info = path.lstat()
-    require(info.st_uid == os.getuid() and not info.st_mode & 0o077 and info.st_nlink == 1,
-            'Unsafe Sakura Vault file permissions.')
-    encrypted = path.read_text()
+    for directory in (path.parent.parent, path.parent):
+        info = directory.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
+                and not info.st_mode & 0o022, 'Unsafe host_vars directory.')
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'r') as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1,
+                'Unsafe Sakura Vault file permissions.')
+        encrypted = stream.read()
     require(encrypted.startswith('$ANSIBLE_VAULT;'), 'Sakura Vault file is not encrypted.')
     return encrypted
 
