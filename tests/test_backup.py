@@ -126,29 +126,45 @@ class BackupTests(unittest.TestCase):
                 backup.create(self.store)
 
     def test_pause_only_active_timer_and_restore_after_failure(self):
+        import sakura_jobs as jobs
+        from sakura_daily_schedule import properties
         timer = "sakura-ansible-daily.timer"
         service = "sakura-ansible-daily.service"
         disabled = "sakura-ansible-job-0123456789ab.timer"
-        units = {timer: None, service: None, disabled: None}
-        states = {timer: "active", service: "inactive", disabled: "inactive"}
+        job = {"id": "0123456789ab", "name": "Lab", "task": "health",
+               "target": "node", "frequency": "daily", "time": "07:00"}
+        jobs.save_job(self.store, job)
+        with patch.object(core, "systemctl"):
+            core.install_timer(self.store, {"time": "06:30"})
+            jobs.install_job(self.store, job)
+        units = backup.unit_files(self.store, strict=True)
+        states = {name: "active" if name == timer else "inactive" for name in units}
         def state(name):
-            return {"LoadState": "loaded", "ActiveState": states[name]}
-        def systemctl(action, *names):
+            return {"LoadState": "loaded", "ActiveState": states[name],
+                    "UnitFileState": "enabled" if name == timer else "disabled",
+                    "FragmentPath": str(units[name]), "DropInPaths": "", "NeedDaemonReload": "no"}
+        def systemctl(action, *names, **kwargs):
+            if action == "show":
+                data = state(names[0])
+                return subprocess.CompletedProcess([], 0,
+                    "\n".join(f"{key}={value}" for key, value in data.items()), "")
             for name in names:
                 states[name] = "inactive" if action == "stop" else "active"
-        with patch.object(backup, "unit_files", return_value=units), \
-             patch.object(backup, "unit_state", side_effect=state), \
-             patch.object(core, "systemctl", side_effect=systemctl) as ctl:
+        with patch.object(core, "systemctl", side_effect=systemctl) as ctl:
             with self.assertRaisesRegex(ValueError, "test failure"):
                 with backup.paused_timers(self.store):
+                    self.assertEqual(states[timer], "inactive")
+                    self.assertEqual(states[disabled], "inactive")
                     raise ValueError("test failure")
-            self.assertEqual(ctl.call_args_list, [call("stop", timer), call("start", timer)])
+            changes = [c for c in ctl.call_args_list if c.args[0] != "show"]
+            self.assertEqual(changes, [call("stop", timer), call("start", timer)])
             states[service] = "active"
             ctl.reset_mock()
             with self.assertRaisesRegex(ValueError, "running"):
                 with backup.paused_timers(self.store):
                     self.fail("Running service was not blocked")
-            ctl.assert_not_called()
+            self.assertFalse(any(c.args[0] != "show" for c in ctl.call_args_list))
+
 
     def test_cli_preview_has_no_restore_side_effect(self):
         m = backup.create(self.store)

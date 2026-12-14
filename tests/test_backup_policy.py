@@ -4,6 +4,7 @@ import datetime as dt
 import io
 from pathlib import Path
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch, call
 from types import SimpleNamespace
@@ -118,7 +119,8 @@ class BackupPolicyTests(unittest.TestCase):
         self.assertEqual(len(backup.ids(self.store)), 1)
 
     def test_timer_is_disabled_at_configuration_and_captured_in_backup(self):
-        with patch.object(core, "systemctl") as ctl, patch.object(backup, "unit_state", return_value={}):
+        configured = (policy.unit_text(self.store, dict(policy.policy(self.store), time="03:30")), False, False)
+        with patch.object(core, "systemctl") as ctl, patch.object(policy, "current_units", side_effect=[(None, False, False), configured]):
             policy.configure_schedule(self.store, "03:30")
             ctl.assert_called_once_with("daemon-reload")
         paths = policy.existing_units(self.store, policy.policy(self.store))
@@ -133,38 +135,51 @@ class BackupPolicyTests(unittest.TestCase):
             policy.disable_schedule(self.store)
 
     def test_enable_requires_verified_backup_and_linger(self):
-        with patch.object(core, "systemctl"), patch.object(backup, "unit_state", return_value={}):
+        configured = (policy.unit_text(self.store, dict(policy.policy(self.store), time="02:30")), False, False)
+        with patch.object(core, "systemctl"), patch.object(policy, "current_units", side_effect=[(None, False, False), configured]):
             policy.configure_schedule(self.store, "02:30")
-        with patch.object(policy.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="no\n")), patch.object(core, "systemctl") as ctl:
+        contents = policy.unit_text(self.store, policy.policy(self.store))
+        before = (contents, False, False)
+        after = (contents, True, True)
+        with patch.object(policy, "current_units", return_value=before), patch.object(policy.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="no\n")), patch.object(core, "systemctl") as ctl:
             with self.assertRaisesRegex(ValueError, "linger"):
                 policy.enable_schedule(self.store)
             ctl.assert_not_called()
-        state = {"LoadState": "loaded", "ActiveState": "active", "UnitFileState": "enabled"}
-        with patch.object(policy.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="yes\n")), patch.object(core, "systemctl") as ctl, patch.object(backup, "unit_state", return_value=state):
+        state = {"LoadState": "loaded", "ActiveState": "inactive", "UnitFileState": "disabled"}
+        with patch.object(policy, "current_units", side_effect=[before, after]), patch.object(policy.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="yes\n")), patch.object(core, "systemctl") as ctl, patch.object(backup, "unit_state", return_value=state):
             policy.enable_schedule(self.store)
-            ctl.assert_called_once_with("enable", "--now", policy.TIMER)
+            self.assertEqual(ctl.call_args_list, [call("enable", policy.TIMER), call("start", policy.TIMER)])
         self.assertEqual(len(backup.ids(self.store)), 1)
 
+
     def test_configure_failure_rolls_back_new_units_and_policy(self):
-        with patch.object(backup, "unit_state", return_value={}), patch.object(core, "systemctl", side_effect=[ValueError("reload failed"), None]):
+        with patch.object(policy, "current_units", return_value=(None, False, False)), patch.object(core, "systemctl", side_effect=[ValueError("reload failed"), None]):
             with self.assertRaisesRegex(ValueError, "reload failed"):
                 policy.configure_schedule(self.store, "03:30")
         self.assertFalse((self.store.base / policy.POLICY).exists())
         self.assertTrue(all(not p.exists() for p in policy.unit_paths()))
 
     def test_guarded_update_pauses_active_backup_timer(self):
-        with patch.object(core, "systemctl"), patch.object(backup, "unit_state", return_value={}):
+        configured = (policy.unit_text(self.store, dict(policy.policy(self.store), time="02:30")), False, False)
+        with patch.object(core, "systemctl"), patch.object(policy, "current_units", side_effect=[(None, False, False), configured]):
             policy.configure_schedule(self.store, "02:30")
+        paths = {p.name: p for p in policy.unit_paths()}
         states = {policy.TIMER: "active", policy.SERVICE: "inactive"}
         def state(name):
-            return {"LoadState": "loaded", "ActiveState": states[name]}
-        def ctl(action, *names):
+            return {"LoadState": "loaded", "ActiveState": states[name],
+                    "UnitFileState": "enabled" if name == policy.TIMER else "static",
+                    "FragmentPath": str(paths[name]), "DropInPaths": "", "NeedDaemonReload": "no"}
+        def ctl(action, *names, **kwargs):
+            if action == "show":
+                return subprocess.CompletedProcess([], 0, "\n".join(
+                    f"{k}={v}" for k, v in state(names[0]).items()), "")
             for name in names:
                 states[name] = "inactive" if action == "stop" else "active"
-        with patch.object(backup, "unit_state", side_effect=state), patch.object(core, "systemctl", side_effect=ctl) as system:
+        with patch.object(core, "systemctl", side_effect=ctl) as system:
             with backup.paused_timers(self.store):
                 self.assertEqual(states[policy.TIMER], "inactive")
-            self.assertEqual(system.call_args_list, [call("stop", policy.TIMER), call("start", policy.TIMER)])
+            self.assertEqual([c for c in system.call_args_list if c.args[0] != "show"],
+                             [call("stop", policy.TIMER), call("start", policy.TIMER)])
             states[policy.SERVICE] = "active"
             with self.assertRaisesRegex(ValueError, "job is running"):
                 with backup.paused_timers(self.store):
