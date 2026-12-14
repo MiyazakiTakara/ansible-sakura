@@ -59,8 +59,9 @@ def private_dir(path):
 def private_read(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "r", encoding="utf-8") as f:
         s = os.fstat(f.fileno())
-        if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
-            raise ValueError("Unsafe file permissions: " + str(path))
+        if (not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid()
+                or s.st_nlink != 1 or stat.S_IMODE(s.st_mode) != 0o600):
+            raise ValueError("Unsafe file permissions or links: " + str(path))
         return json.load(f)
 
 
@@ -303,8 +304,13 @@ class Store:
 
     @contextlib.contextmanager
     def lock(self, *, wait=0):
-        fd = os.open(self.base / "run.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        private_dir(self.base)
+        fd = os.open(self.base / "run.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
+                raise ValueError("Unsafe controller runner lock.")
             deadline = time.monotonic() + wait
             while True:
                 try:
@@ -356,12 +362,16 @@ class Store:
                 raise ValueError("Unreadable report: " + path.name) from None
             return self.deliver(path, report, self.config())
 
-    def run(self, task, unattended=False, target=None, title=None, *, wait_for_lock=0, progress=None):
+    def run(self, task, unattended=False, target=None, title=None, *, wait_for_lock=0, progress=None, expected_job=None):
         if task not in TASKS:
             raise ValueError("Unknown task.")
         if task in REVIEWED_REPORTS and not target:
             raise ValueError("Reviewed diagnostic schedules require an explicit inventory target.")
         with self.lock(wait=wait_for_lock) if wait_for_lock else self.lock():
+            if expected_job is not None:
+                if (load_job(self, expected_job["id"]) != expected_job or
+                        (task, target, title) != (expected_job["task"], expected_job["target"], expected_job["name"])):
+                    raise ValueError("Schedule changed while waiting for execution. No checks executed.")
             started = now()
             cfg = self.config()
             runs = []
@@ -491,8 +501,9 @@ def check_key(cfg):
     if not key.is_absolute():
         raise ValueError("Key path must be absolute.")
     s = key.lstat()
-    if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
-        raise ValueError("Key must be a regular file owned by the user with mode 600.")
+    if (not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid()
+            or s.st_nlink != 1 or stat.S_IMODE(s.st_mode) != 0o600):
+        raise ValueError("Key must be a single-link regular file owned by the user with mode 600.")
     p = subprocess.run(["ssh-keygen", "-y", "-P", "", "-f", str(key)],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=10)
@@ -904,7 +915,7 @@ def main():
     print(display_title(report["title"]), display_status(report["status"]), display_delivery(report["delivery"]["status"]))
     if args.scheduled or args.scheduled_job:
         try:
-            lifecycle.maintain(store)
+            lifecycle.maintain(store, wait_for_lock=90)
         except (ValueError, OSError, subprocess.SubprocessError):
             print("Housekeeping failed; saved report retained. Run sakura housekeeping status.", file=sys.stderr)
             return 1

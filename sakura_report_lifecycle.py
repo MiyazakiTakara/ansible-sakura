@@ -105,9 +105,9 @@ def prune_locked(cfg, rows, at, apply=False):
     return len(candidates)
 
 
-def maintain(store):
+def maintain(store, *, wait_for_lock=0):
     """Called after scheduled executions, not by manual no-mail diagnostics."""
-    with store.lock():
+    with store.lock(wait=wait_for_lock) if wait_for_lock else store.lock():
         cfg = store.config()
         validate_policy(cfg)
         if not cfg["smtp_auto_retry"] and not cfg["report_retention_days"]:

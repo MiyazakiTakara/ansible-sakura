@@ -237,6 +237,8 @@ def run_job(store, job, unattended=False, confirmed_plan=None, *, wait_for_lock=
         from sakura_report_profiles import execute
         return execute(store, name, job["target"], notify=True, job=job,
                        unattended=unattended, confirmed_plan=confirmed_plan, **extra)
+    if wait_for_lock:
+        extra["expected_job"] = job
     return store.run(job["task"], unattended=unattended, target=job["target"], title=job["name"], **extra)
 
 

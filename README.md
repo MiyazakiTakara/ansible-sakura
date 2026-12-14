@@ -4,9 +4,11 @@ Zestaw narzędzi konsolowych do zarządzania inventory Ansible i wykonywania pla
 
 Nazwa produktu to Sakura Ansible. Nazwa repozytorium `ansible-sakura`, polecenia `sakura` i `sakura-update` oraz istniejące ścieżki konfiguracji i Vault pozostają bez zmian dla zgodności z wcześniejszymi instalacjami.
 
+**Release candidate:** [Administrator guide](docs/administrator-guide.md) is the authoritative installation, operation, security and recovery guide. See [acceptance gates](docs/rc05-acceptance.md) and [security review](docs/rc06-security-review.md).
+
 ## Instalacja na Linux
 
-Wymagania: Python 3.9+, curses, OpenSSH (klient i ssh-keygen/ssh-keyscan), ansible-core 2.20 (playbooki), Ansible Vault. Na kontrolerze używaj zwykłego użytkownika administracyjnego, nie roota. Na serwerze docelowym wymagany jest Python 3.9+, SSH oraz dostęp do sudo; obecna rejestracja obsługuje IPv4, klucze Ed25519 i Ubuntu / Oracle Linux.
+Wymagania kontrolera: Python 3.12 i ansible-core 2.20.1 (wersje CI), curses, Git, OpenSSH (klient i ssh-keygen/ssh-keyscan), Ansible Vault. Używaj dedykowanego użytkownika bez roota. Zakres odbioru 1.0 obejmuje Ubuntu; istniejący kod Oracle Linux pozostaje dla zgodności, poza zakresem odbioru. Na hostach wymagane są SSH, zgodny interpreter Python i dostęp do sudo.
 
 ```bash
 git clone https://github.com/MiyazakiTakara/ansible-sakura.git ~/ansible-sakura
@@ -26,7 +28,7 @@ Klucz SSH przygotuj, jeśli go jeszcze nie masz: `ssh-keygen -t ed25519`. Klucz 
 sakura-update
 ```
 
-Polecenia `sakura` i `sakura-update` działają z dowolnego katalogu. Instalator zapisuje je w `~/.local/bin` i nie nadpisuje obcych poleceń o tych nazwach. Jeśli masz już zainstalowaną aplikację, uruchom jednorazowo `git -C ~/ansible-sakura pull --ff-only`, a następnie `bash ~/ansible-sakura/install.sh ~/ansible-lab`. Jeżeli katalog `~/.local/bin` nie znajduje się w PATH, użyj powyższego `export` w bieżącej sesji i upewnij się, że jest dodawany przez konfigurację powłoki po zalogowaniu. `sakura-update` pobiera wyłącznie kod przez Git, bez wymuszania nadpisania lokalnych zmian.
+Polecenia `sakura` i `sakura-update` działają z dowolnego katalogu. Instalator zapisuje je w `~/.local/bin` i nie nadpisuje obcych poleceń o tych nazwach. Używaj `sakura-update` na działającym kontrolerze: wymaga czystego main, weryfikuje backup przed fast-forward i przywraca stan timerów. Nie zastępuj go ręcznym git pull. Jeżeli katalog `~/.local/bin` nie znajduje się w PATH, użyj powyższego `export` i dodaj go do konfiguracji powłoki.
 
 Aplikacja w katalogu roboczym jest dowiązaniem do repozytorium. Nowe lub brakujące playbooki instaluje ponowne `bash install.sh ~/ansible-lab`. Aby świadomie zastąpić istniejące playbooki wersjami z repozytorium, użyj `bash install.sh ~/ansible-lab --refresh-playbooks`. Instalator robi ich kopie w backups/.
 
@@ -57,9 +59,9 @@ The existing daily report at 06:30 Europe/Warsaw remains unchanged. Open **Sched
 
 Jobs are initially disabled. Select **Enable schedule** to test actual unattended SSH and sudo access before installing the user timer. **Run now** uses the interactive SSH environment. **Schedule status** displays the next run in Europe/Warsaw, boot activation and last service result. Disable a job before editing or deleting it. Deleting a job preserves previously generated reports.
 
-The local job definitions live in the private working directory `.sakura-automation/jobs/`, not in the repository. Each custom job has its own `sakura-ansible-job-<id>.timer` and service. Existing daily timer and SMTP settings are not migrated or replaced by updating the code. Schedule only reporting jobs; installing updates and rebooting are not available in custom schedules. Avoid overlapping schedules: the shared execution lock rejects simultaneous runs. A conflicting timer execution can be diagnosed via its systemd service status.
+The local job definitions live in the private working directory `.sakura-automation/jobs/`, not in the repository. Each custom job has its own `sakura-ansible-job-<id>.timer` and service. Existing daily timer and SMTP settings are not migrated or replaced by updating the code. Schedule only reporting jobs; installing updates and rebooting are not available in custom schedules. Avoid overlapping schedules: scheduled runners wait up to 90 seconds for the shared execution lock, then fail explicitly; there is no durable queue. A conflicting timer execution can be diagnosed via its systemd service status.
 
-The console, report layout and email subjects use English. Stored historical status values and Vault/inventory formats remain unchanged for backwards compatibility. Older diagnostic error notes and direct playbook output may still be in Polish.
+The console, report layout and email subjects use English. Stored historical status values and Vault/inventory formats remain unchanged for backwards compatibility. Previously saved notes and local historical playbook copies may contain Polish text; current application output uses English.
 
 ## Zakładki Sakura Ansible
 
@@ -71,7 +73,7 @@ Po uruchomieniu `sakura` przełączaj pięć zakładek strzałkami lewo/prawo. G
 - Historia raportów: lokalne wyniki z datą, statusem i ostatnim wynikiem wysyłki, podgląd i ponowna wysyłka bez wykonywania playbooka.
 - Ustawienia: SMTP, adres nadawcy, odbiorcy, test poczty, ścieżka osobnego klucza SSH automatyzacji.
 
-Raporty obejmują wybrane pola diagnostyki i audytu, podsumowania per host i błędy wykonania. Nie wysyłamy surowego stdout/stderr ani treści zadań no_log. HTML jest alternatywą wiadomości tekstowej; błąd SMTP nie powoduje ponownego wykonania zadania. Raport z błędem pozostaje w historii do ręcznej ponownej wysyłki. Dane zapisują się w katalogu roboczym `.sakura-automation/` (700), pliki JSON mają prawa 600. Hasło SMTP jest obecnie przechowywane lokalnie w tym pliku, niezaszyfrowane, z dostępem ograniczonym do właściciela i administratora systemu. Nie kopiuj katalogu do repozytorium i zabezpiecz kopie zapasowe. SMTP wymaga poprawnie zweryfikowanego TLS (STARTTLS lub SSL); login można pozostawić pusty dla autoryzowanego relaya.
+Raporty obejmują wybrane pola diagnostyki i audytu, podsumowania per host i błędy wykonania. Nie wysyłamy surowego stdout/stderr ani treści zadań no_log. HTML jest alternatywą wiadomości tekstowej; błąd SMTP nie powoduje ponownego wykonania zadania. Raport z błędem pozostaje w historii do ręcznej ponownej wysyłki. Dane zapisują się w katalogu roboczym `.sakura-automation/` (700), pliki JSON mają prawa 600. Hasło SMTP jest szyfrowane przy zapisie ustawień przez Sakura Vault. Starsze ustawienia mogą zawierać hasło jawne; użyj `sakura housekeeping migrate-smtp` przed tworzeniem backupów. Nie kopiuj katalogu do repozytorium i zabezpiecz kopie zapasowe. SMTP wymaga poprawnie zweryfikowanego TLS (STARTTLS lub SSL); login można pozostawić pusty dla autoryzowanego relaya.
 
 Raporty mailowe mają układ HTML z podsumowaniem, ostrzeżeniami, tabelami dysków, usług i aktualizacji oraz wersję tekstową dla klientów bez HTML. Daty w wiadomościach i historii są wyświetlane w strefie Europe/Warsaw (przy braku danych strefy: UTC); zapis pozostaje w UTC. Audyt rozróżnia wszystkie HOLD od kandydatów APT rzeczywiście objętych blokadą. Symulacja `apt-get upgrade` nie jest liczbą wszystkich niezablokowanych kandydatów, ponieważ APT może odraczać pakiety. Przy ponownej wysyłce starszych raportów brak nowych pól jest jawnie oznaczany jako brak danych; nie wykonujemy ponownie audytu.
 
@@ -205,7 +207,7 @@ sakura disabletask Diagnostics
 sakura deletetask Diagnostics --confirm DELETE
 ```
 
-The `run` command defaults to report/preview, saves the result in existing history and only sends mail with `--mail`. Mutating operations require `--apply --confirm APPLY` and the normal inventory settings and playbook safeguards. For selected-package operations use `--packages curl libssl3`. Only approved reporting playbooks may be scheduled. Creating a task does not enable its timer. Enabling performs the existing unattended test and may send its report; task execution uses the normal SMTP configuration. Server onboarding/editing and credential changes remain in the interactive console.
+The `run` command defaults to report/preview, saves the result in existing history and only sends mail with `--mail`. Mutating operations require `--apply --confirm APPLY` and the normal inventory settings and playbook safeguards. For selected-package operations use `--packages curl libssl3`. Only approved reporting playbooks may be scheduled. Creating a task does not enable its timer. Enabling performs the existing unattended test and may send its report; task execution uses the normal SMTP configuration. Server onboarding/editing is also available through sakura server; use the relevant --help. Credential entry remains interactive.
 
 ### One-command diagnostic suite
 
@@ -275,7 +277,7 @@ sakura enabletask "TLS check"
 sakura status
 ```
 
-Creating a task saves it disabled. Enabling runs the existing unattended test and refuses an error result. Warnings are allowed. The schedule uses the existing dedicated SSH key, report history and SMTP configuration. A test or scheduled execution can send email. Every execution revalidates the exact current inventory scope and required parameters; certificate and application checks require explicit valid settings for every selected host. Missing settings cause an error report without executing the playbook. A group target follows current inventory membership; choose a specific host for fixed scope. Avoid overlapping run times because Sakura's existing single-job lock rejects simultaneous runs.
+Creating a task saves it disabled. Enabling runs the existing unattended test and refuses an error result. Warnings are allowed. The schedule uses the existing dedicated SSH key, report history and SMTP configuration. A test or scheduled execution can send email. Every execution revalidates the exact current inventory scope and required parameters; certificate and application checks require explicit valid settings for every selected host. Missing settings cause an error report without executing the playbook. A group target follows current inventory membership; choose a specific host for fixed scope. Avoid overlapping run times because scheduled runners wait up to 90 seconds for the shared lock, then fail explicitly.
 
 The thirteen new choices are extended diagnostics, journal, OOM, systemd, SSH, sudo, listening ports, Wazuh agent, TLS certificates, Nginx, MySQL/MariaDB, Wazuh manager and GLPI. LibreNMS requires a validated poller freshness check first. Discovery, six newly added application checks, destructive/administrative operations and unverified checks remain manual-only. No timer is created or enabled by the code update itself.
 
