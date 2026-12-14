@@ -164,7 +164,8 @@ def unit_files(store, *, strict=False):
 def unit_state(name):
     try:
         p = core.systemctl("show", name, "-p", "LoadState", "-p", "ActiveState",
-                           "-p", "UnitFileState", check=False)
+                           "-p", "UnitFileState", "-p", "FragmentPath",
+                           "-p", "DropInPaths", "-p", "NeedDaemonReload", check=False)
     except (OSError, subprocess.SubprocessError):
         return {}
     if p.returncode:
@@ -347,31 +348,97 @@ def restore(store, ident, destination):
     return dest
 
 
+def validate_update_units(store, units):
+    """Recognize only canonical unit pairs belonging to this controller."""
+    import sakura_daily_schedule as daily
+    import sakura_custom_schedule as custom
+    import sakura_backup_policy as policy
+    import sakura_jobs as jobs
+    for name in sorted(units):
+        if not name.endswith(".timer"):
+            continue
+        if name == daily.TIMER:
+            daily.current_units(store, idle_service=False)
+        elif name == policy.TIMER:
+            policy.current_units(store, idle_service=False)
+        else:
+            ident = name.removeprefix(jobs.PREFIX).removesuffix(".timer")
+            custom.current_units(store, jobs.load_job(store, ident), idle_service=False)
+
+
+def effective_unit_state(name, path):
+    state = unit_state(name)
+    require(state.get("LoadState") == "loaded" and
+            state.get("FragmentPath") == str(path) and
+            not state.get("DropInPaths") and state.get("NeedDaemonReload") == "no",
+            "Cannot verify effective systemd unit: " + name)
+    return state
+
+
 @contextlib.contextmanager
 def paused_timers(store):
+    """Pause only managed timers, then verify every original state on exit."""
     units = unit_files(store, strict=True)
+    validate_update_units(store, units)
+    fingerprints = {name: transfer(path) for name, path in units.items()}
     active = []
     previous = {}
-    for name in units:
-        state = unit_state(name)
-        require(state.get("LoadState") == "loaded", "Cannot verify systemd state: " + name)
+    for name, path in units.items():
+        state = effective_unit_state(name, path)
         if name.endswith(".timer"):
             previous[name] = state
-            require(state.get("ActiveState") in ("active", "inactive", "failed"), "Timer is transitioning: " + name)
+            require(state.get("ActiveState") in ("active", "inactive") and
+                    state.get("UnitFileState") in ("enabled", "disabled"),
+                    "Unsupported timer state; manual review required: " + name)
             if state["ActiveState"] == "active":
                 active.append(name)
         else:
-            require(state.get("ActiveState") in ("inactive", "failed"), "A Sakura job is running: " + name)
+            require(state.get("ActiveState") in ("inactive", "failed"),
+                    "A Sakura job is running: " + name)
+
+    def verify_identity(name):
+        require(transfer(units[name]) == fingerprints[name],
+                "Sakura unit changed during update: " + name)
+        return effective_unit_state(name, units[name])
+
     try:
         if active:
             core.systemctl("stop", *active)
         for name in units:
-            state = unit_state(name)
-            require(state.get("ActiveState") in ("inactive", "failed"), "Sakura unit did not stop: " + name)
+            state = verify_identity(name)
+            if name in previous:
+                require(state.get("ActiveState") == "inactive" and
+                        state.get("UnitFileState") == previous[name]["UnitFileState"],
+                        "Sakura timer did not stop safely: " + name)
+            else:
+                require(state.get("ActiveState") in ("inactive", "failed"),
+                        "A Sakura job is running: " + name)
         yield previous
     finally:
-        if active:
-            core.systemctl("start", *active)
+        failures = set()
+        # Attempt restoration independently for each timer, even if another fails.
+        for name in active:
+            service = name.removesuffix(".timer") + ".service"
+            try:
+                verify_identity(service)
+                state = verify_identity(name)
+                require(state.get("UnitFileState") == previous[name]["UnitFileState"],
+                        "Sakura timer enablement changed: " + name)
+                core.systemctl("start", name)
+            except Exception:
+                failures.add(name)
+        for name in units:
+            try:
+                state = verify_identity(name)
+                if name in previous:
+                    require(all(state.get(key) == previous[name][key]
+                                for key in ("ActiveState", "UnitFileState")),
+                            "Sakura timer state was not restored: " + name)
+            except Exception:
+                failures.add(name)
+        require(not failures, "Timer restoration could not be verified; repository may have been updated. "
+                "Inspect systemd before retrying: " + ", ".join(sorted(failures)))
+
 
 
 @serialized
@@ -386,8 +453,8 @@ def update(store):
         print("Already up to date.")
         return 0
     git("merge-base", "--is-ancestor", before, after)
-    with paused_timers(store) as previous:
-        with store.lock():
+    with store.lock():
+        with paused_timers(store) as previous:
             require(revision() == before and not git("status", "--porcelain"), "Repository changed during update.")
             m = create_locked(store, previous_timer_states=previous)
             print("Verified pre-update backup: " + summary(m), flush=True)
