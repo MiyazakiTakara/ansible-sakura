@@ -181,7 +181,12 @@ def command(store, api, args):
             from sakura_ssh_access import status
             auto_ssh, auto_sudo = status(api, alias, rec)
             print("  Automation SSH: " + auto_ssh + " | sudo: " + auto_sudo)
-            return int(ssh != "PASS" or sudo != "PASS" or "FAIL" in (auto_ssh, auto_sudo))
+            if ssh != "PASS" or sudo not in ("PASS", "PASS (not saved)") or "FAIL" in (auto_ssh, auto_sudo):
+                return 1
+            if sudo == "PASS (not saved)":
+                print("  Warning: remote sudo passed; local test status not saved.")
+                return 2
+            return 0
         elif action == "automation":
             confirm(args, "AUTHORIZE")
             from sakura_ssh_access import prepare
