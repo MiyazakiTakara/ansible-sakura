@@ -201,3 +201,82 @@ This is a documented procedure, not yet a backup/restore utility. The CI
 test exercises the code/data rollback in an isolated home, not real systemd
 activation or the Academy's actual data. Production acceptance of RF-06
 remains outstanding; the real Apply/reboot test was deferred by the owner.
+
+
+## RF-07: opt-in publication for the report viewer (issue #41, stage 1)
+
+`sakura_report_publish.py` writes an allow-listed projection of each newly
+saved report to a separate publication directory, for the future read-only
+viewer. The stored report stays the source of truth and is never annotated
+or rewritten.
+
+**Enabling it.** Publication is off unless
+`.sakura-automation/publish.json` exists. The file must have mode 0600 and
+contain exactly `{"version": 1, "directory": "/absolute/path"}`. The directory:
+
+- must already exist and be owned by the controller user;
+- must have no group write and no access for others (0750 or 2750), so only
+  the viewer's group can read it;
+- must not be a symlink or be reached through one;
+- must not be inside the repository, the working directory or
+  `.sakura-automation`.
+
+Stage 11 will provide the installer and the viewer's group access. Without
+the file, `save_report` behaves exactly as before.
+
+**What is published.** `publication_version`, the envelope (ID, title, status,
+target, times) and the runs with their identity and execution state:
+`rc`, `not_run`, expected hosts and contract version. Events keep their
+positions, so assessment `event_index` references stay valid.
+
+- **Operation metrics** of registered playbooks are validated again with
+  `validate_operation`.
+- **Legacy events** (stats, health, audit, service, package delta,
+  maintenance, failure, unreachable) use fixed projections.
+- **Profiles, application checks and the stored assessment** are copied after
+  shape validation. The assessment is never recalculated. Rules v4
+  `policies` (ADR 0001) are passed through when valid.
+
+**What is never published.**
+
+- Delivery data, settings, inventory and unknown keys.
+- Events of unknown types, which become `{"type": "withheld"}`.
+- Metrics of a playbook missing from the registry, or with an unknown future
+  contract version. These keep only the host and producer status.
+- Events with a value or key outside the contract.
+- Notes that are not a message the runner itself writes, such as exception
+  text that could carry a path, host variable or credential. These become
+  "Details withheld.". A test parses the runner's source so every message it
+  can write stays publishable.
+- Recommendations that are not an exact text of rules v1 to v3 or the
+  current rules. These are replaced with a fixed placeholder.
+- Titles that look like credentials, which become "Report". This covers
+  admin-chosen job and profile names, which are otherwise published as
+  shown in the e-mail subject.
+- Events whose registered text values look like credentials: keys, tokens,
+  `password=` or `user:pass@`, long opaque strings. These are withheld as
+  `suspected_secret`.
+- A finding's `metric` reference, when the referenced measurement is withheld.
+
+The `withheld` counters tell the viewer how much was left out, never what it
+was.
+
+**Writing.** Each publication creates one file, `<report_id>.json`, with mode
+0640:
+
+- the file is written as a temporary file, then linked, so an existing name
+  is never replaced;
+- identical content is a no-op, and different content for an existing ID is
+  refused. Concurrent writers of the same report publish it exactly once;
+- temporary files of an interrupted run are removed after 10 minutes, and an
+  existing file whose mode is not 0640 is reported as `unsafe_file`;
+- sources and targets reached through symlinks are refused;
+- input is limited to 32 MiB, output to 16 MiB, and `NaN` is rejected.
+
+**Failures.** A refusal is logged under `sakura.reports.publish` with a fixed
+reason code and the report ID only. The last result is kept in
+`.sakura-automation/publish-status.json` (mode 0600). Transient failures (the
+directory is missing or unsafe, an I/O error, invalid configuration) are
+queued there and retried after the next saved report, or with
+`retry_pending`. Content refusals are not retried. Publication never raises
+into `save_report`, and never changes the stored report or the e-mail.
