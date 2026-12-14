@@ -1,7 +1,10 @@
 # Sakura Reports 1.1: design assumptions
 
-Status: **visual direction accepted** (issue #41, stage 2 "mock-ups before
-frontend"). Iteration 2 added the data visualisation system (section 5a).
+Status: **design stage closed** (issue #41, stage 2 "mock-ups before
+frontend"). The visual direction, the chart system, chart groups and the
+implementation plan with registry-driven reporting are approved. This document
+stays the reference for implementation; changes go through the stage pull
+requests of `IMPLEMENTATION-PLAN.md`. Iteration 2 added the data visualisation system (section 5a).
 Iteration 3, the last design iteration, adds collapsible chart groups, a
 shorter default length, chart lifecycle and a 40-host scale check (section 5b).
 Decisions and their state are in section 9; the production plan is in

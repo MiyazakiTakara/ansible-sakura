@@ -1,7 +1,16 @@
 # Sakura Reports 1.1: production implementation plan (issue #41)
 
-Status: **approved**, amended with the extensibility requirement
-(registry-driven reporting, section "Extensibility" below and stages 1a and 9a).
+Status: **approved**, including the extensibility requirement (registry-driven
+reporting, stages 1a and 9a) and the unit and format catalogue. The design
+stage is closed. Implementation starts with stages 0 and 1.
+
+Approved principles:
+
+- One source for metric, presentation and contract-version definitions.
+- Threshold declarations belong to rules v4 and decision D7.
+- Historical assessments are never recalculated.
+- Dedicated renderers are optional extensions only.
+- Future playbooks are handled automatically.
 The plan follows the accepted mock-ups (`DESIGN.md` section 9). Other
 decisions and the scope of work are unchanged. Each stage still begins only
 after the owner approves it, and nothing is merged or deployed without review.
@@ -26,9 +35,9 @@ after the owner approves it, and nothing is merged or deployed without review.
 
 | # | Stage | Deliverable | Tests and done-when |
 |---|---|---|---|
-| 0 | **D7 analysis: thresholds** | Short ADR comparing (a) an additive `assessment.thresholds` in rules v4 with (b) a UI table keyed by `rules_version`. Covers effect on old reports, e-mail and the TUI. | Owner picks an option. If (a), rules v4 ships with tests showing: reports with rules v3 and older still render with the table fallback; v4 writes thresholds; e-mail output unchanged. |
+| 0 | **D7 analysis: thresholds** | Short ADR comparing (a) an additive `assessment.thresholds` in rules v4 with (b) a UI table keyed by `rules_version`. Covers the effect on old reports, e-mail and the TUI, and the policy model of section 2a (unit, direction, levels). | Owner picks an option. If (a), rules v4 ships with tests showing: reports with rules v3 and older still render with the table fallback; v4 writes thresholds; e-mail output unchanged. |
 | 1 | **Publication module** (`sakura_report_publish.py`) | After `Store.save_report`, an allow-list projection of the report goes to a separate publication directory. Only registered checks and fields go in: no stdout/stderr, callbacks, `no_log` data, inventory or settings. The allow-list is the registry itself: each operation event is checked again with `validate_operation` against the field definitions valid for the run's `metric_contract_version`, and legacy adapters use fixed projections. For a playbook missing from the registry, only the envelope, execution state and counts are published, never metric keys or values. Writes are atomic and idempotent, with a size limit. A publication failure is logged without secrets and never blocks the report or the mail. | Unit tests: every fixture publishes; unknown fields are dropped; malformed, oversized and duplicate files are refused; path traversal and symlinks are refused; re-publishing is a no-op; legacy reports are accepted without migration; with the module off, `save_report` behaves exactly as before. An unregistered playbook and an unregistered metric of a registered playbook publish no key or value (asserted on the published bytes). |
-| 1a | **Registry presentation contract** (in `sakura_report_registry.py`) | Additive, optional `display` block on the existing registry entries: labels, units, formats, statistics and declared charts per playbook and field (see "Extensibility"). Field definitions become versioned and append-only. `docs/REPORTING-PLAYBOOKS.md` explains how to add a playbook. Validation, schedules and execution rights do not change. | Registry self-check: every declaration names a registered field of a compatible kind, a known unit, format and chart type, and an existing threshold policy; labels pass `SAFE`. History test: no field of an earlier contract version changed kind or disappeared. Existing registry tests pass unchanged, and the current reports produce identical assessments. |
+| 1a | **Registry presentation contract** (in `sakura_report_registry.py`) | Additive, optional `display` block on the existing registry entries: labels, units, formats, statistics and declared charts per playbook and field (see "Extensibility"). Adds the unit and format catalogue with its single formatter, and the v2 value kinds (section 2a). Field definitions become versioned and append-only. `docs/REPORTING-PLAYBOOKS.md` explains how to add a playbook. Validation, schedules and execution rights do not change. | Registry self-check: every declaration names a registered field of a compatible kind, a known unit, format and chart type, and an existing threshold policy; labels pass `SAFE`. History test: no field of an earlier contract version changed kind or disappeared. Existing registry tests pass unchanged, and the current reports produce identical assessments. |
 | 2 | **View model** (`sakura_reports_view.py`, pure Python) | Registry-driven: statistics, tables and chart series come from the `display` declarations, with kind-based defaults when a playbook declares none. A port of the prototype's `buildModel`: per-pair state, finding groups, coverage, `NOT_RECORDED` and `NA` semantics, the "urgent" open rule, chart series with the 20-row cap. No web code. | Golden tests: the view model of all 37 fixtures and the 2 scale reports is compared with reviewed JSON snapshots. Property tests: a missing measurement is never counted as zero or OK; overlapping update categories are never summed. |
 | 3 | **Web skeleton** | FastAPI app bound to localhost, Jinja2, static assets (the vendored ECharts bundle with its licences, IBM Plex). Security headers and a strict CSP (`script-src 'self'`, no inline script; chart data in `<script type="application/json">`). Report ID validation, plus 404, 410 and invalid-report pages. The app refuses to start without an auth configuration. | TestClient: headers and CSP present; malformed and path-like IDs give 404; no route serves raw JSON; startup without auth fails closed. |
 | 4 | **Local accounts and CLI** | SQLite with Argon2id. `sakura-reports user add/list/passwd/disable/enable/delete`. Passwords are read interactively without echo, never from argv. Account changes are written to an audit log without credentials. No default accounts. | CLI tests: every command, refusal of argv passwords, and an audit log free of secrets. File permissions on the database: 0600, owned by the service account. |
@@ -100,14 +109,105 @@ operation("redis-diagnostyka", "application",
           ))
 ```
 
-The declarations are closed vocabularies, checked when the registry loads:
+The declarations are closed vocabularies, checked when the registry loads.
+Units and formats come from the catalogue in section 2a. Chart types are only
+the accepted forms from `DESIGN.md` 5a: `bar`, `stacked`, `bullet`,
+`histogram`, `heatmap`, `scatter`, `state`. Threshold policies are names
+defined in the assessment rules (section 4), never numbers written in a
+display block.
 
-| Declaration | Allowed values |
+### 2a. Unit and format catalogue
+
+The catalogue is one versioned table in `sakura_report_registry.py`. It lives
+next to the field definitions it serves. Each unit states:
+
+- its dimension;
+- the source units a producer may emit;
+- the registry value kinds it accepts;
+- how it scales;
+- how it is formatted in tables, tooltips and axes;
+- which statistics and chart types make sense for it.
+
+The catalogue is extensible only by a reviewed code change that adds an entry
+and its tests. A display block cannot invent a unit.
+
+**New value kinds (contract v2, additive).** The current kinds stay as they
+are. These are added, each with a strict validator:
+
+| Kind | Accepts |
 |---|---|
-| Unit | `count`, `%`, `bytes`, `MiB`, `seconds`, `days`, `hosts`, none |
-| Format | `number`, `percent`, `bytes`, `duration`, `days`, `text`, `list` |
-| Chart type | Only the accepted chart forms from `DESIGN.md` 5a: `bar`, `stacked`, `bullet`, `histogram`, `heatmap`, `scatter`, `state` |
-| Threshold policy | Names from the assessment rules (`THRESHOLDS`), never numbers written in the registry |
+| `decimal` | Finite int or float within declared bounds. No NaN or infinity. |
+| `ip` | IPv4 or IPv6 address, normalised with `ipaddress`. Scope IDs are rejected. |
+| `version` | `SAFE` text matching a version pattern, at most 64 characters. |
+| `timestamp` | ISO 8601 with a time-zone offset, from the year 2000 to the present plus one day. |
+| `enum` | One value from a list declared on the field. |
+
+**Units:**
+
+| Dimension | Unit ID (source units) | Kinds | Scaling | Table and tooltip | Statistics | Charts |
+|---|---|---|---|---|---|---|
+| Percentage | `percent` (0 to 100) | percent, decimal | none | `88.6%`, 1 decimal | min, max, mean, count above policy | bar, bullet, histogram, heatmap, scatter |
+| Capacity | `bytes`, `KiB`, `MiB`, `GiB` | count, decimal | IEC ×1024 up to PiB | `1.4 GiB`, 3 significant digits | min, max, sum | bar, bullet (with declared capacity), histogram |
+| Duration | `ms`, `s`, `min`, `h`, `d` | count, integer, decimal | ms → s → min → h → d | table: `3 d 4 h`; axis: one unit | min, max | bar, histogram |
+| Days remaining | `days_remaining` | integer | none | `12 d`, negative as `−3 d` | min | bar |
+| Temperature | `celsius` | decimal | none | `61.5 °C` | min, max | bar, bullet |
+| Data throughput | `B/s` (IEC ladder), `bit/s` (SI ladder ×1000 up to Tbit/s) | count, decimal | as noted | `94.2 Mbit/s` | min, max, mean | bar, histogram |
+| Frequency | `Hz` | count, decimal | SI ×1000 up to GHz | `2.40 GHz` | min, max | bar |
+| Count | `count`, with an optional noun (`packages`, `sockets`) | count | compact on axes only (`12k`) | exact with grouping (`12,483 packages`) | min, max, sum | bar, histogram, stacked |
+| Rate | `per_s`, `per_min` | count, decimal | compact on axes | `1.2k/s` | min, max, mean | bar |
+| IOPS | `iops` | count, decimal | compact on axes | `3,420 IOPS` | min, max, mean | bar, histogram |
+| Load average | `load`, with an optional `per_cpu_of` field | decimal | none | `2.37`, 2 decimals; with the CPU count also `0.59 per CPU` | min, max | bar |
+| Points | `points`, with a declared `min` and `max` (for example a hardening index 0 to 100) | count, decimal | none | `72 / 100` | min, max | bar, bullet |
+| Version | `version` | version, text | none | monospace, as recorded | none | table only |
+| Date and time | `timestamp` | timestamp | none | `14 Dec 2026, 05:40` (Europe/Warsaw), ISO in a tooltip | earliest, latest | table, timeline |
+| Text | `text`, `list` | text, texts | none | as recorded, lists as items | none | table only |
+| Logical | `bool`, with declared labels (`Applied` / `Not applied`) | bool | none | the declared label, never colour alone | count true, count false | state |
+| Status | `status`, with a declared enum and optional state mapping | enum, text | none | the declared label | count per value | state, stacked |
+| IP address | `ip` | ip, text | none | compressed form, monospace | count distinct | table only |
+| Port and endpoint | `port`, `endpoint` | ports, text | none | monospace | count | table only |
+
+**Scaling and consistent formatting:**
+
+- **One formatter.** A single formatter in Python formats tables, tooltips,
+  data tables and chart axes. The server sends charts the chosen display unit,
+  its factor and the number of decimals, so the JavaScript only multiplies and
+  appends the label. Formatting rules are never duplicated in JavaScript.
+- **One unit per column, axis and statistic tile.** The unit is chosen from
+  the largest absolute value, so values in one column stay comparable. A table
+  never mixes `512 MiB` and `1.2 GiB`.
+- **Precision.** Three significant digits after scaling, or the unit's fixed
+  decimals. If rounding would make a value look equal to a threshold it has
+  not reached, the formatter adds one decimal. Comparisons always use the raw
+  value.
+- **Exact values.** The data table shows the scaled value with the exact
+  recorded value and source unit in its accessible text and tooltip, so
+  scaling never hides the evidence.
+- **Conventions.** English formatting: `.` as the decimal point, `,` for
+  grouping, a true minus sign, a non-breaking space between number and unit.
+  Times are shown in Europe/Warsaw.
+- **Missing values.** A missing value is "No data" and `NA` is "Not
+  applicable". Neither is ever drawn as zero or included in a statistic, and
+  the tile says how many hosts were excluded.
+
+**Thresholds come only from a declared policy.** A unit never implies a
+threshold, a direction or a colour. A policy is defined in the assessment rules
+(rules v4, D7) as:
+
+- a name;
+- a unit;
+- a direction: `higher_is_worse`, `lower_is_worse` or `outside_range`;
+- warning and high levels;
+- the rule it feeds.
+
+A display block may reference a policy by name. When no policy is declared:
+
+- charts use the neutral data colour, with no bands, no amber or red, and no
+  "above threshold" wording;
+- statistics show only min, max and similar values;
+- findings come only from the producer status and the existing generic rules.
+
+Where a policy would be needed to read the data safely (for example
+`days_remaining`), a chart without one falls back to the table.
 
 - **Category** is the existing registry category, so a new playbook lands in
   the right Results area and chart group without further declaration.
@@ -117,12 +217,15 @@ The declarations are closed vocabularies, checked when the registry loads:
 
 ### 3. Universal rendering
 
-- **Kind-based defaults** apply when a playbook declares no `display`:
-  - `percent`: a bullet chart, fullest first, with bands only when a
-    threshold policy is declared;
-  - `count` and `integer`: a bar per host;
-  - `bool`: a state grid;
-  - `text`, `texts` and `ports`: table only.
+- **Kind-based defaults** apply when a playbook declares no `display`. They
+  are always neutral: no bands, no warning colours.
+  - `percent`: a neutral bar per host, highest first;
+  - `count`, `integer` and `decimal`: a neutral bar per host, with unit
+    `count`, or the unit recognised from a registered suffix (` MiB`,
+    ` bytes`, ` seconds`, ` percent`);
+  - `bool`: a state grid with Yes and No;
+  - `text`, `texts`, `ports`, `ip`, `version`, `timestamp` and `enum`: table
+    only.
 - **Statistics** are tiles for the fields listed in `stats`. Each tile shows
   the minimum, maximum, or count of hosts above a threshold, computed only from
   recorded values. Missing values are listed and never counted as zero.
@@ -139,12 +242,12 @@ The declarations are closed vocabularies, checked when the registry loads:
 - **Findings come from the assessment as today.** The existing generic
   findings already cover a new playbook: `check.error`, `check.warning`,
   `measurement.incomplete` and `execution.*`.
-- **Optional threshold rules.** A field may declare `thresholds="<policy>"`
-  together with a rule (`rule_id`, title and deterministic recommendation). A
-  single generic rule, `metric.threshold`, in `sakura_report_rules.py` then
-  emits findings for it. Adding the first such declaration raises the rules
-  version (rules v4, together with D7). Saved assessments are never
-  recalculated.
+- **Optional threshold rules.** A field may declare `policy="<name>"`. The
+  policy is defined in `sakura_report_rules.py` with its unit, direction,
+  warning and high levels, `rule_id`, title and deterministic recommendation
+  (section 2a). A single generic rule, `metric.threshold`, then emits findings.
+  This arrives with rules v4 and D7. Saved assessments are never recalculated:
+  a report keeps the findings, rules version and thresholds it was saved with.
 - **Rule titles** of declared rules come from the declaration. The UI keeps
   its `rule_id → title` map only for existing rules. Unknown IDs still fall
   back to the raw ID.
@@ -216,6 +319,65 @@ registry still grants no execution rights.
 6. Data that must never be emitted: secrets, raw output and `no_log` content.
 7. A checklist: registry self-check, fixtures, the stage 9a test pattern, and
    a screenshot in both themes.
+
+### Test suites added by stages 1, 1a and 9a
+
+**Compatibility:**
+
+- All 37 review fixtures, the 2 scale reports and the repository's legacy
+  test reports publish and render.
+- Assessments stored with rules v1 to v3 are shown as stored and never
+  recalculated (a byte comparison of the `assessment` block before and after
+  publication).
+- Runs without `metric_contract_version`, and with version 1, validate against
+  their own definitions. A run with a future version is withheld as "contract
+  not known" rather than guessed.
+- History snapshot: no field kind of an earlier contract version changes or
+  disappears, and retired fields still validate their versions.
+- Adding the v2 value kinds leaves every v1 event's validation result
+  unchanged (all repository fixtures and tests).
+
+**Extensibility:**
+
+- Every registered playbook resolves to the generic renderer or a dedicated
+  one.
+- The stage 9a playbook renders with and without `display`.
+- Every catalogue unit formats and scales by a table-driven test: boundaries
+  such as 1023 B, 1024 B and 1 PiB; 59 s, 60 s and 86,400 s; negative days;
+  load with and without a CPU count; IPv6 compression; time zones.
+- Tables and chart specs share one formatter (the same strings for the same
+  values).
+- A chart without a policy has no bands or warning colours.
+- A policy with `lower_is_worse` and one with `outside_range` produce the right
+  findings and bands.
+
+**Security:**
+
+- Unregistered field keys, unregistered playbooks, values of the wrong kind,
+  NaN, infinity, out-of-range numbers, invalid IPs (including scope IDs), oversized
+  text, characters outside `SAFE`, and keys matching no pattern are rejected
+  at collection and again at publication. A test searches the published file,
+  the HTML and the chart specs for the rejected key and value and finds
+  nothing.
+- Invalid presentation declarations fail the registry self-check, and at run
+  time fall back to the neutral table with a data-free log line. Covered
+  cases:
+  - an unknown unit, format, chart type or policy;
+  - a unit incompatible with the field kind, or a policy whose unit differs
+    from the field's unit;
+  - a disallowed statistic, such as the sum of percentages;
+  - a display entry for an unregistered field;
+  - a label or question outside `SAFE` or too long;
+  - HTML or a script in a label;
+  - a pattern label template with an unknown placeholder;
+  - duplicate charts;
+  - more charts than the per-check limit.
+- Path traversal and symlinks in the publication directory; files that are
+  oversized, truncated or not JSON; duplicate report IDs; a report ID that does
+  not match its file name.
+- Publication never follows links outside its directory and writes files with
+  mode 0640 and directories with 0750. A failed publication leaves no partial
+  file.
 
 ### Acceptance test: a new playbook without front-end changes
 

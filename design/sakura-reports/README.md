@@ -1,6 +1,7 @@
 # Sakura Reports design stage (issue #41)
 
 Mock-ups and a clickable prototype for the optional read-only report viewer.
+**The design stage is closed;** production work follows `IMPLEMENTATION-PLAN.md`.
 Design only: nothing here is installed, imported by the controller or used by
 e-mail, playbooks or schedules.
 
