@@ -4,14 +4,126 @@ Producer outcome, execution quality and risk severity are different concepts.
 Never authorize maintenance or change the legacy status/mail policy here.
 """
 from collections import Counter
+from dataclasses import dataclass
+import math
 from types import MappingProxyType
 
-from sakura_report_registry import CHECKS, STATES, validate_operation
+from sakura_report_registry import CHECKS, STATES, UNITS, field_spec, registry_errors, validate_operation
 
-VERSION = 3
+VERSION = 4
 LEVELS = ("critical", "high", "medium", "low", "info")
-THRESHOLDS = MappingProxyType({"disk": (75, 90), "inode": (75, 90),
-                               "memory": (85, 95), "tls": (30, 7)})
+DIRECTIONS = ("higher_is_worse", "lower_is_worse", "outside_range")
+
+
+@dataclass(frozen=True)
+class Policy:
+    """A declared threshold policy (ADR 0001). Thresholds and direction come only from here.
+
+    higher_is_worse: value >= warning is medium, >= high is high, >= critical is critical.
+    lower_is_worse:  value <= warning is medium, <= high is high, <= critical is critical.
+    outside_range:   levels are (low, high) ranges; outside warning is medium, outside high is high.
+    """
+    name: str
+    unit: str
+    direction: str
+    warning: object
+    high: object
+    critical: object = None
+    rule_id: str = ""
+    title: str = ""
+    recommendation: str = ""
+
+    def public(self):
+        return {"name": self.name, "unit": self.unit, "direction": self.direction,
+                "warning": list(self.warning) if isinstance(self.warning, tuple) else self.warning,
+                "high": list(self.high) if isinstance(self.high, tuple) else self.high,
+                "critical": list(self.critical) if isinstance(self.critical, tuple) else self.critical,
+                "rule_id": self.rule_id, "title": self.title}
+
+
+# Values unchanged since rules v1 (git: ce0c8e9, 3992aa5, 838c6c4).
+_POLICIES = {p.name: p for p in (
+    Policy("disk", "percent", "higher_is_worse", 75, 90, None, "disk.capacity",
+           "Filesystem usage above threshold",
+           "Review filesystem usage and growth; plan capacity or safe cleanup."),
+    Policy("inode", "percent", "higher_is_worse", 75, 90, None, "disk.inodes",
+           "Inode usage above threshold", "Review inode consumption and file growth."),
+    Policy("memory", "percent", "higher_is_worse", 85, 95, None, "memory.pressure",
+           "Memory use above threshold", "Confirm sustained memory pressure, swap and process usage."),
+    Policy("tls", "days_remaining", "lower_is_worse", 30, 7, 0, "tls.expiry",
+           "Certificate expires soon or has expired",
+           "Verify certificate ownership and arrange renewal before expiry."),
+)}
+POLICIES = MappingProxyType(_POLICIES)
+# Compatibility view of the levels for code written before rules v4.
+THRESHOLDS = MappingProxyType({name: (p.warning, p.high) for name, p in POLICIES.items()})
+# Frozen: the policies rules v1 to v3 applied, for reports saved without
+# assessment.policies. Never edited; a snapshot test guards it.
+_V1_V3 = (
+    {"name": "disk", "unit": "percent", "direction": "higher_is_worse", "warning": 75, "high": 90,
+     "critical": None, "rule_id": "disk.capacity"},
+    {"name": "inode", "unit": "percent", "direction": "higher_is_worse", "warning": 75, "high": 90,
+     "critical": None, "rule_id": "disk.inodes"},
+    {"name": "memory", "unit": "percent", "direction": "higher_is_worse", "warning": 85, "high": 95,
+     "critical": None, "rule_id": "memory.pressure"},
+    {"name": "tls", "unit": "days_remaining", "direction": "lower_is_worse", "warning": 30, "high": 7,
+     "critical": 0, "rule_id": "tls.expiry"},
+)
+HISTORICAL_POLICIES = MappingProxyType({version: _V1_V3 for version in (1, 2, 3)})
+
+
+def _policy_errors():
+    errors = []
+    for name, p in POLICIES.items():
+        if (p.name != name or p.unit not in UNITS or p.direction not in DIRECTIONS
+                or not p.rule_id or not p.recommendation or not p.title):
+            errors.append(name + ": incomplete policy")
+            continue
+        levels = [x for x in (p.warning, p.high, p.critical) if x is not None]
+        if p.direction == "outside_range":
+            if not all(isinstance(x, tuple) and len(x) == 2 and x[0] < x[1] for x in levels):
+                errors.append(name + ": outside_range levels must be (low, high) ranges")
+        elif not all(type(x) in (int, float) and math.isfinite(x) for x in levels):
+            errors.append(name + ": levels must be numbers")
+        elif p.direction == "higher_is_worse" and sorted(levels) != levels:
+            errors.append(name + ": levels must rise for higher_is_worse")
+        elif p.direction == "lower_is_worse" and sorted(levels, reverse=True) != levels:
+            errors.append(name + ": levels must fall for lower_is_worse")
+    return errors
+
+
+class _PolicyUnits:
+    """Live view of policy units, so a test-scoped policy overlay is seen too."""
+
+    def __contains__(self, name):
+        return name in POLICIES
+
+    def __getitem__(self, name):
+        return POLICIES[name].unit
+
+
+POLICY_UNITS = _PolicyUnits()
+
+
+def self_check():
+    """Policies and every registry display declaration, checked together."""
+    return _policy_errors() + registry_errors(POLICY_UNITS)
+
+
+def evaluate(policy, value):
+    """Severity for one value under a declared policy, or None."""
+    if not number(value):
+        return None
+    if policy.direction == "outside_range":
+        for level, bounds in (("critical", policy.critical), ("high", policy.high), ("medium", policy.warning)):
+            if bounds is not None and not bounds[0] <= value <= bounds[1]:
+                return level
+        return None
+    worse = (lambda v, t: v >= t) if policy.direction == "higher_is_worse" else (lambda v, t: v <= t)
+    for level, threshold in (("critical", policy.critical), ("high", policy.high), ("medium", policy.warning)):
+        if threshold is not None and worse(value, threshold):
+            return level
+    return None
 
 
 def number(value):
@@ -25,20 +137,33 @@ def measure(findings, source, code, severity, recommendation, metric=None):
     findings.append(item)
 
 
-def metric_rules(findings, source, filename, kind, event):
-    """Use only the registered producer, never infer from arbitrary text."""
+def declared_policy(filename, key):
+    """The policy a registry display declares for this key, if valid and known."""
+    spec = field_spec(filename, key, POLICY_UNITS)
+    return POLICIES.get(spec["policy"]) if spec and spec["policy"] else None
+
+
+def metric_rules(findings, source, filename, kind, event, applied=None):
+    """Use only the registered producer, never infer from arbitrary text.
+
+    ``applied`` collects the names of the policies evaluated (rules v4).
+    """
+    applied = set() if applied is None else applied
+
     def add(code, level, action, key=None):
         measure(findings, source, code, level, action, key)
 
-    def above(key, value, policy, code, action):
-        warn, high = THRESHOLDS[policy]
-        if number(value) and value >= warn:
-            add(code, "high" if value >= high else "medium", action, key)
+    def apply(policy, key, value):
+        if not number(value):
+            return
+        applied.add(policy.name)
+        level = evaluate(policy, value)
+        if level:
+            add(policy.rule_id, level, policy.recommendation, key)
 
     if kind == "health":
-        above("root", event.get("root"), "disk", "disk.capacity",
-              "Review filesystem usage and growth; plan capacity or safe cleanup.")
-        if event.get("warning") is True and number(event.get("root")) and event["root"] < THRESHOLDS["disk"][0]:
+        apply(POLICIES["disk"], "root", event.get("root"))
+        if event.get("warning") is True and number(event.get("root")) and event["root"] < POLICIES["disk"].warning:
             add("disk.producer_warning", "medium", "Review the disk threshold configured for this check.", "root")
         return
     if kind == "audit":
@@ -72,20 +197,15 @@ def metric_rules(findings, source, filename, kind, event):
     if event["status"] == "NA":
         return
     m = event["metrics"]
-    if filename == "diagnostyka-rozszerzona.yml":
-        for key, value in sorted(m.items()):
-            if key.startswith("Disk percent "):
-                above(key, value, "disk", "disk.capacity", "Review filesystem usage and growth; plan capacity or safe cleanup.")
-            elif key.startswith("Inode percent "):
-                above(key, value, "inode", "disk.inodes", "Review inode consumption and file growth.")
-            elif key == "Memory used percent":
-                above(key, value, "memory", "memory.pressure", "Confirm sustained memory pressure, swap and process usage.")
+    # Rules v4: one generic threshold rule for every field whose registry
+    # display declares a policy. No threshold is derived from a unit or kind.
+    for key, value in sorted(m.items()):
+        policy = declared_policy(filename, key)
+        if policy is not None:
+            apply(policy, key, value)
     if filename == "certyfikaty-audyt.yml":
         for key, value in sorted(m.items()):
-            if key.endswith(" days remaining") and number(value) and value <= THRESHOLDS["tls"][0]:
-                add("tls.expiry", "critical" if value <= 0 else "high" if value <= THRESHOLDS["tls"][1] else "medium",
-                    "Verify certificate ownership and arrange renewal before expiry.", key)
-            elif value == "TLS verification or connection failed":
+            if value == "TLS verification or connection failed":
                 add("tls.probe_failed", "high", "Verify endpoint reachability, certificate chain and trust.", key)
     if filename == "oom-audyt.yml" and m.get("OOM kills last 24h", 0) > 0:
         add("memory.oom", "high", "Review OOM victims, kernel logs and memory limits.", "OOM kills last 24h")
@@ -145,7 +265,7 @@ def assessment(report):
 
     Never recalculate saved findings on delivery retry or historical display.
     """
-    findings, checks = [], []
+    findings, checks, applied = [], [], set()
     for index, run in enumerate(report["runs"], 1):
         run_id = run.get("run_id", "run-" + str(index).zfill(4))
         task = run["task"]
@@ -202,7 +322,7 @@ def assessment(report):
                         status = event["status"]
                         ref = {**source, "event_index": pos}
                         before = len(findings)
-                        metric_rules(findings, ref, filename, "operations", event)
+                        metric_rules(findings, ref, filename, "operations", event, applied)
                         producer_finding(findings, ref, status, any(
                             item["severity"] in ("critical", "high", "medium") for item in findings[before:]))
                     else:
@@ -214,11 +334,11 @@ def assessment(report):
                     status = "NOT_RECORDED"
                     for kind in required:
                         pos, event = measured[kind][0]
-                        metric_rules(findings, {**source, "event_index": pos}, filename, kind, event)
+                        metric_rules(findings, {**source, "event_index": pos}, filename, kind, event, applied)
                     if contract.adapter == "health":
                         for pos, event in per_host:
                             if event["type"] == "service":
-                                metric_rules(findings, {**source, "event_index": pos}, filename, "service", event)
+                                metric_rules(findings, {**source, "event_index": pos}, filename, "service", event, applied)
                         services = [e.get("status", "").partition(": ") for _, e in per_host
                                     if e["type"] == "service"]
                         names = {name for name, sep, value in services if sep and value}
@@ -247,12 +367,29 @@ def assessment(report):
         checks.append({**source, "execution": "not_recorded", "measurement_status": status})
         event = {"type": "operations", "host": check["host"], "status": status, "metrics": check.get("metrics", {})}
         before = len(findings)
-        metric_rules(findings, source, check["playbook"], "operations", event)
+        metric_rules(findings, source, check["playbook"], "operations", event, applied)
         producer_finding(findings, source, status, any(
             item["severity"] in ("critical", "high", "medium") for item in findings[before:]))
     if report["status"] == "BŁĄD" and not any(x["severity"] in ("high", "critical") for x in findings):
         measure(findings, {"run_id": None, "check": None, "host": None, "phase": "report"},
                 "report.error", "high", "Review the report execution summary; the report did not complete successfully.")
     counts = Counter(item["severity"] for item in findings)
+    # Rules v4 (ADR 0001): the policies this assessment applied, so the viewer
+    # never reads current rules for an old report.
     return {"rules_version": VERSION, "checks": checks, "findings": findings,
-            "severity_counts": {level: counts[level] for level in LEVELS}}
+            "severity_counts": {level: counts[level] for level in LEVELS},
+            "policies": [POLICIES[name].public() for name in sorted(applied)]}
+
+
+def policies_for(assessment_snapshot):
+    """Levels for a saved assessment: stored policies, else the frozen history table.
+
+    Returns None (neutral charts, no bands) for a missing or unknown version.
+    Saved assessments are never recalculated.
+    """
+    if not isinstance(assessment_snapshot, dict):
+        return None
+    if isinstance(assessment_snapshot.get("policies"), list):
+        return {p["name"]: p for p in assessment_snapshot["policies"] if isinstance(p, dict) and "name" in p}
+    history = HISTORICAL_POLICIES.get(assessment_snapshot.get("rules_version"))
+    return {p["name"]: dict(p) for p in history} if history else None

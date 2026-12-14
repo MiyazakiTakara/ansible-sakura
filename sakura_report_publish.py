@@ -24,7 +24,7 @@ import time
 
 from sakura_report_model import REPORT_ID
 from sakura_report_registry import CHECKS, HOST, SAFE, STATES, VERSION as CONTRACT_VERSION, validate_operation
-from sakura_report_rules import LEVELS
+from sakura_report_rules import LEVELS, POLICIES
 
 FORMAT_VERSION = 1
 CONFIG_NAME = "publish.json"
@@ -45,6 +45,8 @@ TASK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 RUN_ID = re.compile(r"run-[0-9]{4}")
 RULE_ID = re.compile(r"[a-z][a-z_]{0,40}(?:\.[a-z][a-z_]{0,40}){1,3}")
 POLICY = re.compile(r"[a-z][a-z0-9_]{0,40}")
+POLICY_UNIT = re.compile(r"[A-Za-z][A-Za-z_/]{0,19}")
+NOTE_LABEL = re.compile(r"[A-Za-z0-9 ,.;:()'-]+")
 GATE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}")
 PROFILE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 UNIT_NAME = re.compile(r"[A-Za-z0-9_.@:\\-]+\.service")
@@ -232,7 +234,7 @@ class _Projection:
     def recommendation(self, value):
         if not isinstance(value, str):
             raise Refused("malformed")
-        if value in RECOMMENDATIONS:
+        if value in RECOMMENDATIONS or any(value == p.recommendation for p in POLICIES.values()):
             return value
         self.withheld["recommendations"] += 1
         return RECOMMENDATION_WITHHELD
@@ -508,23 +510,30 @@ def _assessment(value, projection):
         raise Refused("malformed") from None
 
 
+POLICY_KEYS = frozenset(("name", "unit", "direction", "warning", "high", "critical", "rule_id", "title"))
+
+
 def _policies(items):
-    """Rules v4 (ADR 0001): applied threshold policies, passed through when valid."""
+    """Rules v4 (ADR 0001): the applied threshold policies, passed through when valid."""
     if not isinstance(items, list) or len(items) > 200:
         raise Refused("malformed")
     out = []
     for item in items:
-        if (not isinstance(item, dict) or set(item) - {"name", "unit", "direction", "warning", "high", "rule_id"}
-                or not _text(item.get("name"), 41, POLICY) or not _text(item.get("unit"), 20, POLICY)
+        if (not isinstance(item, dict) or set(item) - POLICY_KEYS
+                or not _text(item.get("name"), 41, POLICY) or not _text(item.get("unit"), 20, POLICY_UNIT)
                 or item.get("direction") not in DIRECTIONS):
             raise Refused("malformed")
-        for key in ("warning", "high"):
+        for key in ("warning", "high", "critical"):
             value = item.get(key)
+            if value is None and key == "critical":
+                continue
             numbers = value if isinstance(value, list) else [value]
             if not 1 <= len(numbers) <= 2 or not all(
                     type(n) in (int, float) and math.isfinite(n) and abs(n) <= 10**12 for n in numbers):
                 raise Refused("malformed")
         if "rule_id" in item and not _text(item["rule_id"], 90, RULE_ID):
+            raise Refused("malformed")
+        if "title" in item and not _text(item["title"], 120, NOTE_LABEL):
             raise Refused("malformed")
         out.append(dict(item))
     return out

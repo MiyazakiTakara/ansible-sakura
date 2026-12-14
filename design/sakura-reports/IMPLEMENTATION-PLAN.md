@@ -156,10 +156,10 @@ are. These are added, each with a strict validator:
 | Count | `count`, with an optional noun (`packages`, `sockets`) | count | compact on axes only (`12k`) | exact with grouping (`12,483 packages`) | min, max, sum | bar, histogram, stacked |
 | Rate | `per_s`, `per_min` | count, decimal | compact on axes | `1.2k/s` | min, max, mean | bar |
 | IOPS | `iops` | count, decimal | compact on axes | `3,420 IOPS` | min, max, mean | bar, histogram |
-| Load average | `load`, with an optional `per_cpu_of` field | decimal | none | `2.37`, 2 decimals; with the CPU count also `0.59 per CPU` | min, max | bar |
+| Load average | `load` | decimal | none | `2.37`, 2 decimals. The per-CPU figure needs two fields and comes with the view model (stage 2) | min, max | bar |
 | Points | `points`, with a declared `min` and `max` (for example a hardening index 0 to 100) | count, decimal | none | `72 / 100` | min, max | bar, bullet |
 | Version | `version` | version, text | none | monospace, as recorded | none | table only |
-| Date and time | `timestamp` | timestamp | none | `14 Dec 2026, 05:40` (Europe/Warsaw), ISO in a tooltip | earliest, latest | table, timeline |
+| Date and time | `timestamp` | timestamp | none | `14 Dec 2026, 05:40` (Europe/Warsaw), ISO in a tooltip | earliest, latest | table only (the report timeline is a fixed view) |
 | Text | `text`, `list` | text, texts | none | as recorded, lists as items | none | table only |
 | Logical | `bool`, with declared labels (`Applied` / `Not applied`) | bool | none | the declared label, never colour alone | count true, count false | state |
 | Status | `status`, with a declared enum and optional state mapping | enum, text | none | the declared label | count per value | state, stacked |
