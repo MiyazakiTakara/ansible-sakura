@@ -29,12 +29,12 @@ updates. This is a source review, not a penetration test or certification.
 | ID | Priority | Finding | Disposition |
 | --- | --- | --- | --- |
 | SEC-01 | P1 | Custom and backup timer activation releases the runner lock before systemctl enable. Guarded update also pauses timers outside that lock. Concurrent Sakura lifecycle operations can interfere. | Addressed in the first RC-06 patch by an independent per-controller lifecycle lock. Merged at 1741301; both CI workflows passed. |
-| SEC-02 | P1 | Custom unit ownership was checked by a marker alone; activation did not verify active/enabled state or restore the original unit pair on failure. | Addressed in RC-06b: canonical unit pair and effective systemd metadata checks, activation verification and rollback; CI pending. |
-| SEC-03 | P1 | Custom activation revalidated job and host aliases but not effective host variables, Ansible config and automation key after testing. | Addressed in RC-06b: compare configuration and digests before and after the unattended test, require exact successful coverage; CI pending. |
-| SEC-04 | P1 | Guarded update validates service inactivity and managed unit markers but does not check effective systemd fragment paths/drop-ins or verify all restored timer states. | Open: validate effective units and post-restore states. |
-| SEC-05 | P2 | Backup activation does not restore prior state if enable or final state verification fails. | Open: preserve prior enabled/active state and verify rollback. |
+| SEC-02 | P1 | Custom unit ownership was checked by a marker alone; activation did not verify active/enabled state or restore the original unit pair on failure. | Addressed in RC-06b: canonical unit pair and effective systemd metadata checks, activation verification and rollback; Merged via #39 at 7d5c574; both CI workflows passed. |
+| SEC-03 | P1 | Custom activation revalidated job and host aliases but not effective host variables, Ansible config and automation key after testing. | Addressed in RC-06b: compare configuration and digests before and after the unattended test, require exact successful coverage; Merged via #39 at 7d5c574; both CI workflows passed. |
+| SEC-04 | P1 | Guarded update did not check effective systemd fragment paths/drop-ins or verify all restored timer states. | Addressed in RC-06c: validate canonical pairs and effective unit metadata before pausing; compare file fingerprints and active/enabled state after restoration; attempt each timer independently. CI pending. |
+| SEC-05 | P2 | Backup activation did not restore prior state if enable or final state verification failed. | Addressed in RC-06c: verify configuration/activation/disable, restore previous timer state or prior configuration, fail explicitly if rollback cannot be verified. CI pending. |
 | SEC-06 | P2 | Private state reads check type, owner and permission bits but do not uniformly reject hard links. Controller runner lock also lacks a regular-file/owner check. | Open: align private-file and lock validation, with compatibility tests. |
-| SEC-07 | P2 | Scheduled jobs can contend for the nonblocking runner lock. | Partially addressed in RC-06b: custom scheduled runners wait up to 90 seconds, matching daily runners. Backup and broader collision handling remain open. |
+| SEC-07 | P2 | Scheduled jobs can contend for the nonblocking runner lock. | RC-06b and RC-06c add a bounded 90-second wait to custom and backup scheduled runners, matching daily runners. Longer collisions and reporting/housekeeping coordination require final review. |
 
 ## Coordination design
 
@@ -57,3 +57,24 @@ No 1.0 RC tag until P1 findings are resolved and tested, P2 findings are
 resolved or explicitly accepted with documented operational limits, and
 operator documentation is reviewed. CI and production acceptance are
 separate. No production changes were made by the audit.
+
+
+## Guarded update and backup restoration limits
+
+RC-06c acquires the runner lock before pausing timers. A running service
+blocks the update rather than being interrupted. Scheduled runners can wait
+for up to 90 seconds to acquire the execution lock, including after a
+persistent timer starts. A longer collision still produces an explicit
+failure; this does not implement a durable queue or retry policy.
+
+If a timer cannot be verified after a fast-forward, the command exits with
+an error naming the affected units. It does not claim that code was rolled
+back or overwrite foreign systemd changes. Other originally active timers
+are still restarted when their identities are verified. Disabled timers
+remain disabled. Failed or unsupported pre-existing timer states require
+manual review. Backups and the original revision remain available for
+recovery. A verified pre-update backup is not an automatic code rollback.
+
+The unit checks cover managed unit files discovered in the controller user's
+systemd directory, under the trusted single-controller model; manual external
+unit edits and systemd commands are not serialized by Sakura.
