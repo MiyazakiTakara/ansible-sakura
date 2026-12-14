@@ -197,74 +197,93 @@ def unit_paths(job):
     return paths
 
 
-def install_job(store, job):
-    from sakura_console import atomic_text, unit_quote, systemctl, REPO
-    service, timer = unit_paths(job)
-    service.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+def unit_text(store, job):
+    from sakura_console import unit_quote, REPO
+    validate(job)
     command = " ".join(unit_quote(v, True) for v in
                        [sys.executable, REPO / "sakura_console.py", "--root", store.root,
                         "--scheduled-job", job["id"]])
-    atomic_text(service, MARKER + "[Unit]\nDescription=Sakura Ansible reporting job\n"
-                "[Service]\nType=oneshot\nUMask=0077\nExecStart=" + command +
-                "\nTimeoutStartSec=40min\n")
-    atomic_text(timer, MARKER + "[Unit]\nDescription=Sakura Ansible report schedule\n"
-                "[Timer]\nOnCalendar=" + DAYS[job["frequency"]] + " " + job["time"] +
-                ":00 Europe/Warsaw\nPersistent=true\n[Install]\nWantedBy=timers.target\n")
+    return (
+        MARKER + "[Unit]\nDescription=Sakura Ansible reporting job\n"
+        "[Service]\nType=oneshot\nUMask=0077\nExecStart=" + command +
+        "\nTimeoutStartSec=40min\n",
+        MARKER + "[Unit]\nDescription=Sakura Ansible report schedule\n"
+        "[Timer]\nOnCalendar=" + DAYS[job["frequency"]] + " " + job["time"] +
+        ":00 Europe/Warsaw\nPersistent=true\n[Install]\nWantedBy=timers.target\n",
+    )
+
+
+def install_job(store, job):
+    from sakura_console import atomic_text, systemctl
+    service, timer = unit_paths(job)
+    service.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for path, content in zip((service, timer), unit_text(store, job)):
+        atomic_text(path, content)
     systemctl("daemon-reload")
 
 
-def run_job(store, job, unattended=False, confirmed_plan=None):
+
+def run_job(store, job, unattended=False, confirmed_plan=None, *, wait_for_lock=0):
     name = profile_name(job["task"])
+    extra = {"wait_for_lock": wait_for_lock} if wait_for_lock else {}
     if name:
         from sakura_report_profiles import execute
         return execute(store, name, job["target"], notify=True, job=job,
-                       unattended=unattended, confirmed_plan=confirmed_plan)
-    return store.run(job["task"], unattended=unattended, target=job["target"], title=job["name"])
+                       unattended=unattended, confirmed_plan=confirmed_plan, **extra)
+    return store.run(job["task"], unattended=unattended, target=job["target"], title=job["name"], **extra)
+
 
 
 @serialized
 def enable_job(store, job):
-    from sakura_console import check_key, systemctl
-    assert_disabled(job)
-    check_key(store.config())
-    p = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
-                       text=True, capture_output=True, timeout=10)
-    if p.returncode or p.stdout.strip() != "yes":
-        raise ValueError("Enable user linger before scheduling jobs.")
+    from sakura_custom_schedule import snapshot, current_units, activate
     profile = profile_name(job["task"])
     planned = None
-    if profile:
-        from sakura_report_profiles import schedule_plan
-        planned = schedule_plan(store, profile, job["target"])
-        expected = set(planned["expected_hosts"])
-    else:
-        expected = selected_hosts(store, job["task"], job["target"])
+    with store.lock():
+        if load_job(store, job["id"]) != job:
+            raise ValueError("Schedule changed before unattended test. Review and retry.")
+        assert_disabled(job)
+        tested = snapshot(store)
+        previous = current_units(store, job)
+        if previous[1] or previous[2]:
+            raise ValueError("Disable the schedule before enabling it.")
+        p = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
+                           text=True, capture_output=True, timeout=10)
+        if p.returncode or p.stdout.strip() != "yes":
+            raise ValueError("Enable user linger before scheduling jobs.")
+        if profile:
+            from sakura_report_profiles import schedule_plan
+            planned = schedule_plan(store, profile, job["target"])
+            expected = set(planned["expected_hosts"])
+        else:
+            expected = selected_hosts(store, job["task"], job["target"])
     report = run_job(store, job, unattended=True, confirmed_plan=planned)
-    if report["status"] in ("BŁĄD", "ERROR"):
+    if report["status"] not in ("OK", "OSTRZEŻENIE", "WARNING"):
         raise ValueError("Unattended test failed. See Report history.")
     if profile and (report.get("profile") != planned or len(report["runs"]) != len(planned["entries"])):
         raise ValueError("Unattended profile test did not match the reviewed plan.")
+    if not profile:
+        tasks = ["health", "audit"] if job["task"] == "daily" else [job["task"]]
+        if [run["task"] for run in report["runs"]] != tasks:
+            raise ValueError("Unattended test did not cover all scheduled checks.")
     for run in report["runs"]:
-        found = {host for event in run["events"] if event["type"] == "stats" for host in event["hosts"]}
-        if expected != found:
+        found = [set(event["hosts"]) for event in run["events"] if event["type"] == "stats"]
+        if run["rc"] != 0 or found != [expected]:
             raise ValueError("Unattended test did not cover exactly the selected hosts.")
     if profile and (len(report["assessment"]["checks"]) != len(expected) * len(planned["checks"]) or
                     any(c["measurement_status"] not in ("OK", "NA", "WARNING", "NOT_RECORDED") or
                         c["execution"] != "complete" for c in report["assessment"]["checks"])):
         raise ValueError("Unattended profile test has incomplete measurements. See Report history.")
     with store.lock():
-        if load_job(store, job["id"]) != job or selected_hosts(store, job["task"], job["target"]) != expected:
-            raise ValueError("Schedule or inventory changed during unattended test. Review and retry.")
+        if (load_job(store, job["id"]) != job or
+                selected_hosts(store, job["task"], job["target"]) != expected or
+                snapshot(store) != tested or current_units(store, job) != previous):
+            raise ValueError("Schedule, configuration or inventory changed during unattended test. Review and retry.")
         if profile and schedule_plan(store, profile, job["target"]) != planned:
             raise ValueError("Profile plan changed during unattended test.")
         assert_disabled(job)
-        install_job(store, job)
-    try:
-        systemctl("enable", "--now", unit_name(job) + ".timer")
-        systemctl("restart", unit_name(job) + ".timer")
-    except (ValueError, OSError, subprocess.SubprocessError):
-        systemctl("disable", "--now", unit_name(job) + ".timer", check=False)
-        raise
+        activate(store, job, previous)
+
 
 
 def assert_disabled(job):
@@ -413,8 +432,10 @@ def jobs_ui(ui, store, show_report):
             ui.message("Schedule status", readable_status(unit))
         elif action == 3:
             with lifecycle_lock(store), store.lock():
-                unit_paths(job)
-                systemctl("disable", "--now", unit + ".timer")
+                from sakura_custom_schedule import disable
+                if load_job(store, job["id"]) != job:
+                    raise ValueError("Schedule changed. Reopen it before disabling.")
+                disable(store, job)
             ui.message("Schedule", "Disabled. A running report is not interrupted.")
         elif action == 4:
             assert_disabled(job)
@@ -426,6 +447,8 @@ def jobs_ui(ui, store, show_report):
                     if load_job(store, job["id"]) != job:
                         raise ValueError("Schedule changed. Reopen it before deletion.")
                     assert_disabled(job)
+                    from sakura_custom_schedule import current_units
+                    current_units(store, job)
                     for path in unit_paths(job):
                         path.unlink(missing_ok=True)
                     systemctl("daemon-reload")
