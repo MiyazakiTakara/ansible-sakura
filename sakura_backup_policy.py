@@ -127,7 +127,7 @@ def existing_units(store, cfg):
     return paths
 
 
-def current_units(store, *, idle_service=True):
+def current_units(store, *, idle_service=True, allow_failed=False):
     from sakura_daily_schedule import properties
     paths = unit_paths()
     cfg = policy(store)
@@ -146,7 +146,8 @@ def current_units(store, *, idle_service=True):
         backup.require(states[0].get("ActiveState") in ("inactive", "failed"),
                        "Backup service is running; retry after it finishes.")
     active, enabled = states[1].get("ActiveState"), states[1].get("UnitFileState")
-    backup.require(active in ("active", "inactive") and enabled in ("enabled", "disabled"),
+    allowed_states = ("active", "inactive", "failed") if allow_failed else ("active", "inactive")
+    backup.require(active in allowed_states and enabled in ("enabled", "disabled"),
                    "Backup timer has an unsupported state; manual review required.")
     return unit_text(store, cfg), active == "active", enabled == "enabled"
 
@@ -154,7 +155,7 @@ def current_units(store, *, idle_service=True):
 def restore_timer_state(store, before):
     # Activation does not rewrite files; restore only the original timer state.
     contents, active, enabled = before
-    observed = current_units(store, idle_service=False)
+    observed = current_units(store, idle_service=False, allow_failed=True)
     backup.require(observed[0] == contents, "Backup units changed; refusing restoration.")
     if not active:
         core.systemctl("stop", TIMER)
