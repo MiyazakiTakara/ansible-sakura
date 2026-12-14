@@ -1,4 +1,5 @@
 """Non-interactive commands using Sakura's existing inventory and report runner."""
+from sakura_lifecycle_lock import lifecycle_lock
 import sys
 import argparse
 import json
@@ -769,10 +770,10 @@ def main(root, inventory_api, argv=None):
             emit(line)
         return 1 if report["status"] == "BŁĄD" or report["delivery"]["status"].startswith("Błąd") else 0
     elif args.command == "createtask":
-        with store.lock():
+        with lifecycle_lock(store), store.lock():
             edit_task(store, args)
     elif args.command == "edittask":
-        with store.lock():
+        with lifecycle_lock(store), store.lock():
             edit_task(store, args, resolve_job(store, args.task))
     elif args.command == "runtask":
         job = resolve_job(store, args.task)
@@ -785,13 +786,13 @@ def main(root, inventory_api, argv=None):
         jobs.enable_job(store, resolve_job(store, args.task))
         emit("Schedule enabled after unattended test.")
     elif args.command == "disabletask":
-        with store.lock():
+        with lifecycle_lock(store), store.lock():
             job = resolve_job(store, args.task)
             jobs.unit_paths(job)
             core.systemctl("disable", "--now", jobs.unit_name(job) + ".timer")
         emit("Schedule disabled; a running report is not interrupted.")
     elif args.command == "deletetask":
-        with store.lock():
+        with lifecycle_lock(store), store.lock():
             job = resolve_job(store, args.task)
             jobs.assert_disabled(job)
             for path in jobs.unit_paths(job):

@@ -1,4 +1,5 @@
 """Opt-in controller backup schedule and conservative local retention."""
+from sakura_lifecycle_lock import serialized
 import argparse
 import datetime as dt
 import json
@@ -126,6 +127,7 @@ def existing_units(store, cfg):
     return paths
 
 
+@serialized
 def configure_schedule(store, when):
     core.valid_time(when)
     with store.lock():
@@ -168,6 +170,7 @@ def configure_schedule(store, when):
     print("Saved disabled backup schedule: daily " + when + " Europe/Warsaw.")
 
 
+@serialized
 def enable_schedule(store):
     with store.lock():
         cfg = policy(store)
@@ -186,6 +189,7 @@ def enable_schedule(store):
     print("Backup schedule: active, enabled.")
 
 
+@serialized
 def disable_schedule(store):
     with store.lock():
         if existing_units(store, policy(store)) is None:

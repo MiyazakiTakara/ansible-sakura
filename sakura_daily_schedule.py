@@ -1,4 +1,5 @@
 """Guarded activation of the existing daily report timer."""
+from sakura_lifecycle_lock import serialized
 import hashlib
 import json
 import os
@@ -116,6 +117,7 @@ def restore_units(store, before):
         raise ValueError("Previous daily schedule state could not be verified.")
 
 
+@serialized
 def enable(store, progress=None):
     if progress is not None:
         progress("Validating configuration and host scope")
@@ -153,6 +155,7 @@ def enable(store, progress=None):
             raise
 
 
+@serialized
 def disable(store):
     with store.lock():
         contents, _, _ = current_units(store, idle_service=False)

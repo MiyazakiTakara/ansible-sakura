@@ -1,4 +1,5 @@
 """Named, opt-in reporting schedules. Existing daily timer is independent."""
+from sakura_lifecycle_lock import serialized, lifecycle_lock
 import datetime as dt
 import json
 import os
@@ -221,6 +222,7 @@ def run_job(store, job, unattended=False, confirmed_plan=None):
     return store.run(job["task"], unattended=unattended, target=job["target"], title=job["name"])
 
 
+@serialized
 def enable_job(store, job):
     from sakura_console import check_key, systemctl
     assert_disabled(job)
@@ -330,7 +332,7 @@ def edit_job(ui, store, old=None, profile=None):
     when = ui.input("Schedule", "Time (Europe/Warsaw, HH:MM)", old.get("time", "07:00"))
     job = validate({"id": old.get("id", uuid.uuid4().hex[:12]), "name": name, "task": task,
                     "target": target, "frequency": frequency, "time": when})
-    with store.lock():
+    with lifecycle_lock(store), store.lock():
         if old:
             if load_job(store, old["id"]) != old:
                 raise ValueError("Schedule changed during editing. Reopen it.")
@@ -410,7 +412,7 @@ def jobs_ui(ui, store, show_report):
             enable_job(store, job)
             ui.message("Schedule status", readable_status(unit))
         elif action == 3:
-            with store.lock():
+            with lifecycle_lock(store), store.lock():
                 unit_paths(job)
                 systemctl("disable", "--now", unit + ".timer")
             ui.message("Schedule", "Disabled. A running report is not interrupted.")
@@ -420,7 +422,7 @@ def jobs_ui(ui, store, show_report):
         elif action == 5:
             assert_disabled(job)
             if ui.yes("Delete job", job["name"]):
-                with store.lock():
+                with lifecycle_lock(store), store.lock():
                     if load_job(store, job["id"]) != job:
                         raise ValueError("Schedule changed. Reopen it before deletion.")
                     assert_disabled(job)

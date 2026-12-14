@@ -1,4 +1,5 @@
 """Controller data snapshots, isolated recovery and guarded repository updates."""
+from sakura_lifecycle_lock import serialized
 import contextlib
 import datetime as dt
 import hashlib
@@ -373,6 +374,7 @@ def paused_timers(store):
             core.systemctl("start", *active)
 
 
+@serialized
 def update(store):
     require(git("branch", "--show-current") == "main" and not git("status", "--porcelain"),
             "Update requires a clean main branch.")
