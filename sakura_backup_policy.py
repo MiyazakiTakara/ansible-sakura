@@ -172,17 +172,9 @@ def configure_schedule(store, when):
     core.valid_time(when)
     with store.lock():
         old = policy(store)
-        previous = existing_units(store, old)
-        state = backup.unit_state(TIMER)
-        if previous:
-            backup.require(state.get("ActiveState") in ("inactive", "failed")
-                           and state.get("UnitFileState") == "disabled",
-                           "Disable the backup schedule before changing its time.")
-        else:
-            backup.require(state.get("LoadState") in (None, "not-found"),
-                           "A backup timer already exists outside the managed unit directory.")
-            backup.require(backup.unit_state(SERVICE).get("LoadState") in (None, "not-found"),
-                           "A backup service already exists outside the managed unit directory.")
+        previous = current_units(store)
+        backup.require(not previous[1] and not previous[2],
+                       "Disable the backup schedule before changing its time.")
         cfg = validate(dict(old, time=when))
         paths = unit_paths()
         paths[0].parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -194,20 +186,28 @@ def configure_schedule(store, when):
                 core.atomic_text(path, text)
             core.atomic_json(policy_path, cfg)
             core.systemctl("daemon-reload")
+            backup.require(current_units(store) == (unit_text(store, cfg), False, False),
+                           "Backup schedule configuration could not be verified.")
         except BaseException:
-            if previous:
-                for path, text in zip(paths, unit_text(store, old)):
-                    core.atomic_text(path, text)
-            else:
-                for path in paths:
-                    path.unlink(missing_ok=True)
-            if had_policy:
-                core.atomic_json(policy_path, old)
-            else:
-                policy_path.unlink(missing_ok=True)
-            core.systemctl("daemon-reload", check=False)
+            try:
+                if previous[0] is not None:
+                    for path, text in zip(paths, previous[0]):
+                        core.atomic_text(path, text)
+                else:
+                    for path in paths:
+                        path.unlink(missing_ok=True)
+                if had_policy:
+                    core.atomic_json(policy_path, old)
+                else:
+                    policy_path.unlink(missing_ok=True)
+                core.systemctl("daemon-reload")
+                backup.require(current_units(store) == previous,
+                               "Previous backup configuration could not be verified.")
+            except Exception:
+                raise ValueError("Backup schedule configuration and restoration failed; inspect systemd before retrying.") from None
             raise
     print("Saved disabled backup schedule: daily " + when + " Europe/Warsaw.")
+
 
 
 @serialized
