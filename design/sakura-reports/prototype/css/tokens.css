@@ -86,6 +86,16 @@
   --chart-err: #A3283E;
   --chart-rule: #29232A;
 
+
+  /* data visualisation (validated with the dataviz palette checks, see DESIGN.md) */
+  --viz-1: #8B3457; --viz-2: #C07A12; --viz-3: #008CA6; --viz-4: #5A4FB0; --viz-5: #3E8A3A;
+  --viz-bar: #7A6C78;
+  --viz-ok: #2F8A5B; --viz-warn: #C98A10; --viz-err: #B3364F; --viz-unk: #5A62A8;
+  --viz-notrec: #9A8C97; --viz-na: #DDD3DA; --viz-notrun: #4A4049;
+  --viz-sev-critical: #6E1426; --viz-sev-high: #B3364F; --viz-sev-medium: #C98A10; --viz-sev-low: #5A62A8; --viz-sev-info: #9A8C97;
+  --viz-seq-0: #F6E9EF; --viz-seq-1: #C9789C; --viz-seq-1b: #AB5B7F; --viz-seq-2: #6E1F44; --viz-seq-ink: #FFFFFF;
+  --viz-band-0: #F1ECEF; --viz-band-1: #F7E6C4; --viz-band-2: #F3D3DA;
+
   --shadow-raised: 0 1px 2px rgb(41 35 42 / 0.08), 0 4px 16px rgb(41 35 42 / 0.06);
 }
 
@@ -123,6 +133,15 @@
   --chart-warn: #F2C46B;
   --chart-err: #F39AAA;
   --chart-rule: #EEE7ED;
+
+
+  --viz-1: #D06A97; --viz-2: #C28420; --viz-3: #1AA6C2; --viz-4: #7F74E0; --viz-5: #4AA548;
+  --viz-bar: #A99BA7;
+  --viz-ok: #3FA56F; --viz-warn: #C38F2A; --viz-err: #E0607A; --viz-unk: #8A92E0;
+  --viz-notrec: #85798A; --viz-na: #564B54; --viz-notrun: #CFC3CD;
+  --viz-sev-critical: #FF8FA6; --viz-sev-high: #E0607A; --viz-sev-medium: #C38F2A; --viz-sev-low: #8A92E0; --viz-sev-info: #85798A;
+  --viz-seq-0: #2E2229; --viz-seq-1: #9A4A6E; --viz-seq-1b: #B76E8E; --viz-seq-2: #F3B6CF; --viz-seq-ink: #1D191D;
+  --viz-band-0: #262026; --viz-band-1: #3A2E17; --viz-band-2: #40202A;
 
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.35);
 }

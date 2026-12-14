@@ -1,7 +1,131 @@
 # Sakura Reports prototype: UX, accessibility and readability audit
 
 Date: 2026-12-14. Scope: `prototype/` on the synthetic fixtures, Chromium
-(Playwright) at 1440, 390 and 320 px, light and dark theme.
+(Playwright) at 1440, 390 and 320 px, light and dark theme. Iteration 2 adds
+the data visualisation system and the UX fixes from the first review; its
+results come first, iteration 1 is kept below for reference.
+
+## Iteration 2: results
+
+| Check | Tool | Coverage | Result |
+|---|---|---|---|
+| Automated accessibility | axe-core 4, `wcag2a`, `wcag2aa`, `wcag21aa`, `best-practice`, every `<details>` opened (chart data tables included) | 18 screens (10 report variants) × 2 themes × 3 widths = 108 scans | **0 violations** |
+| Reflow and overflow | `scrollWidth` vs viewport, all disclosures open | the same 108 loads | **none** |
+| Runtime errors | `pageerror` and console errors/warnings | list plus all 37 reports, chart builders included | **none** |
+| Interaction | `tools/clickthrough.js` | 51 behaviours (20 new) | **51/51 pass** |
+| Chart palettes | dataviz `validate_palette.js` | categorical and status, both themes | pass, two documented warnings with relief |
+| Text on chart marks (SVG, not seen by axe) | `contrast-check.py` and a ramp scan | heatmap labels at 101 points per theme, state cells | ≥ 4.6:1 after fixes |
+| Visual review | 40 screenshots plus crops, read one by one | every report type, both themes, 390 px | issues below fixed |
+| Bundle | esbuild, `npm audit` | ECharts 6.1.0 reduced | 625 KB, 213 KB gzip, 0 vulnerabilities |
+
+### Chart palette validation
+
+```
+Categorical light #8B3457 #C07A12 #008CA6 #5A4FB0 #3E8A3A on #FFFFFF
+  PASS lightness band, chroma floor, CVD (worst adjacent dE 13.5 deutan),
+  normal-vision floor (17.7), contrast >= 3:1
+Categorical dark  #D06A97 #C28420 #1AA6C2 #7F74E0 #4AA548 on #1D191D
+  PASS all five checks (worst adjacent CVD dE 10.0, normal 16.7)
+Status light ok/warn/err/unknown #2F8A5B #C98A10 #B3364F #5A62A8
+  PASS; WARN contrast: warn #C98A10 is 2.95:1 on white -> relief: every
+  warning mark has a printed value or label, a legend and a data table
+Status dark #3FA56F #C38F2A #E0607A #8A92E0
+  PASS; WARN CVD ok/warn dE 7.2 (protan, inside the 6-8 floor band) -> legal
+  with secondary encoding: legend order, printed counts, status words in tables
+```
+
+### Text on chart marks
+
+| Pair | Light | Dark |
+|---|---|---|
+| Heatmap label, lower half of ramp (ink) | ≥ 4.86 | ≥ 4.83 |
+| Heatmap label, upper half (inverse ink) | ≥ 4.63 | ≥ 4.66 |
+| Backup grid OK / Error / Not performed (tag pairs) | 6.96 / 6.86 / 6.26 | 7.94 / 7.52 / 6.58 |
+| Threshold label on warning band | 6.01 | 5.80 |
+
+### Click-through evidence (new steps)
+
+```
+PASS  Hero shows findings total
+PASS  Every rendered chart has an SVG and an accessible name
+PASS  Every chart has a data table twin
+PASS  Arrow key on a chart announces the exact value ("1 of 33. Extended diagnostics, OK: 6. Press Enter to open the check")
+PASS  Enter on a chart point opens the check (check-diagnostyka-rozszerzona-yml)
+PASS  Data table opens under the chart
+PASS  Host chip removes that host from charts and tables (6 -> 5)
+PASS  At least one host always stays selected
+PASS  All hosts restores every host
+PASS  Expand all opens every visible check
+PASS  Collapse all closes every check
+PASS  Execution runs are collapsed by default
+PASS  Short report ID shown, full ID on the copy button
+PASS  Copy ID copies the full ID and says so
+PASS  Sticky section index does not cover the section heading (index ends at 45 px, heading at 64 px)
+PASS  Phone: finding filters start folded
+PASS  Phone: Filter findings opens the filters
+PASS  Phone: no horizontal overflow
+PASS  Phone: list filters start folded
+PASS  List shows readable maintenance title
+```
+
+The 31 steps of iteration 1 still pass.
+
+### Problems found and fixed in iteration 2
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| G1 | Updates "Composition" bar stacked held packages next to security and other, although both are subsets of candidates and overlap | High (honesty) | Removed; chart stacks security vs other, held is its own chart |
+| G2 | Heatmap labels below 4.5:1 on mid-ramp cells in both themes; no ink switch point fixes a continuous ramp | High | Ramp with a luminance step at the midpoint (new token `viz-seq-1b`) |
+| G3 | Backup grid: white text on green "OK" cells, 4.28:1 light and lower in dark (SVG, missed by axe) | High | Cells use the status tag pairs |
+| G4 | Charts in a one-column grid grew to the width of their data tables: up to 412 px sideways scroll at 320 px | High | `minmax(0, 1fr)` on the chart grid and the figure |
+| G5 | Group regions named like the result categories ("Backup", "Updates") | Medium | Regions named "Visual summary: …" |
+| G6 | Run timeline heading skipped a level under Execution | Medium | Level 3 heading |
+| G7 | Matrix "not in scope" and "not applicable" words faded with opacity to 3.96:1 | Medium | Secondary ink, no opacity |
+| G8 | Charts drawn for one finding, one host or one state (a 100% single bar) | Medium | Data-justified rule: such charts are left out, facts become tiles |
+| G9 | "Host failed or unreachable" painted in measurement red | Medium (axes) | Execution states use the dark neutral |
+| G10 | Threshold labels overprinted ("7 d" and "30 d", "75%" and "90%") and rotated on desktop | Medium | Labels above the line on desktop, rotated only on phones |
+| G11 | Phones: heatmap headers and value-axis ticks collided; CPU column chart dropped host names | Medium | Wrapped headers, fewer ticks with overlap hiding, CPU as horizontal bars |
+| G12 | Archive size axis printed raw bytes (10,000,000) | Low | Axis uses the same byte format as the labels |
+| G13 | Before marker hidden under After when both were equal | Low | Before is a ring, After a smaller diamond inside it |
+| G14 | Donut legend touched the ring on phones | Low | Legend below the ring under 720 px |
+| G15 | Histogram used category bins, thresholds fell inside a bin | Low | Value-axis bins of 5%, thresholds on bin edges |
+
+### Iteration 1 open issues, status
+
+| # | Issue | Status |
+|---|---|---|
+| O1 | Phone filters fill the first screen | Fixed: folded behind a button under 720 px |
+| O2 | Host × check matrix scrolls sideways on phones | Improved: transposed (checks in rows), sticky header and column, glyph-only cells on phones |
+| O3 | Long Execution table | Fixed: runs table collapsed, timeline above it |
+| O4 | Nothing renders without JavaScript | Open, production decision D9 (charts would enhance server-rendered tables) |
+| O5 | No NVDA/VoiceOver or physical phone test | Open, implementation acceptance |
+| O6 | Thresholds as a UI-side table | Open, D7 |
+
+### New open issues
+
+| # | Issue | Impact | Proposal |
+|---|---|---|---|
+| N1 | Charts are built for the viewport width at render time; rotating a phone keeps the phone layout until the next render | Low | Rebuild on breakpoint change in production |
+| N2 | Screen-reader experience of the arrow-key chart readout not tested with NVDA/VoiceOver | Medium | Part of O5 |
+| N3 | The prototype loads the chart bundle on every page, the production page would load it only on report pages | Low | D9 |
+| N4 | Comprehensive report is long (16 charts plus all evidence) | Medium for review | Visual review decides whether to fold some chart groups by default (D11) |
+
+## Anti-slop delivery gate, iteration 2 (antislop, mode: during)
+
+Hard gate: no em dashes in new copy; no overflow at 320/390 px (108 scans); no
+invented numbers (every chart value is a stored fixture field produced by the
+repository's code; no history is generated, line/area/sparkline are only
+described); every chart and control does something (51-step click-through);
+empty states: groups without justifying data are omitted, failed probes and
+untimed runs are listed; text on marks measured; both themes audited. PASS.
+
+Purpose gate: chart colour only for state, severity, magnitude or identity, each
+role validated; no gradients or glow; no animation (MOTION 1). PASS.
+
+Liveliness: dials unchanged (1/2/1); the key-figures band is the focal point and
+the findings total its one 48-px number; plum stays the one accent. PASS.
+
+# Iteration 1 (reference)
 
 ## Method
 
@@ -103,7 +227,7 @@ PASS  No JavaScript errors during click-through
 | O5 | Not tested with NVDA/VoiceOver or on a physical phone | Medium | Part of implementation acceptance |
 | O6 | Thresholds are a UI-side table keyed by rules version | Medium | Store them additively in the assessment (D7) |
 
-## Anti-slop delivery gate (antislop, mode: during)
+## Anti-slop delivery gate, iteration 1 (antislop, mode: during)
 
 Hard gate: no em dashes in written copy; no overflow at 320/390 px; no
 invented statistics (every number is a fixture value produced by the

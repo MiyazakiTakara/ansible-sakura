@@ -6,9 +6,10 @@ e-mail, playbooks or schedules.
 
 - `DESIGN.md`: design assumptions, design system and decisions for approval
 - `AUDIT.md`: UX, accessibility and readability audit
-- `REVIEW.md`: review guide (PL): local preview, every variant, questions for D2 and D6
+- `REVIEW.md`: review guide (PL): local preview, every variant, the charts, questions for D5, D6, D11 and D12
 - `prototype/index.html`: catalogue of every screen and state; open it in a browser
-- `screenshots/`: light and dark screenshots
+- `screenshots/`: light and dark screenshots (20 views each)
+- `prototype/vendor/echarts/`: vendored chart engine, rebuilt with `tools/echarts/`
 - `fixtures/build_fixtures.py`: regenerate the synthetic reports
   (`python3 design/sakura-reports/fixtures/build_fixtures.py`)
 - `tools/`: optional Playwright checks (`npm install` in `tools/`, then

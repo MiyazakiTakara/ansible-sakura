@@ -7,8 +7,8 @@ const R = S.renderers = {};
 
 /* ------------------------------------------------------------ shared pieces */
 S.anchor = (file, host) => "m-" + file.replace(/\.yml$/, "").replace(/[^a-z0-9-]/gi, "-") + "--" + host;
-const op = (row) => { const x = row.events.find(({ e }) => e.type === "operations"); return x ? x.e : null; };
-const ev = (row, type) => { const x = row.events.find(({ e }) => e.type === type); return x ? x.e : null; };
+const op = S.op = (row) => { const x = row.events.find(({ e }) => e.type === "operations"); return x ? x.e : null; };
+const ev = S.ev = (row, type) => { const x = row.events.find(({ e }) => e.type === type); return x ? x.e : null; };
 const hostCell = (file, row) => html`<th scope="row" class="host" id="${S.anchor(file, row.host)}">${row.host}</th>`;
 const statusOf = (row) => { const e = op(row); return e ? e.status : null; };
 const rowTag = (row) => {
@@ -149,37 +149,17 @@ R["wazuh-agent-audyt.yml"] = (c) => html`${table(["Host", "Status", "Role", "Age
 
 R["certyfikaty-audyt.yml"] = (c, ctx) => {
   const t = ctx.th ? ctx.th.tls : null;
-  const items = [], failed = [];
-  measured(c).forEach((r) => {
+  const rows = measured(c).flatMap((r) => {
     const m = op(r).metrics;
-    Object.keys(m).filter((k) => !k.endsWith(" days remaining") && !k.startsWith("Service ")).forEach((k) => {
+    return Object.keys(m).filter((k) => !k.endsWith(" days remaining") && !k.startsWith("Service ")).sort().map((k, i) => {
       const days = m[k + " days remaining"];
-      if (typeof days === "number") items.push({ host: r.host, endpoint: k, days });
-      else failed.push({ host: r.host, endpoint: k, text: m[k] });
+      const cls = typeof days !== "number" ? "flag" : days < 0 || (t && days <= t[1]) ? "flag" : t && days <= t[0] ? "flag-warn" : "";
+      return html`<tr>${i === 0 ? hostCell(c.file, r) : html`<td></td>`}<td>${i === 0 ? rowTag(r) : ""}</td><td><code>${k}</code></td>
+        <td class="num ${cls}">${typeof days !== "number" ? "Not available" : days < 0 ? `Expired ${-days} d ago` : days}</td><td class="${typeof days !== "number" ? "flag" : ""}">${m[k]}</td></tr>`;
     });
   });
-  items.sort((x, y) => x.days - y.days);
-  const lo = Math.min(-10, ...items.map((i) => i.days)), hi = Math.max(120, ...items.map((i) => i.days));
-  const x = (d) => ((d - lo) / (hi - lo)) * 100;
-  const bars = items.map((i) => {
-    const cls = t && i.days <= t[1] ? "err" : t && i.days <= t[0] ? "warn" : "";
-    const left = x(Math.min(0, i.days)), width = Math.abs(x(i.days) - x(0));
-    return html`<div class="hbar" id="${S.anchor(c.file, i.host)}-${i.endpoint.replace(/[^a-z0-9]/gi, "-")}">
-      <span class="hbar-label"><code title="${i.endpoint} on ${i.host}">${i.endpoint}</code><span class="r-sub mono">${i.host}</span></span>
-      <div class="track" role="img" aria-label="${i.endpoint}: ${i.days} days remaining">
-        <div class="bar ${cls}" style="left:${i.days < 0 ? x(i.days) : x(0)}%;width:${width}%"></div>
-        ${t ? S.raw(`<span class="rule" style="left:${x(t[1])}%"></span><span class="rule" style="left:${x(t[0])}%"></span>`) : ""}
-        ${S.raw(`<span class="rule" style="left:${x(0)}%;opacity:.4"></span>`)}
-      </div>
-      <span class="val ${cls ? "flag" + (cls === "warn" ? "-warn" : "") : ""}">${i.days < 0 ? `Expired ${-i.days} d ago` : `${i.days} days`}</span></div>`;
-  });
-  const ticks = [...(t ? [t[1], t[0]] : [0]), 90].filter((d) => d >= lo && d <= hi);
-  return html`
-    ${items.length ? html`<div><h5 class="subhead">Days until expiry</h5><div class="hbars">${bars}
-      <div class="hbar-axis" aria-hidden="true"><span></span><div class="ticks">${ticks.map((d) => S.raw(`<span style="left:${x(d)}%">${d === 0 ? "today" : d + " d"}</span>`))}</div><span></span></div></div>
-      <p class="chart-note">${t ? `Marks at ${t[1]} and ${t[0]} days are the rule thresholds (high and medium). Expired certificates are critical.` : "No thresholds shown: report not assessed."}</p></div>` : ""}
-    ${failed.length ? html`<div><h5 class="subhead">Endpoints without a verified certificate</h5>${table(["Host", "Endpoint", "Result"], failed.map((f) => html`<tr><td class="host">${f.host}</td><td><code>${f.endpoint}</code></td><td class="flag">${f.text}</td></tr>`))}</div>` : ""}
-    ${table(["Host", "Status", "Endpoints"], measured(c).map((r) => html`<tr>${hostCell(c.file, r)}<td>${rowTag(r)}</td><td>${Object.keys(op(r).metrics).filter((k) => !k.endsWith("remaining") && !k.startsWith("Service ")).length}</td></tr>`))}
+  return html`${table(["Host", "Status", "Endpoint", "Days remaining", "Probe result"], rows,
+    t ? `Rule thresholds: ${t[0]} days (medium) and ${t[1]} days (high); an expired certificate is critical. The chart is in the Visual summary.` : "No thresholds shown: report not assessed.")}
     ${naHosts(c)}${missing(c)}`;
 };
 
@@ -225,15 +205,11 @@ R["backup-weryfikacja.yml"] = (c) => html`${table(["Host", "Status", "Archive", 
 /* ------------------------------------------------------------ updates */
 R["aktualizacje-audyt-szczegolowy.yml"] = (c) => {
   const rows = c.rows.filter((r) => ev(r, "audit"));
-  const max = Math.max(1, ...rows.map((r) => ev(r, "audit").kandydaci));
-  return html`${table(["Host", "Status", "Candidates", "Security", "Simulated upgrade", "Not upgraded", "Held", "Reboot required", "Composition"], rows.map((r) => {
+  return html`${table(["Host", "Status", "Candidates", "Ubuntu security", "Simulated upgrade", "Not upgraded", "Held", "Reboot required"], rows.map((r) => {
     const a = ev(r, "audit");
-    const sec = a.ubuntu_security, held = a.held_candidates || 0, other = Math.max(0, a.kandydaci - sec - held);
-    return html`<tr>${hostCell(c.file, r)}<td>${rowTag(r)}</td><td class="num">${a.kandydaci}</td><td class="num ${sec ? "flag" : ""}">${sec}</td><td class="num">${a.symulacja_upgrade}</td>
-      <td class="num">${a.symulacja_nieaktualizowane}</td><td class="num">${a.held_candidates ?? "–"}</td><td>${a.restart ? html`<span class="flag-warn">Yes</span>` : "No"}</td>
-      <td><div class="ubar" role="img" aria-label="${sec} security, ${other} other, ${held} held of ${a.kandydaci}" style="width:${Math.max(8, (a.kandydaci / max) * 100)}%">
-        <span class="sec" style="flex:${sec}"></span><span class="oth" style="flex:${other}"></span><span class="held" style="flex:${held}"></span></div></td></tr>`;
-  }), "Composition: red is security candidates, grey other candidates, hatched held packages. Bar length is relative to the host with the most candidates. Nothing was installed.")}
+    return html`<tr>${hostCell(c.file, r)}<td>${rowTag(r)}</td><td class="num">${a.kandydaci}</td><td class="num ${a.ubuntu_security ? "flag" : ""}">${a.ubuntu_security}</td><td class="num">${a.symulacja_upgrade}</td>
+      <td class="num">${a.symulacja_nieaktualizowane}</td><td class="num">${a.held_candidates ?? "Not recorded"}</td><td>${a.restart ? html`<span class="flag-warn">Yes</span>` : "No"}</td></tr>`;
+  }), "Security and held are subsets of all candidates and can overlap, so they are not added together. Nothing was installed.")}
   ${naHosts(c)}${missing(c)}`;
 };
 

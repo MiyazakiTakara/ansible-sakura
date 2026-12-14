@@ -39,6 +39,7 @@ const go = (path) => { location.hash = "#" + path; };
 const render = () => {
   const { path, params } = parse();
   currentJump = null;
+  if (S.viz) { S.viz.reset(); S.scope.hosts = null; }
   window.scrollTo(0, 0);
   if (path === "/login") return login(params);
   const user = session.get();
@@ -134,7 +135,7 @@ const list = (params, user) => {
   rows = rows.filter((r) => (!fStatus || S.REPORT_STATUS[r.status] === fStatus)
     && (!fSev || (r.highest_severity || "unassessed") === fSev)
     && (!fKind || r.kind === fKind)
-    && (!q || [r.title, r.report_id, r.target || "", ...r.hosts, ...r.checks, ...r.checks.map(S.checkName)].join(" ").toLowerCase().includes(q)));
+    && (!q || [r.title, S.reportTitle(r.title), r.report_id, r.target || "", ...r.hosts, ...r.checks, ...r.checks.map(S.checkName)].join(" ").toLowerCase().includes(q)));
   if (order === "oldest") rows.reverse();
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, parseInt(params.get("page"), 10) || 1));
@@ -154,7 +155,7 @@ const list = (params, user) => {
       <thead><tr><th scope="col">Finished</th><th scope="col">Report</th><th scope="col">Scope</th><th scope="col">Status</th><th scope="col">Highest finding</th><th scope="col">Findings</th></tr></thead>
       <tbody>${shown.map((r) => { const w = S.when(r.finished); const counts = r.severity_counts; return html`<tr data-href="#/reports/${r.report_id}">
         <td class="r-when"><span class="day">${w.date}</span><span class="muted">${w.weekday} ${w.time}</span></td>
-        <td class="r-title"><a href="#/reports/${r.report_id}">${r.title}</a><span class="r-sub">${S.PROFILE_KIND[r.kind] || "Report"}, <span class="mono">${r.report_id}</span></span></td>
+        <td class="r-title"><a href="#/reports/${r.report_id}">${S.reportTitle(r.title)}</a><span class="r-sub">${S.PROFILE_KIND[r.kind] || "Report"}, ID <span class="mono" title="${r.report_id}">${S.shortId(r.report_id)}</span></span></td>
         <td class="r-scope"><span class="mono">${r.target || "All hosts"}</span><span class="r-sub">${S.plural(r.hosts.length, "host")}, ${S.plural(r.checks.length, "check")}</span></td>
         <td>${S.reportStatusTag(r.status)}</td>
         <td>${S.sev(r.highest_severity || "unassessed")}</td>
@@ -170,13 +171,14 @@ const list = (params, user) => {
   shell(user, html`<span aria-current="page">Reports</span>`, html`<div class="page">
     <div class="page-head"><div><h1>Reports</h1><p>Every report saved and published by Sakura Ansible. Status is the stored run status; highest finding comes from the saved assessment.</p></div></div>
     <section class="panel" aria-label="Report list">
+      <details class="filters-d" data-collapsible-filters open><summary class="btn">Search and filters${active ? ` (${[q, fStatus, fSev, fKind].filter(Boolean).length} active)` : ""} ${S.raw(S.icon("chev").v)}</summary>
       <form class="toolbar" data-form="filters" role="search">
         <div class="field field-search"><label for="q">Search</label><input class="input" id="q" name="q" type="search" value="${params.get("q") || ""}" placeholder="Title, report ID, host or check"></div>
         <div class="field"><label for="f-status">Status</label><select class="select" id="f-status" name="status">${option("", "Any status", fStatus)}${option("OK", "OK", fStatus)}${option("WARNING", "Warning", fStatus)}${option("ERROR", "Error", fStatus)}</select></div>
         <div class="field"><label for="f-sev">Highest finding</label><select class="select" id="f-sev" name="severity">${option("", "Any", fSev)}${[...S.LEVELS, "none", "unassessed"].map((l) => option(l, S.LEVEL_LABEL[l], fSev))}</select></div>
         <div class="field"><label for="f-type">Type</label><select class="select" id="f-type" name="type">${option("", "Any type", fKind)}${KIND_FILTERS.map((k) => option(k, S.PROFILE_KIND[k], fKind))}</select></div>
         <div>${active ? html`<a class="btn btn-quiet" href="#/reports">Clear filters</a>` : ""}<button class="btn visually-hidden" type="submit">Apply filters</button></div>
-      </form>
+      </form></details>
       <div class="list-meta"><span role="status">${rows.length && state !== "loading" && state !== "error" ? `Showing ${(page - 1) * PAGE_SIZE + 1} to ${(page - 1) * PAGE_SIZE + shown.length} of ${S.plural(rows.length, "report")}` : ""}</span>
         <label class="nowrap">Order <select class="select" style="width:auto;display:inline-block;min-height:30px" name="order" data-order>${option("newest", "Newest first", order)}${option("oldest", "Oldest first", order)}</select></label></div>
       ${body}
@@ -189,9 +191,15 @@ const list = (params, user) => {
   let timer; form.q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { apply(); setTimeout(() => { const i = app.querySelector("#q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 0); }, 450); });
   app.querySelector("[data-order]").addEventListener("change", (e) => { const p = new URLSearchParams(params); p.set("order", e.target.value); p.delete("page"); go("/reports?" + p.toString()); });
   app.querySelectorAll("tr[data-href]").forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest("a")) location.hash = tr.dataset.href; }));
+  if (!active) collapseFiltersOnPhones();
 };
 
 /* ============================================================ report detail */
+const expandButtons = (selector, what) => html`<div class="expand" role="group" aria-label="Expand or collapse ${what}">
+  <button class="btn btn-quiet btn-s" type="button" data-expand="${selector}" data-open="1">Expand all</button>
+  <button class="btn btn-quiet btn-s" type="button" data-expand="${selector}" data-open="0">Collapse all</button></div>`;
+const copyId = (id) => html`<button class="btn btn-quiet btn-s copy" type="button" data-action="copy" data-copy="${id}" aria-label="Copy full report ID ${id}">Copy ID</button>`;
+
 const report = (id, params, user) => {
   if (EXPIRED[id]) return statusPage(user, 410, "This report has expired", html`<p>Report <span class="mono">${id}</span> was removed by the report retention policy on ${S.when(EXPIRED[id]).full}. Links to it, including ones in e-mail, no longer open it.</p><p>If you still need it, ask the administrator whether it is in a controller backup.</p>`);
   if (INVALID.has(id)) return statusPage(user, 422, "This report can't be displayed", html`<p>Report <span class="mono">${id}</span> exists, but it failed validation when it was published, so it is not shown. Nothing was rewritten or deleted.</p><p>Administrator: <code>sakura-reports status</code> lists rejected reports with the reason.</p>`);
@@ -204,9 +212,10 @@ const report = (id, params, user) => {
   const ctx = { m, th };
   const highest = S.highest(m.a);
   const cov = S.coverage(m);
-  const kind = r.profile ? (S.PROFILE_KIND[r.profile.id] || "Profile") : m.legacy ? "Legacy report" : r.application_checks ? "Maintenance with application checks" : "Single check";
+  const kind = r.profile ? (S.PROFILE_KIND[r.profile.id] || "Profile") : m.legacy ? "Legacy report" : r.application_checks ? "Maintenance with application checks" : m.runs.some((x) => (F.registry[x.file] || {}).controlled) ? "Maintenance" : "Single check";
   const hostsN = m.hosts.length;
-  document.title = r.title + " | Sakura Reports";
+  const title = S.reportTitle(r.title);
+  document.title = title + " | Sakura Reports";
 
   /* ---- findings, grouped by rule and severity */
   const groups = new Map();
@@ -251,11 +260,12 @@ const report = (id, params, user) => {
   if (!m.assessed) attention = html`<div class="panel all-clear">${S.icon("info")}<div><h3>No assessment for this report</h3><p>This report was saved before automatic assessment existed, so there are no findings or recommendations. None are inferred now. Review the recorded measurements below.</p></div></div>`;
   else if (!m.findings.length) attention = html`<div class="panel all-clear">${S.icon("ok")}<div><h3>Nothing requires attention</h3><p>The saved assessment (rules version ${m.rulesVersion}) produced no findings. ${cov && cov.counts.UNKNOWN + cov.counts.FAILED + cov.counts.NOT_RUN ? "Some host-check pairs were not measured; see Coverage." : `All ${cov ? cov.planned : ""} planned host-check pairs were measured.`}</p></div></div>`;
   else attention = html`
+    <details class="filters-d" data-collapsible-filters open><summary class="btn">Filter findings ${S.icon("chev")}</summary>
     <div class="filters" role="group" aria-label="Filter findings">
       <fieldset class="chipset"><legend>Severity</legend>${S.LEVELS.map((l) => { const n = m.a.severity_counts[l]; return html`<label class="chip"><input type="checkbox" value="${l}" data-sev ${S.raw(n ? "checked" : "disabled")}><span>${S.sev(l, { text: `${S.LEVEL_LABEL[l]} ${n}` })}</span></label>`; })}</fieldset>
       <div class="field"><label for="f-host">Host</label><select class="select" id="f-host" data-host><option value="">All hosts</option>${m.hosts.map((h) => html`<option value="${h}">${h}</option>`)}</select></div>
-    </div>
-    <p class="hint" role="status" data-findings-count></p>
+    </div></details>
+    <div class="list-tools"><p class="hint" role="status" data-findings-count></p>${expandButtons("#attention .finding", "findings")}</div>
     <div class="findings">${top.map(findingGroup)}</div>
     ${low.length ? html`<h3 class="subhead quiet-findings">Low and informational</h3><div class="findings">${low.map(findingGroup)}</div>` : ""}`;
 
@@ -289,27 +299,25 @@ const report = (id, params, user) => {
     ${(() => { const none = checksByCat.get(cat).filter((c) => !c.rows.length); return none.length ? html`<p class="na-list">Planned but not configured on any selected host, so not run: ${none.map((c) => S.checkName(c.file)).join(", ")}. Details under Coverage.</p>` : ""; })()}</section>`)}`;
 
   /* ---- host x check matrix */
-  const cols = [...m.checks.keys()];
+  /* Checks are rows (many, grouped by area), hosts are columns (few): reads
+   * down a column for a host and across a row for a check. */
+  const SHORT = { OK: "OK", WARNING: "Warn", ERROR: "Error", FAILED: "Failed", UNKNOWN: "Unknown", NA: "N/A", NOT_RECORDED: "No status", NOT_RUN: "Not run", SKIPPED: "Skipped" };
   const cell = (file, host) => {
-    const c = m.checks.get(file);
-    const row = c.rows.find((x) => x.host === host);
-    const skip = c.skipped.find((x) => x.host === host);
-    let key, label;
-    if (skip) { key = "skip"; label = S.SKIP_REASON[skip.reason] || skip.reason; }
-    else if (!row) { key = "na"; label = "Not in scope"; }
-    else if (row.run.not_run) { key = "notrun"; label = "Not run"; }
-    else if (row.exec && row.exec.execution === "failed") { key = "err"; label = "Host failed"; }
-    else { const st = row.measurement; key = (S.STATUS[st] || S.STATUS.UNKNOWN).cls; label = (S.STATUS[st] || S.STATUS.UNKNOWN).label; }
-    const st = row && !skip ? (row.run.not_run ? "NOT_RUN" : row.exec && row.exec.execution === "failed" ? "ERROR" : row.measurement) : null;
-    const icon = st && S.STATUS[st] ? S.STATUS[st].icon : { skip: "skip", na: "na" }[key] || "unk";
-    const text = `${host}, ${S.checkName(file)}: ${label}`;
-    return row && !row.run.not_run ? html`<td class="m-${key}"><a class="mcell" href="#/reports/${id}" data-goto="${S.anchor(file, host)}" title="${text}">${S.icon(icon, text)}</a></td>`
-      : html`<td class="m-${key}"><span class="cell mcell" title="${text}">${S.icon(icon, text)}</span></td>`;
+    const s = S.pairState(m, file, host);
+    if (!s) return html`<td class="m-out"><span class="mcell" title="${host}, ${S.checkName(file)}: not in scope"><span class="visually-hidden">Not in scope</span><span aria-hidden="true">·</span></span></td>`;
+    const key = m.assessed || ["SKIPPED", "NOT_RUN", "FAILED"].includes(s.key) ? s.key : "NOT_ASSESSED";
+    const text = `${host}, ${S.checkName(file)}: ${key === "NOT_ASSESSED" ? "Recorded, not assessed" : s.label}`;
+    const inner = html`${S.icon(key === "NOT_ASSESSED" ? "notrec" : s.icon)}<span class="mtext">${key === "NOT_ASSESSED" ? "Recorded" : SHORT[s.key] || s.label}</span>`;
+    return s.row && !s.row.run.not_run ? html`<td class="m-${key === "NOT_ASSESSED" ? "notrec" : s.cls}"><a class="mcell" href="#/reports/${id}" data-goto="${S.anchor(file, host)}" title="${text}" aria-label="${text}">${inner}</a></td>`
+      : html`<td class="m-${s.cls}"><span class="mcell" title="${text}" aria-label="${text}" role="img">${inner}</span></td>`;
   };
-  const matrix = html`<div class="matrix-wrap"><table class="matrix"><caption class="visually-hidden">Measurement state for every host and check</caption>
-    <thead><tr><th scope="col"><span class="visually-hidden">Host</span></th>${cols.map((f) => html`<th scope="col"><span class="rot">${S.checkName(f)}</span></th>`)}</tr></thead>
-    <tbody>${m.hosts.map((h) => html`<tr><th scope="row">${h}</th>${cols.map((f) => cell(f, h))}</tr>`)}</tbody></table></div>
-    <ul class="legend" style="margin-top:12px">${[["OK", "ok"], ["WARNING", "warn"], ["ERROR", "err"], ["UNKNOWN", "unk"], ["NA", "na"], ["NOT_CONFIGURED", "skip"], ["NOT_RUN", "notrun"], ...(m.assessed ? [["NOT_RECORDED", "notrec"]] : [["NOT_ASSESSED", "notrec"]])].map(([k, ic]) => html`<li><span class="m-${ic}" style="display:inline-flex">${S.icon(ic)}</span><span>${S.STATUS[k].label}</span></li>`)}</ul>`;
+  const byCat = S.CATEGORY_ORDER.map((cat) => [cat, [...m.checks.keys()].filter((f) => S.checkCat(f) === cat)]).filter(([, fs]) => fs.length);
+  const matrix = html`<div class="matrix-wrap" tabindex="0"><table class="matrix"><caption class="visually-hidden">Measurement state for every check (rows) and host (columns)</caption>
+    <thead><tr><th scope="col">Check</th>${m.hosts.map((h) => html`<th scope="col" class="mono">${h}</th>`)}</tr></thead>
+    ${byCat.map(([cat, fs]) => html`<tbody><tr class="mgroup"><th scope="rowgroup" colspan="${m.hosts.length + 1}">${S.CATEGORY[cat]}</th></tr>
+      ${fs.map((f) => html`<tr><th scope="row"><a href="#/reports/${id}" data-goto="check-${f.replace(/\W/g, "-")}">${S.checkName(f)}</a></th>${m.hosts.map((h) => cell(f, h))}</tr>`)}</tbody>`)}
+  </table></div>
+    <ul class="legend" style="margin-top:12px">${[["OK", "ok"], ["WARNING", "warn"], ["ERROR", "err"], ["UNKNOWN", "unk"], ["NA", "na"], ["NOT_CONFIGURED", "skip"], ["NOT_RUN", "notrun"], ...(m.assessed ? [["NOT_RECORDED", "notrec"]] : [["NOT_ASSESSED", "notrec"]])].map(([k, ic]) => html`<li><span class="m-${ic}" style="display:inline-flex">${S.icon(ic)}</span><span>${k === "NOT_CONFIGURED" ? "Skipped by the profile" : S.STATUS[k].label}</span></li>`)}<li><span class="m-out" aria-hidden="true">·</span><span>Not in scope</span></li></ul>`;
 
   /* ---- coverage */
   const skippedByReason = {};
@@ -326,7 +334,7 @@ const report = (id, params, user) => {
 
   /* ---- execution metadata */
   const execution = html`
-    <dl class="kv" style="margin-bottom:24px">
+    <dl class="kv kv-cols" style="margin-bottom:24px">
       <dt>Started</dt><dd>${S.when(r.started).full}</dd><dt>Finished</dt><dd>${S.when(r.finished).full}</dd><dt>Duration</dt><dd>${S.duration(r.started, r.finished)}</dd>
       <dt>Report format</dt><dd>${r.schema_version ? `Schema version ${r.schema_version}` : "Legacy, no schema version (read without migration)"}</dd>
       <dt>Assessment</dt><dd>${m.a ? `Rules version ${m.rulesVersion}, saved with the report and never recalculated` : "None"}</dd>
@@ -334,44 +342,55 @@ const report = (id, params, user) => {
       <dt>E-mail</dt><dd>${S.DELIVERY[r.delivery.status] || r.delivery.status}${r.delivery.attempts > 1 ? `, after ${r.delivery.attempts} attempts` : ""}</dd>
       ${r.maintenance_attempted !== undefined ? html`<dt>Maintenance attempted</dt><dd>${r.maintenance_attempted ? "Yes" : "No"}</dd>` : ""}
     </dl>
+    ${S.viz ? S.timelineFigure(m) : ""}
+    <details class="check" data-runs style="margin-top:16px"><summary><div><h3 class="subhead" style="margin:0">Runs and exit codes</h3></div><div class="tally">${m.runs.some((x) => x.rc) ? S.tag("ERROR", S.plural(m.runs.filter((x) => x.rc).length, "non-zero exit", "non-zero exits")) : S.tag("OK", "All exit codes 0")}</div>${S.icon("chev")}</summary><div class="check-body">
     <div class="table-wrap" tabindex="0"><table class="data"><caption>${S.plural(m.runs.length, "Ansible execution")}. Exit code 124 means the run timed out or was interrupted.</caption>
       <thead><tr><th scope="col">Run</th><th scope="col">Check</th><th scope="col">Target</th><th scope="col">Hosts</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col" class="num">Exit code</th><th scope="col">Note</th></tr></thead>
-      <tbody>${m.runs.map((x) => html`<tr><td class="mono">${x.runId}</td><td>${S.checkName(x.file)}</td><td class="mono">${x.target || "Not recorded"}</td><td>${(x.expected_hosts || Object.keys(x.stats || {})).length || "Unknown"}</td>
-        <td class="nowrap">${x.started ? S.when(x.started).time : "Not started"}</td><td class="nowrap">${x.started ? S.duration(x.started, x.finished) : "–"}</td><td class="num ${x.rc ? "flag" : ""}">${x.rc}</td><td>${x.note || ""}</td></tr>`)}</tbody></table></div>
-    <details class="check" style="margin-top:16px"><summary><div><h3 class="subhead" style="margin:0">Ansible recap per host</h3></div><div></div>${S.icon("chev")}</summary><div class="check-body">
+      <tbody>${m.runs.map((x) => html`<tr id="run-${x.runId}"><td class="mono">${x.runId}</td><td>${S.checkName(x.file)}</td><td class="mono">${x.target || "Not recorded"}</td><td>${(x.expected_hosts || Object.keys(x.stats || {})).length || "Unknown"}</td>
+        <td class="nowrap">${x.started ? S.when(x.started).time : "Not started"}</td><td class="nowrap">${x.started ? S.duration(x.started, x.finished) : "–"}</td><td class="num ${x.rc ? "flag" : ""}">${x.rc}</td><td>${x.note || ""}</td></tr>`)}</tbody></table></div></div></details>
+    <details class="check" style="margin-top:12px"><summary><div><h3 class="subhead" style="margin:0">Ansible recap per host</h3></div><div></div>${S.icon("chev")}</summary><div class="check-body">
       <div class="table-wrap" tabindex="0"><table class="data"><thead><tr><th scope="col">Run</th><th scope="col">Host</th><th scope="col" class="num">OK</th><th scope="col" class="num">Changed</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Unreachable</th><th scope="col" class="num">Skipped</th><th scope="col" class="num">Rescued</th><th scope="col" class="num">Ignored</th></tr></thead>
       <tbody>${m.runs.flatMap((x) => Object.entries(x.stats || {}).map(([h, s]) => html`<tr><td class="mono">${x.runId}</td><td class="host">${h}</td>${["ok", "changed", "failures", "unreachable", "skipped", "rescued", "ignored"].map((k) => html`<td class="num ${(k === "failures" || k === "unreachable") && s[k] ? "flag" : ""}">${s[k] ?? "–"}</td>`)}</tr>`))}</tbody></table></div></div></details>`;
 
   /* ---- verdict band */
   const total = m.a ? S.LEVELS.reduce((n, l) => n + m.a.severity_counts[l], 0) : 0;
   const covParts = cov ? [["ok", cov.counts.OK, "OK"], ["warn", cov.counts.WARNING, "Warning"], ["err", cov.counts.ERROR, "Error"], ["notrec", cov.counts.NOT_RECORDED, "Recorded, no producer status"], ["na", cov.counts.NA, "Not applicable"], ["unk", cov.counts.UNKNOWN + cov.counts.FAILED, "Unknown or failed"], ["notrun", cov.counts.NOT_RUN, "Not run"]] : [];
+  /* Hosts with an execution failure or no response in any run (callback events). */
+  const troubled = new Set(m.runs.flatMap((x) => x.events.filter((e) => (e.type === "failure" || e.type === "unreachable") && e.host).map((e) => e.host)));
+  const groupsN = sorted.length;
   const verdict = html`<div class="verdict">
-    <div role="group" aria-labelledby="v-find"><h2 id="v-find">Highest finding</h2>
-      <div class="big">${S.sev(highest, { big: true })}</div>
-      ${m.a ? (total ? html`<div class="sevbar" role="img" aria-label="${S.LEVELS.filter((l) => m.a.severity_counts[l]).map((l) => `${m.a.severity_counts[l]} ${l}`).join(", ")}">${S.LEVELS.filter((l) => m.a.severity_counts[l]).map((l) => S.raw(`<span class="${l}" style="flex:${m.a.severity_counts[l]}"></span>`))}</div>
-        <ul class="sevcounts">${S.LEVELS.filter((l) => m.a.severity_counts[l]).map((l) => html`<li><b>${m.a.severity_counts[l]}</b> ${l}</li>`)}</ul>` : html`<p>The assessment found nothing to act on.</p>`)
-        : html`<p>Saved before assessment existed. No findings are shown or inferred.</p>`}</div>
-    <div role="group" aria-labelledby="v-status"><h2 id="v-status">Report status</h2>
-      <div class="big">${S.reportStatusTag(r.status)}</div>
-      <p>The stored run status, the same one the e-mail shows. It is separate from finding severity.</p></div>
-    <div role="group" aria-labelledby="v-cov"><h2 id="v-cov">Coverage</h2>
-      ${cov ? html`<div class="big">${cov.measured} of ${cov.planned}</div><p style="margin-top:2px">planned host and check pairs returned a measurement</p>
+    <div class="kpi kpi-main" role="group" aria-labelledby="v-find"><h2 id="v-find">Requires attention</h2>
+      ${m.a ? html`<div class="kpi-hero"><span class="hero">${total}</span><span class="hero-unit">${total === 1 ? "finding" : "findings"}${total ? html`<span class="muted">, ${S.plural(groupsN, "group")}</span>` : ""}</span></div>
+        <div class="kpi-sev">${S.sev(highest, { big: true, text: highest === "none" ? "No findings" : `Highest: ${S.LEVEL_LABEL[highest]}` })}</div>
+        ${total ? html`<div class="sevbar" role="img" aria-label="${S.LEVELS.filter((l) => m.a.severity_counts[l]).map((l) => `${m.a.severity_counts[l]} ${l}`).join(", ")}">${S.LEVELS.filter((l) => m.a.severity_counts[l]).map((l) => S.raw(`<span class="${l}" style="flex:${m.a.severity_counts[l]}"></span>`))}</div>
+        <ul class="sevcounts">${S.LEVELS.filter((l) => m.a.severity_counts[l]).map((l) => html`<li><b>${m.a.severity_counts[l]}</b> ${l}</li>`)}</ul>` : html`<p>The assessment found nothing to act on.</p>`}`
+        : html`<div class="kpi-hero"><span class="hero hero-quiet">Not assessed</span></div><p>Saved before assessment existed. No findings are shown or inferred.</p>`}</div>
+    <div class="kpi" role="group" aria-labelledby="v-status"><h2 id="v-status">Report status</h2>
+      <div class="kpi-tag">${S.reportStatusTag(r.status)}</div>
+      <p>The stored run status, the same one the e-mail shows. Separate from finding severity.</p></div>
+    <div class="kpi" role="group" aria-labelledby="v-cov"><h2 id="v-cov">Coverage</h2>
+      ${cov ? html`<div class="kpi-num">${cov.measured}<small> of ${cov.planned}</small></div><p>planned host and check pairs returned a measurement${cov.planned ? ` (${Math.round((cov.measured / cov.planned) * 100)}%)` : ""}</p>
         <div class="coverage-bar" role="img" aria-label="${covParts.filter((p) => p[1]).map((p) => `${p[1]} ${p[2]}`).join(", ")}">${covParts.filter((p) => p[1]).map((p) => S.raw(`<span class="${p[0]}" style="flex:${p[1]}"></span>`))}</div>
         <ul class="legend">${covParts.filter((p) => p[1]).map((p) => html`<li><b>${p[1]}</b> ${p[2]}</li>`)}${cov.counts.SKIPPED ? html`<li><b>${cov.counts.SKIPPED}</b> skipped by plan</li>` : ""}</ul>`
-        : html`<div class="big">Not recorded</div><p>Legacy reports carry no plan, so coverage can't be computed.</p>`}</div>
+        : html`<div class="kpi-num kpi-quiet">Not recorded</div><p>Legacy reports carry no plan, so coverage can't be computed.</p>`}</div>
+    <div class="kpi" role="group" aria-labelledby="v-hosts"><h2 id="v-hosts">Hosts</h2>
+      <div class="kpi-num">${hostsN}</div>
+      <p>${troubled.size ? html`<span class="flag">${S.plural(troubled.size, "host")} failed or did not respond</span>: ${[...troubled].sort().join(", ")}` : "Every host responded to Ansible."}</p></div>
   </div>`;
 
-  const sections = [["attention", "Requires attention", m.assessed ? total : null], ["results", "Results", m.checks.size], ["hosts", "Hosts", hostsN], ["coverage", "Coverage", null], ["execution", "Execution", m.runs.length]];
-  shell(user, html`<a href="#/reports">Reports</a><span aria-hidden="true">/</span><span aria-current="page">${r.title}</span>`, html`<div class="page">
+  const vs = S.visualSummary ? S.visualSummary(m, th) : { html: "", count: 0 };
+  const sections = [["attention", "Requires attention", m.assessed ? total : null], ...(vs.count ? [["summary", "Visual summary", vs.count]] : []), ["results", "Results", m.checks.size], ["hosts", "Hosts", hostsN], ["coverage", "Coverage", null], ["execution", "Execution", m.runs.length]];
+  shell(user, html`<a href="#/reports">Reports</a><span aria-hidden="true">/</span><span aria-current="page">${title}</span>`, html`<div class="page">
     <header class="report-head">
       <p class="kind">${kind}</p>
-      <h1>${r.title}</h1>
+      <h1>${title}</h1>
+      ${title !== r.title ? html`<p class="stored-title">Stored as <span class="mono">${r.title}</span></p>` : ""}
       <dl class="meta">
         <div><dt>Finished</dt><dd>${S.when(r.finished).full}</dd></div>
         <div><dt>Duration</dt><dd>${S.duration(r.started, r.finished)}</dd></div>
         <div><dt>Target</dt><dd class="mono">${r.target || "All hosts (legacy)"}</dd></div>
         <div><dt>Scope</dt><dd>${S.plural(hostsN, "host")}, ${S.plural(m.checks.size, "check")}</dd></div>
-        <div><dt>Report ID</dt><dd class="mono">${id}</dd></div>
+        <div class="meta-id"><dt>Report ID</dt><dd><span class="mono" title="${id}">${S.shortId(id)}</span>${copyId(id)}</dd></div>
       </dl>
     </header>
     ${!m.assessed ? html`<div class="banner banner-legacy" role="note">${S.icon("info")}<div><strong>Not assessed</strong><p>This report predates automatic assessment and is shown as recorded. Findings, severities and recommendations are not available, and none are inferred. The stored file is not rewritten.</p></div></div>` : ""}
@@ -379,10 +398,12 @@ const report = (id, params, user) => {
     <nav class="sections" aria-label="Report sections"><ol>${sections.map(([k, label, n]) => html`<li><a href="#/reports/${id}" data-goto="${k}">${label}${n !== null ? html` <span class="count">${n}</span>` : ""}</a></li>`)}</ol></nav>
     <section class="block" id="attention" aria-labelledby="h-attention"><div class="block-head"><h2 id="h-attention">Requires attention</h2>
       ${m.assessed && m.findings.length ? html`<p>Findings from the saved assessment, most severe first. Each one links to the measurement it is based on. Recommendations are fixed guidance; nothing is changed automatically.</p>` : ""}</div>${attention}</section>
+    ${vs.count ? html`<section class="block" id="summary" aria-labelledby="h-summary"><div class="block-head"><h2 id="h-summary">Visual summary</h2>
+      <p>Charts of the recorded values. They help compare hosts and spot outliers; the evidence stays in Results below. Each chart has a data table, and selecting a mark opens its measurement.</p></div>${vs.html}</section>` : ""}
     <section class="block" id="results" aria-labelledby="h-results"><div class="block-head"><h2 id="h-results">Results by check</h2>
-      <label class="nowrap hint"><input type="checkbox" data-problems> Only checks with problems</label>
+      <div class="block-tools"><label class="nowrap hint"><input type="checkbox" data-problems> Only checks with problems</label>${expandButtons("#results details.check", "checks")}</div>
       <p>Every recorded measurement, grouped by area. Checks with findings or non-OK results are expanded.</p></div>${results}</section>
-    <section class="block" id="hosts" aria-labelledby="h-hosts"><div class="block-head"><h2 id="h-hosts">Hosts</h2><p>Measurement state of every host and check. Select a cell to jump to its measurement.</p></div>${matrix}</section>
+    <section class="block" id="hosts" aria-labelledby="h-hosts"><div class="block-head"><h2 id="h-hosts">Hosts</h2><p>Measurement state of every planned pair: checks in rows, grouped by area, hosts in columns. Select a cell to open its measurement, or a check name to open the check.</p></div>${matrix}</section>
     <section class="block" id="coverage" aria-labelledby="h-cov"><div class="block-head"><h2 id="h-cov">Coverage</h2><p>What was planned, what was skipped and why. A skipped or missing measurement is never counted as healthy.</p></div>${coverage}</section>
     <section class="block" id="execution" aria-labelledby="h-exec"><div class="block-head"><h2 id="h-exec">Execution</h2></div>${execution}</section>
   </div>`);
@@ -420,11 +441,38 @@ const report = (id, params, user) => {
   applyFilters();
   const prob = app.querySelector("[data-problems]");
   prob.addEventListener("change", () => app.querySelectorAll("#results details.check").forEach((d) => { d.hidden = prob.checked && d.dataset.problem === "no"; }));
+  collapseFiltersOnPhones();
+
+  /* charts: mount, link marks to measurements, scope by host */
+  if (S.viz) {
+    S.viz.onGoto = jump;
+    S.viz.mount(app);
+    S.renderTiles(vs.tiles || []);
+    const scope = app.querySelector("[data-scope]");
+    if (scope) {
+      const boxes = [...scope.querySelectorAll("[data-scope-host]")];
+      const apply = () => {
+        const on = boxes.filter((b) => b.checked).map((b) => b.value);
+        S.scope.hosts = on.length === boxes.length ? null : new Set(on);
+        S.viz.refresh(); S.renderTiles(vs.tiles || []);
+      };
+      boxes.forEach((b) => b.addEventListener("change", () => { if (!boxes.some((x) => x.checked)) b.checked = true; apply(); }));
+      scope.querySelector("[data-scope-all]").addEventListener("click", () => { boxes.forEach((b) => { b.checked = true; }); apply(); });
+    }
+  }
   const at = params.get("at"); if (at) setTimeout(() => jump(at), 0);
 };
 
+/* Filters fold away on narrow screens so results come first. */
+const collapseFiltersOnPhones = () => {
+  if (matchMedia("(max-width: 720px)").matches) app.querySelectorAll("[data-collapsible-filters]").forEach((d) => { d.open = false; });
+};
+
 /* ------------------------------------------------------------ global actions */
+const announce = (text) => { let el = document.getElementById("announcer"); if (!el) { el = document.createElement("p"); el.id = "announcer"; el.className = "visually-hidden"; el.setAttribute("aria-live", "polite"); document.body.append(el); } el.textContent = ""; setTimeout(() => { el.textContent = text; }, 30); };
 document.addEventListener("click", (e) => {
+  const x = e.target.closest("[data-expand]");
+  if (x) { const open = x.dataset.open === "1"; app.querySelectorAll(x.dataset.expand).forEach((d) => { if (!d.hidden) d.open = open; }); announce(open ? "Expanded" : "Collapsed"); return; }
   const a = e.target.closest("[data-action]");
   const g = e.target.closest("[data-goto]");
   if (g && currentJump) { e.preventDefault(); currentJump(g.dataset.goto); return; }
@@ -437,6 +485,12 @@ document.addEventListener("click", (e) => {
     theme.set(theme.current() === "dark" ? "light" : "dark");
     document.querySelectorAll("[data-action=theme]").forEach((b) => { b.outerHTML = themeButton().v; });
     document.querySelector("[data-action=theme]").focus();
+    if (S.viz) S.viz.refresh();
+  }
+  if (a.dataset.action === "copy") {
+    const done = (ok) => { a.textContent = ok ? "Copied" : "Copy failed"; announce(ok ? "Full report ID copied" : "Copy failed. The full ID is in the tooltip."); setTimeout(() => { a.textContent = "Copy ID"; }, 2000); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(a.dataset.copy).then(() => done(true), () => done(false));
+    else done(false);
   }
   if (a.dataset.action === "signout") { session.clear(); go("/login?error=signed_out"); }
 });

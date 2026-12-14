@@ -505,6 +505,41 @@ def build():
         r = {"title": "Routine reviewed diagnostics", "target": "linux", "started": iso(start), "runs": runs,
              "status": run_status(runs, profile=p), "profile": p, "delivery": {"status": "Wysłano", "attempts": 1}}
         reports.append(finish(r, c.t))
+
+    # 10. Controlled security update with numeric Before/After application measurements.
+    # Appended last so the random report IDs above stay unchanged.
+    start = dt.datetime(2026, 12, 11, 21, 0, tzinfo=UTC)
+    c = Clock(start)
+    started, finished_ = c.step(520)
+    gate = lambda phase, status, playbook, note="", metrics=None: {
+        "host": "web-01", "playbook": playbook, "phase": phase, "status": status,
+        "note": note, "metrics": metrics or {}}
+    nginx = app_http(200, {"nginx": "active"}, **{"Configuration syntax": "OK", "Service checks": "Configured units"})
+    moodle = lambda age: app_http(200, {"php8.3-fpm": "active"}, **{
+        "Service checks": "Configured units", "Cron heartbeat": "Marker readable",
+        "Cron heartbeat age seconds": age, "Cron heartbeat maximum age seconds": 900})
+    planned = [{"name": "libxml2", "old": "2.9.14+dfsg-1.3ubuntu3", "new": "2.9.14+dfsg-1.3ubuntu3.1"},
+               {"name": "curl", "old": "8.5.0-2ubuntu10.5", "new": "8.5.0-2ubuntu10.6"},
+               {"name": "libcurl4t64", "old": "8.5.0-2ubuntu10.5", "new": "8.5.0-2ubuntu10.6"}]
+    run = {"task": "aktualizacje-security-kontrolowane.yml", "playbook": "aktualizacje-security-kontrolowane.yml",
+           "started": started, "finished": finished_, "metric_contract_version": CONTRACT, "rc": 0, "note": "",
+           "expected_hosts": ["web-01"], "events": [
+               {"type": "package_delta", "host": "web-01", "preview": False, "planned": planned,
+                "actual": planned + [{"name": "libcurl3t64-gnutls", "old": "8.5.0-2ubuntu10.5",
+                                      "new": "8.5.0-2ubuntu10.6"}]},
+               {"type": "maintenance", "host": "web-01", "preview": False, "reboot_required": False,
+                "reboot_required_before": False, "rebooted": None, "reboot_seconds": None,
+                "services_checked": ["nginx.service", "php8.3-fpm.service"], "failed_before": [],
+                "failed_after": []},
+               stats(["web-01"], **{"web-01": {"ok": 24, "changed": 4, "skipped": 3}})]}
+    checks = [gate("Before", "OK", "nginx-diagnostyka.yml", metrics=nginx),
+              gate("Before", "OK", "moodle-diagnostyka.yml", metrics=moodle(312)),
+              gate("After", "OK", "nginx-diagnostyka.yml", metrics=nginx),
+              gate("After", "OK", "moodle-diagnostyka.yml", metrics=moodle(48))]
+    r = {"title": "aktualizacje-security-kontrolowane.yml | Apply", "target": "web-01", "started": iso(start),
+         "runs": [run], "status": run_status([run]), "delivery": {"status": "Wysłano", "attempts": 1},
+         "application_checks": checks, "maintenance_attempted": True}
+    reports.append(finish(r, c.t))
     return reports
 
 

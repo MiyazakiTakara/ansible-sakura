@@ -1,0 +1,223 @@
+{
+  "title": "aktualizacje-security-kontrolowane.yml | Apply",
+  "target": "web-01",
+  "started": "2026-12-11T21:00:00+00:00",
+  "runs": [
+    {
+      "task": "aktualizacje-security-kontrolowane.yml",
+      "playbook": "aktualizacje-security-kontrolowane.yml",
+      "started": "2026-12-11T21:00:00+00:00",
+      "finished": "2026-12-11T21:08:40+00:00",
+      "metric_contract_version": 1,
+      "rc": 0,
+      "note": "",
+      "expected_hosts": [
+        "web-01"
+      ],
+      "events": [
+        {
+          "type": "package_delta",
+          "host": "web-01",
+          "preview": false,
+          "planned": [
+            {
+              "name": "libxml2",
+              "old": "2.9.14+dfsg-1.3ubuntu3",
+              "new": "2.9.14+dfsg-1.3ubuntu3.1"
+            },
+            {
+              "name": "curl",
+              "old": "8.5.0-2ubuntu10.5",
+              "new": "8.5.0-2ubuntu10.6"
+            },
+            {
+              "name": "libcurl4t64",
+              "old": "8.5.0-2ubuntu10.5",
+              "new": "8.5.0-2ubuntu10.6"
+            }
+          ],
+          "actual": [
+            {
+              "name": "libxml2",
+              "old": "2.9.14+dfsg-1.3ubuntu3",
+              "new": "2.9.14+dfsg-1.3ubuntu3.1"
+            },
+            {
+              "name": "curl",
+              "old": "8.5.0-2ubuntu10.5",
+              "new": "8.5.0-2ubuntu10.6"
+            },
+            {
+              "name": "libcurl4t64",
+              "old": "8.5.0-2ubuntu10.5",
+              "new": "8.5.0-2ubuntu10.6"
+            },
+            {
+              "name": "libcurl3t64-gnutls",
+              "old": "8.5.0-2ubuntu10.5",
+              "new": "8.5.0-2ubuntu10.6"
+            }
+          ]
+        },
+        {
+          "type": "maintenance",
+          "host": "web-01",
+          "preview": false,
+          "reboot_required": false,
+          "reboot_required_before": false,
+          "rebooted": null,
+          "reboot_seconds": null,
+          "services_checked": [
+            "nginx.service",
+            "php8.3-fpm.service"
+          ],
+          "failed_before": [],
+          "failed_after": []
+        },
+        {
+          "type": "stats",
+          "hosts": {
+            "web-01": {
+              "ok": 24,
+              "changed": 4,
+              "failures": 0,
+              "unreachable": 0,
+              "skipped": 3,
+              "rescued": 0,
+              "ignored": 0
+            }
+          }
+        }
+      ],
+      "run_id": "run-0001"
+    }
+  ],
+  "status": "OK",
+  "delivery": {
+    "status": "Wysłano",
+    "attempts": 1
+  },
+  "application_checks": [
+    {
+      "host": "web-01",
+      "playbook": "nginx-diagnostyka.yml",
+      "phase": "Before",
+      "status": "OK",
+      "note": "",
+      "metrics": {
+        "HTTP status": 200,
+        "HTTP check": "Response received",
+        "Service nginx": "active",
+        "Configuration syntax": "OK",
+        "Service checks": "Configured units"
+      }
+    },
+    {
+      "host": "web-01",
+      "playbook": "moodle-diagnostyka.yml",
+      "phase": "Before",
+      "status": "OK",
+      "note": "",
+      "metrics": {
+        "HTTP status": 200,
+        "HTTP check": "Response received",
+        "Service php8.3-fpm": "active",
+        "Service checks": "Configured units",
+        "Cron heartbeat": "Marker readable",
+        "Cron heartbeat age seconds": 312,
+        "Cron heartbeat maximum age seconds": 900
+      }
+    },
+    {
+      "host": "web-01",
+      "playbook": "nginx-diagnostyka.yml",
+      "phase": "After",
+      "status": "OK",
+      "note": "",
+      "metrics": {
+        "HTTP status": 200,
+        "HTTP check": "Response received",
+        "Service nginx": "active",
+        "Configuration syntax": "OK",
+        "Service checks": "Configured units"
+      }
+    },
+    {
+      "host": "web-01",
+      "playbook": "moodle-diagnostyka.yml",
+      "phase": "After",
+      "status": "OK",
+      "note": "",
+      "metrics": {
+        "HTTP status": 200,
+        "HTTP check": "Response received",
+        "Service php8.3-fpm": "active",
+        "Service checks": "Configured units",
+        "Cron heartbeat": "Marker readable",
+        "Cron heartbeat age seconds": 48,
+        "Cron heartbeat maximum age seconds": 900
+      }
+    }
+  ],
+  "maintenance_attempted": true,
+  "finished": "2026-12-11T21:08:40+00:00",
+  "schema_version": 2,
+  "report_id": "20261211T210840-68fdf42a2a15",
+  "assessment": {
+    "rules_version": 3,
+    "checks": [
+      {
+        "run_id": "run-0001",
+        "check": "aktualizacje-security-kontrolowane.yml",
+        "host": "web-01",
+        "phase": "run",
+        "execution": "complete",
+        "measurement_status": "NOT_RECORDED"
+      },
+      {
+        "run_id": null,
+        "check": "nginx-diagnostyka.yml",
+        "host": "web-01",
+        "phase": "Before",
+        "application_index": 0,
+        "execution": "not_recorded",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": null,
+        "check": "moodle-diagnostyka.yml",
+        "host": "web-01",
+        "phase": "Before",
+        "application_index": 1,
+        "execution": "not_recorded",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": null,
+        "check": "nginx-diagnostyka.yml",
+        "host": "web-01",
+        "phase": "After",
+        "application_index": 2,
+        "execution": "not_recorded",
+        "measurement_status": "OK"
+      },
+      {
+        "run_id": null,
+        "check": "moodle-diagnostyka.yml",
+        "host": "web-01",
+        "phase": "After",
+        "application_index": 3,
+        "execution": "not_recorded",
+        "measurement_status": "OK"
+      }
+    ],
+    "findings": [],
+    "severity_counts": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+    }
+  }
+}

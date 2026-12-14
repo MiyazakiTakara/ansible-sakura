@@ -234,3 +234,35 @@ S.coverage = (m) => {
 };
 
 S.highest = (a) => !a ? "unassessed" : (S.LEVELS.find((l) => a.severity_counts[l]) || "none");
+
+/* One state per planned host/check pair. Used by the matrix, the charts and
+ * their tables, so every view counts the same thing. null = not in scope. */
+S.pairState = (m, file, host) => {
+  const c = m.checks.get(file);
+  if (!c) return null;
+  const skip = c.skipped.find((x) => x.host === host);
+  if (skip) return { key: "SKIPPED", label: S.SKIP_REASON[skip.reason] || skip.reason, icon: "skip", cls: "skip" };
+  const row = c.rows.find((x) => x.host === host);
+  if (!row) return null;
+  if (row.run.not_run) return { key: "NOT_RUN", label: "Not run", icon: "notrun", cls: "notrun" };
+  if (row.exec && row.exec.execution === "failed") return { key: "FAILED", label: "Host failed or unreachable", icon: "err", cls: "err", row };
+  const st = S.STATUS[row.measurement] ? row.measurement : "UNKNOWN";
+  return { key: st, label: S.STATUS[st].label, icon: S.STATUS[st].icon, cls: S.STATUS[st].cls, row };
+};
+/* Order and wording of measurement states in charts and legends. */
+S.STATE_ORDER = [["OK", "OK"], ["WARNING", "Warning"], ["ERROR", "Error"], ["FAILED", "Host failed or unreachable"], ["UNKNOWN", "Unknown"],
+  ["NOT_RECORDED", "Not recorded"], ["NA", "Not applicable"], ["NOT_RUN", "Not run"], ["NOT_ASSESSED", "Not assessed"]];
+
+/* Report IDs: the time part is already shown, so the visible ID is the
+ * random suffix; the full ID is in the title attribute and copy button. */
+S.shortId = (id) => (id.split("-")[1] || id).slice(0, 8);
+
+/* Maintenance runs are stored as "<playbook> | <mode>" (sakura_playbooks).
+ * Shown with the English check name; the stored title stays visible. */
+S.MODE = { Apply: "applied", Preview: "preview only", "Run report": "", "Run as written": "" };
+S.reportTitle = (title) => {
+  const m = /^([\w.-]+\.yml) \| (.+)$/.exec(title || "");
+  if (!m) return title;
+  const mode = S.MODE[m[2]];
+  return S.checkName(m[1]) + (mode === undefined ? `, ${m[2]}` : mode ? `, ${mode}` : "");
+};
