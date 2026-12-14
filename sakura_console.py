@@ -30,6 +30,7 @@ from sakura_playbooks import playbook_action
 import sakura_smtp_vault as smtp_vault
 import sakura_report_lifecycle as lifecycle
 import sakura_report_model as report_model
+import sakura_report_publish as report_publish
 import sakura_report_registry as report_registry
 import sakura_report_rules as report_rules
 
@@ -419,6 +420,8 @@ class Store:
         report_model.stamp(report, name)
         report["assessment"] = report_rules.assessment(report)
         atomic_json(path, report)
+        # Opt-in viewer publication; a no-op without publish.json, never blocks mail.
+        report_publish.after_save(self, report)
         if cfg["smtp_host"]:
             self.deliver(path, report, cfg)
         return report
