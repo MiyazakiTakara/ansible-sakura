@@ -549,6 +549,54 @@ Review fixes before merge (PR #48):
   start, never a crash.
 - **Concurrency.** Reading waits for publication's brief second link.
 
+## Stage 4 as built: local accounts and CLI
+
+Documented in `sakura_reports_web/README.md` ("Local accounts"). In short:
+
+- **Storage.** SQLite at `<data_dir>/accounts.sqlite3`. `data_dir` is a new,
+  required setting, kept apart from `publication_dir`. The directory has mode
+  `0700`, and the database and its `-wal`, `-shm` and `-journal` files have
+  mode `0600`. All are owned by the service account and checked on every open
+  and after every change.
+- **Passwords.** Argon2id (argon2-cffi 25.1.0, 64 MiB, t=3, p=4). 8 to 1024
+  characters and a local list of common passwords. There are no
+  default accounts, no self-registration, no administration page and no
+  roles: every account can only read published reports.
+- **CLI.** `sakura-reports user add|list|passwd|disable|enable|delete`.
+  Passwords are read twice from the terminal without echo, never from
+  arguments, pipes or the environment. Usage errors never echo the command
+  line, and the command refuses to run as root.
+- **Transactions and audit.** Each change and its audit entry are committed in
+  one transaction. Refused attempts are audited. No entry holds a secret.
+- **Prepared for stage 5.**
+  - `session_epoch` moves forward on a password change and on disable, so
+    sessions end then. Deleting an account removes its row, and IDs are never
+    reused, so its sessions end too.
+  - `AccountStore.session_valid` checks a session against these.
+  - `AccountStore.verify` does the same work on every failure.
+- **Fail-closed.** The viewer still refuses to start: `local` sign-in is not
+  available until stage 5.
+- **New dependencies.** argon2-cffi 25.1.0 brings argon2-cffi-bindings 26.2.0
+  (MIT), cffi 2.1.1 (MIT-0) and pycparser 3.12 (BSD-3-Clause). All are pinned
+  with hashes, and pip-audit reports no known vulnerabilities.
+
+Review fixes before merge (PR #49):
+
+- **Password policy.** 8 to 1024 characters; the owner set the minimum to 8.
+  Pass phrases and Unicode are allowed, and a local list of common and
+  context-specific passwords is checked. There are no composition rules and
+  no expiry.
+- **`verify()`.** It re-reads the account after Argon2id and returns the exact
+  ID and epoch it checked. Deterministic race tests change the account while
+  the hash is being computed.
+- **Schema.** The full stored SQL is compared, not only `schema_version`.
+- **Paths.** The SQLite URI is %-encoded. `data_dir` and every parent up to
+  `/` are checked.
+- **Concurrency.** Concurrent first initialisation is tested with threads and
+  with processes, and concurrent account operations with threads.
+- **Audit.** Refusals and cancellations are audited.
+  `sakura-reports user audit --limit N` reads the log and nothing else.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.
@@ -567,7 +615,7 @@ Review fixes before merge (PR #48):
 
 - **Runtime:** FastAPI, Uvicorn, Jinja2 (pinned in stage 3: FastAPI 0.168.1,
   Uvicorn 0.57.0, Jinja2 3.1.6, see `sakura_reports_web/README.md`),
-  argon2-cffi (stage 4), and one OIDC/JWT library (Authlib or PyJWT with
+  argon2-cffi (stage 4: 25.1.0), and one OIDC/JWT library (Authlib or PyJWT with
   cryptography, stage 6). All are installed in the
   module's own virtual environment, and none goes into the controller's
   runtime.

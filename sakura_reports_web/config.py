@@ -6,6 +6,7 @@ writable by nobody else. Example (stage 11 ships the packaged one):
     publication_dir = "/var/lib/sakura/published"
     publication_owner = "sakura"         # the account that publishes (controller)
     publication_group = "sakura-reports" # the group the viewer reads through
+    data_dir = "/var/lib/sakura-reports" # the viewer's own data (accounts), mode 0700
     allowed_hosts = ["reports.example.edu"]
 
     [listen]
@@ -38,8 +39,8 @@ import tomllib
 DEFAULT_PATH = Path("/etc/sakura-reports/config.toml")
 MAX_CONFIG_BYTES = 64 * 1024
 AUTH_METHODS = frozenset(("local", "oidc"))
-_TOP = frozenset(("publication_dir", "publication_owner", "publication_group", "allowed_hosts", "listen", "auth",
-                  "security"))
+_TOP = frozenset(("publication_dir", "publication_owner", "publication_group", "data_dir", "allowed_hosts",
+                  "listen", "auth", "security"))
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 MAX_HOSTS = 16
@@ -58,6 +59,7 @@ class Config:
     allowed_hosts: tuple
     publication_owner: str = ""
     publication_group: str = ""
+    data_dir: Path = Path("/var/lib/sakura-reports")
     host: str = "127.0.0.1"
     port: int = 8470
     auth_methods: tuple = ()
@@ -142,6 +144,13 @@ def parse(data):
     if not isinstance(directory, str) or not directory.startswith("/") or os.path.normpath(directory) != directory:
         raise ConfigError("publication_dir must be a normalised absolute path")
 
+    data_dir = raw.get("data_dir")
+    if not isinstance(data_dir, str) or not data_dir.startswith("/") or os.path.normpath(data_dir) != data_dir \
+            or data_dir == "/":
+        raise ConfigError("data_dir must be a normalised absolute path")
+    if _inside(data_dir, directory) or _inside(directory, data_dir):
+        raise ConfigError("data_dir and publication_dir must be separate directories, neither inside the other")
+
     hosts = raw.get("allowed_hosts")
     if not isinstance(hosts, list) or not hosts or len(hosts) > MAX_HOSTS:
         raise ConfigError(f"allowed_hosts must list 1 to {MAX_HOSTS} host names the proxy forwards")
@@ -172,8 +181,12 @@ def parse(data):
     hsts = raw.get("security", {}).get("hsts", False)
     if type(hsts) is not bool:
         raise ConfigError("security.hsts must be true or false")
-    return Config(Path(directory), tuple(hosts), raw["publication_owner"], raw["publication_group"], host, port,
-                  tuple(methods), hsts)
+    return Config(Path(directory), tuple(hosts), raw["publication_owner"], raw["publication_group"],
+                  Path(data_dir), host, port, tuple(methods), hsts)
+
+
+def _inside(path, other):
+    return path == other or path.startswith(other.rstrip("/") + "/")
 
 
 def load(path=None):

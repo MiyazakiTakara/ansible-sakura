@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# sakura-reports: manage the viewer's local accounts (issue #41, stage 4).
+# Runs the CLI from the viewer's own virtual environment. Stage 11 installs
+# this command; until then run it from the repository as the viewer's
+# service account, for example:
+#   sudo -u sakura-reports SAKURA_REPORTS_VENV=/opt/sakura-reports/venv \
+#       sakura_reports_web/sakura-reports user list
+set -euo pipefail
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+venv="${SAKURA_REPORTS_VENV:-/opt/sakura-reports/venv}"
+if [ ! -x "$venv/bin/python" ]; then
+  echo "sakura-reports: no viewer environment at $venv; build it with sakura_reports_web/setup-venv.sh" >&2
+  exit 2
+fi
+# Start from / so that no module in the caller's directory can be imported.
+cd /
+PYTHONPATH="$(dirname "$here")" exec "$venv/bin/python" -s -m sakura_reports_web.cli "$@"
