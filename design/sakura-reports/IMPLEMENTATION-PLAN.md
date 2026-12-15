@@ -463,6 +463,33 @@ Deliberate differences from the prototype:
   stay in the table until a `display` block declares a chart, so a status code
   is never drawn as a magnitude.
 
+Review fixes (PR #47, tested in `tests/test_reporting_view_edges.py`):
+
+- **Category values:** declared `state` and `stacked` charts of bool, enum
+  and status fields count and list category values in host order, with
+  declared labels; nothing is sorted numerically.
+- **Repeated runs:** a playbook run more than once for a host keeps one row,
+  label and anchor per run (`m-<check>--<host>--<run_id>`). The pair shows the
+  worst state with every run listed. Duplicate events of one host in one run
+  are ambiguous and shown as missing, never as the first value.
+- **Before/After:**
+  - NA stays "Not applicable" and is not placed on the OK to Error scale.
+  - Duplicate phase records are ambiguous and not compared.
+  - "All After checks passed" needs one OK After record for every pair.
+- **Units:** values convert to their unit family's base before aggregation and
+  comparison (ms and s, bytes and GiB). Other families, such as B/s and
+  bit/s, are excluded and listed, never mixed. Stored levels convert with the
+  values.
+- **Groups and tiles:** a group with statistic tiles and no chart is shown.
+- **Threshold counts:** `above` reports flagged, assessed, not assessed and
+  missing separately.
+- **Ranking:** rankings follow the stored policy direction: lowest first for
+  `lower_is_worse`, furthest outside the warning range for `outside_range`.
+- **Performance:** registry and policy lookups are memoised per build. 400
+  hosts in 3 runs build in about 0.3 s, and all 39 fixtures in under a second.
+  The view model of every fixture keeps its values, levels, states and findings
+  after the contract and policy changes of `HistoricalMeaningTests`.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

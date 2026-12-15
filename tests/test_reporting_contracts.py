@@ -592,6 +592,30 @@ class HistoricalMeaningTests(unittest.TestCase):
                 stored = json.loads(path.read_text())
                 self.assertEqual((published_bytes(path), report_html(stored), render(stored)), before[path.name])
 
+    def test_old_reports_keep_their_view_model_meaning_after_the_changes(self):
+        """Stage 2: values, levels, severities, states and findings of the view model do not move."""
+        import sakura_reports_view as view
+
+        def meaning(path):
+            out = view.build(publish.project(json.loads(path.read_text()), path.stem))
+            return {
+                "verdict": [out["verdict"][k] for k in ("highest", "total", "severity_counts", "coverage")],
+                "findings": [[g["severity"], g["rule_id"], [(i["host"], i["value"] and i["value"]["value"],
+                                                             i["value"] and i["value"]["levels"]) for i in g["items"]]]
+                             for g in out["findings"]["groups"]],
+                "matrix": [[c["state"] for c in r["cells"]] for r in out["matrix"]["rows"]],
+                "figures": [[f["title"], f.get("bands"), [(r.get("label"), r.get("value"), r.get("severity"))
+                                                          for r in f.get("rows") or [] if isinstance(r, dict)]]
+                            for g in out["summary"]["groups"] for f in g["figures"]],
+                "tiles": [[t["stat"], t["value"], t["missing"]] for g in out["summary"]["groups"] for t in g["tiles"]],
+            }
+
+        before = {p.name: meaning(p) for p in FIXTURES}
+        self.change_everything()
+        for path in FIXTURES:
+            with self.subTest(path.name):
+                self.assertEqual(meaning(path), before[path.name])
+
     def test_old_keys_keep_their_labels_and_units_at_their_version(self):
         keys = {}
         for path in FIXTURES:

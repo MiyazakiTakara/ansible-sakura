@@ -133,7 +133,7 @@ def plural(n, one, many=None):
 
 
 def check_name(file):
-    d = registry.presentation(file, rules.POLICY_UNITS) if file in registry.CHECKS else None
+    d = presentation(file) if file in registry.CHECKS else None
     return d.title if d else NAMES.get(file, file)
 
 
@@ -258,12 +258,30 @@ def model(report):
             events = [(i, e) for i, e in enumerate(run["events"]) if e.get("host") == host and e.get("type") != "stats"]
             ex = executions.get((run["run_id"], host)) if a else None
             measurement = ex["measurement_status"] if ex else "NOT_RUN" if run.get("not_run") else "NOT_ASSESSED"
-            c["rows"].append({"host": host, "run": run, "events": events, "exec": ex, "measurement": measurement})
+            ops = [e for _, e in events if e.get("type") == "operations"]
+            health = [e for _, e in events if e.get("type") == "health"]
+            c["rows"].append({"host": host, "run": run, "events": events, "exec": ex, "measurement": measurement,
+                              "ambiguous": len(ops) > 1 or len(health) > 1, "anchor": anchor(run["file"], host),
+                              "repeated": False})
     if profile:
         for skipped in profile.get("skipped", []):
             ensure(skipped["check"])["skipped"].append(skipped)
         for file in profile.get("checks", []):
             ensure(file)
+    for c in checks.values():
+        c["by_host"] = {}
+        for r in c["rows"]:
+            c["by_host"].setdefault(r["host"], []).append(r)
+        c["skip_by_host"] = {}
+        for skipped in c["skipped"]:
+            c["skip_by_host"].setdefault(skipped["host"], skipped)
+        # The same playbook run more than once for a host: every run keeps its own
+        # identity and anchor; none is picked silently.
+        for rows in c["by_host"].values():
+            if len(rows) > 1:
+                for r in rows:
+                    r["repeated"] = True
+                    r["anchor"] = anchor(c["file"], r["host"]) + "--" + re.sub(r"[^A-Za-z0-9-]", "-", r["run"]["run_id"])
     app_checks = [{**c, "index": i} for i, c in enumerate(report.get("application_checks", []))]
     findings = [{**f, "index": i, "value": finding_value(report, runs, f)}
                 for i, f in enumerate((a or {}).get("findings", []))]
@@ -296,12 +314,23 @@ def finding_value(report, runs, f):
     return event.get(metric)
 
 
-def operation_event(row):
-    return next((e for _, e in row["events"] if e.get("type") == "operations"), None)
-
-
 def event_of(row, kind):
-    return next((e for _, e in row["events"] if e.get("type") == kind), None)
+    """The one event of a kind for a host in a run. Duplicates are ambiguous: none is chosen."""
+    found = [e for _, e in row["events"] if e.get("type") == kind]
+    return found[0] if len(found) == 1 else None
+
+
+def operation_event(row):
+    return event_of(row, "operations")
+
+
+def row_label(row):
+    """Host name, with the run when the playbook ran more than once for the host."""
+    return row["host"] + (" (" + row["run"]["run_id"] + ")" if row["repeated"] else "")
+
+
+# Worst first: the state a host and check pair shows when several runs disagree.
+WORST = ("ERROR", "FAILED", "UNKNOWN", "WARNING", "NOT_RUN", "NOT_RECORDED", "NOT_ASSESSED", "OK", "NA")
 
 
 def pair_state(m, file, host):
@@ -309,12 +338,24 @@ def pair_state(m, file, host):
     c = m["checks"].get(file)
     if c is None:
         return None
-    skip = next((s for s in c["skipped"] if s["host"] == host), None)
+    skip = c["skip_by_host"].get(host)
     if skip:
         return {"key": "SKIPPED", "label": SKIP_REASON.get(skip["reason"], skip["reason"])}
-    row = next((r for r in c["rows"] if r["host"] == host), None)
-    if row is None:
+    rows = c["by_host"].get(host)
+    if not rows:
         return None
+    if len(rows) > 1:
+        states = [row_state(r) for r in rows]
+        key = min((s["key"] for s in states), key=WORST.index)
+        return {"key": key, "label": STATUS.get(key, "Host failed or unreachable") +
+                f" (worst of {len(rows)} runs)", "row": None,
+                "runs": [{"run_id": r["run"]["run_id"], "state": st["key"], "anchor": r["anchor"]}
+                         for r, st in zip(rows, states)]}
+    return row_state(rows[0])
+
+
+def row_state(row):
+    """The state of one run for one host."""
     if row["run"].get("not_run"):
         return {"key": "NOT_RUN", "label": "Not run"}
     if row["exec"] and row["exec"].get("execution") == "failed":
@@ -361,8 +402,31 @@ def run_version(m, run_id):
     return run.get("metric_contract_version") if run else None
 
 
+# Per-build memo of registry and policy lookups. build() clears it, so a change
+# to the registry or the rules between two builds is always seen.
+_MEMO = {}
+
+
+def _memo(kind, *key):
+    return _MEMO.setdefault(kind, {}), (kind,) + key
+
+
+def presentation(file):
+    cache, k = _memo("display", file)
+    if k not in cache:
+        cache[k] = registry.presentation(file, rules.POLICY_UNITS)
+    return cache[k]
+
+
 def spec_for(file, key, version=None):
     """Registry presentation for one key, or a neutral spec for legacy adapter fields."""
+    cache, k = _memo("spec", file, key, version)
+    if k not in cache:
+        cache[k] = _spec_for(file, key, version)
+    return cache[k]
+
+
+def _spec_for(file, key, version):
     spec = registry.field_spec(file, key, rules.POLICY_UNITS, version)
     if spec:
         return spec
@@ -416,6 +480,16 @@ def _unique(items):
     return list(dict.fromkeys(x for x in items if x))
 
 
+def finding_anchor(m, f):
+    """The measurement a finding points at: its own run when the playbook ran more than once."""
+    c = m["checks"].get(f["check"])
+    rows = (c or {}).get("by_host", {}).get(f["host"], [])
+    own = [r for r in rows if r["run"]["run_id"] == f.get("run_id")]
+    if len(own) == 1:
+        return own[0]["anchor"]
+    return rows[0]["anchor"] if len(rows) == 1 else anchor(f["check"], f["host"])
+
+
 def finding_groups(m):
     """Findings grouped by rule and severity, most severe first (Requires attention)."""
     groups = {}
@@ -438,7 +512,7 @@ def finding_groups(m):
         for f in g["items"]:
             phase = f.get("phase")
             goto = (ba_anchor(f.get("host"), f.get("check") or "") if f.get("application_index") is not None
-                    else anchor(f["check"], f["host"]) if f.get("check") and f.get("host") else None)
+                    else finding_anchor(m, f) if f.get("check") and f.get("host") else None)
             rows.append({"host": f.get("host"), "check": f.get("check"),
                          "check_name": check_name(f["check"]) if f.get("check") else "Report",
                          "phase": phase if phase not in ("run", "report") else None,
@@ -505,7 +579,7 @@ def check_block(m, c, long):
     rows = []
     for r in c["rows"]:
         e = operation_event(r)
-        state = pair_state(m, file, r["host"])
+        state = row_state(r)
         version = r["run"].get("metric_contract_version")
         values = {}
         for key, value in sorted(((e or {}).get("metrics") or {}).items()):
@@ -513,7 +587,8 @@ def check_block(m, c, long):
             if spec:
                 values[key] = {"label": spec["label"], "unit": spec["unit"], "value": value,
                                "text": value_text(spec["unit"], value) if value is not None else fmt.NO_DATA}
-        rows.append({"host": r["host"], "anchor": anchor(file, r["host"]), "run_id": r["run"]["run_id"],
+        rows.append({"host": r["host"], "label": row_label(r), "anchor": r["anchor"], "run_id": r["run"]["run_id"],
+                     "repeated": r["repeated"], "ambiguous": r["ambiguous"],
                      "state": state["key"] if state else None, "measurement": r["measurement"],
                      "execution": r["exec"].get("execution") if r["exec"] else None,
                      "status": (e or {}).get("status"), "values": values,
@@ -554,31 +629,44 @@ def matrix(m):
                 key = None if s is None else s["key"] if m["assessed"] or s["key"] in ("SKIPPED", "NOT_RUN", "FAILED") \
                     else "NOT_ASSESSED"
                 cells.append({"host": h, "state": key,
-                              "anchor": anchor(f, h) if s and s.get("row") and not s["row"]["run"].get("not_run")
-                              else None})
+                              "anchor": s["row"]["anchor"] if s and s.get("row") and not s["row"]["run"].get("not_run")
+                              else None, "runs": s.get("runs") if s else None})
             rows.append({"file": f, "name": check_name(f), "category": cat, "cells": cells})
     return {"hosts": m["hosts"], "rows": rows}
 
 
 # ------------------------------------------------------------ Before/After
 
-RANK = {"OK": 0, "NA": 0, "WARNING": 1, "UNKNOWN": 2, "ERROR": 3}
+# Ordinal states for "worse after maintenance". NA (not applicable) is not on
+# this scale: it is never treated as OK, and a change to or from it is not ranked.
+RANK = {"OK": 0, "WARNING": 1, "UNKNOWN": 2, "ERROR": 3}
 
 
 def before_after(m):
-    """Pairs of application checks around maintenance, compared only when comparable."""
+    """Pairs of application checks around maintenance, compared only when comparable.
+
+    More than one Before or After record for the same host and check is
+    ambiguous: the pair is shown with every record and nothing is compared.
+    """
     pairs = {}
     for c in m["app_checks"]:
-        pairs.setdefault((c["host"], c["playbook"]), {"host": c["host"], "playbook": c["playbook"]})[c["phase"]] = c
+        p = pairs.setdefault((c["host"], c["playbook"]), {"host": c["host"], "playbook": c["playbook"],
+                                                          "Before": [], "After": []})
+        p.setdefault(c["phase"], []).append(c)
     out = []
     for p in pairs.values():
-        b, a = p.get("Before"), p.get("After")
-        worse = bool(b and a and RANK.get(a["status"], 2) > RANK.get(b["status"], 2))
-        change = ("No After check recorded" if not a else "Worse after maintenance" if worse
-                  else "Unchanged" if b and a["status"] == b["status"] else "Changed")
-        comparable = bool(b and a and registry.comparable(b, a))
+        ambiguous = len(p["Before"]) > 1 or len(p["After"]) > 1
+        b = p["Before"][0] if len(p["Before"]) == 1 else None
+        a = p["After"][0] if len(p["After"]) == 1 else None
+        ranked = bool(b and a and b["status"] in RANK and a["status"] in RANK)
+        worse = ranked and RANK[a["status"]] > RANK[b["status"]]
+        change = ("Ambiguous: more than one record for a phase" if ambiguous
+                  else "No After check recorded" if not a else "No Before check recorded" if not b
+                  else "Worse after maintenance" if worse
+                  else "Unchanged" if a["status"] == b["status"] else "Changed")
+        comparable = bool(b and a and not ambiguous and registry.comparable(b, a))
         values = []
-        if b and a:
+        if comparable:
             version = registry.application_version(a)
             for key in sorted(set(b.get("metrics") or {}) & set(a.get("metrics") or {})):
                 spec = spec_for(p["playbook"], key, version)
@@ -586,84 +674,195 @@ def before_after(m):
                 if not spec or spec["kind"] not in NUMERIC or not (_number(before) and _number(after)):
                     continue
                 values.append({"key": key, "label": spec["label"], "unit": spec["unit"], "before": before,
-                               "after": after, "delta": after - before if comparable else None,
+                               "after": after, "delta": after - before,
                                "text": [value_text(spec["unit"], before), value_text(spec["unit"], after)]})
         out.append({"host": p["host"], "playbook": p["playbook"], "name": check_name(p["playbook"]),
                     "anchor": ba_anchor(p["host"], p["playbook"]),
                     "before": b["status"] if b else None, "after": a["status"] if a else None,
-                    "worse": worse, "change": change, "note": (a or {}).get("note") or (b or {}).get("note") or "",
+                    "records": {"Before": [x["status"] for x in p["Before"]], "After": [x["status"] for x in p["After"]]},
+                    "ambiguous": ambiguous, "worse": worse, "change": change,
+                    "note": (a or {}).get("note") or (b or {}).get("note") or "",
                     "comparable": comparable,
                     "versions": [registry.application_version(x) if x else None for x in (b, a)],
-                    "values": values if comparable else [],
+                    "values": values,
                     "not_compared": None if comparable or not (b and a) else
                     "Recorded under different metric contract versions" if registry.application_version(b)
                     != registry.application_version(a) else "Measurements not valid for comparison"})
-    return {"pairs": out, "all_after_ok": not any(c["phase"] == "After" and c["status"] != "OK"
-                                                  for c in m["app_checks"])}
+    # "All After checks passed" only when every pair has exactly one After record and it is OK.
+    after_ok = sum(1 for p in out if p["after"] == "OK")
+    missing_after = sum(1 for p in out if not p["records"]["After"])
+    return {"pairs": out, "after_ok": after_ok, "missing_after": missing_after,
+            "all_after_ok": bool(out) and after_ok == len(out)}
+
+
+# ------------------------------------------------------------ units
+
+def family(unit):
+    """The unit values convert into before they are aggregated or compared.
+
+    Units on one ladder (bytes to GiB, ms to d) share a base: values are
+    converted to it. Every other unit is its own family: B/s and bit/s, or a
+    count and a percentage, are never mixed.
+    """
+    u = registry.UNITS.get(unit)
+    if u is None:
+        return None
+    if u.ladder:
+        for name, candidate in registry.UNITS.items():
+            if candidate.ladder == u.ladder and candidate.base == 1:
+                return name
+    return unit
+
+
+def to_family(unit, value):
+    """The value in its family's base unit (a number), or None when it is not a number."""
+    if not _number(value):
+        return None
+    u = registry.UNITS.get(unit)
+    return value * u.base if u is not None and u.ladder else value
+
+
+def normalise(records, target=None):
+    """Records with numeric values in one common unit, and those that cannot be converted.
+
+    ``target`` is the declared unit; without it the first record's unit is used.
+    Returns (unit, converted records, excluded records).
+    """
+    numeric = [r for r in records if r["value"] is not None and r["unit"]]
+    target = target or next((r["unit"] for r in numeric), None)
+    if all(r["unit"] == target for r in numeric):  # the usual case: nothing to convert
+        return target, [{**r, "recorded": [r["value"], r["unit"]]} for r in numeric], []
+    base = family(target)
+    same, excluded = [], []
+    for r in numeric:
+        if family(r["unit"]) == base:
+            same.append({**r, "value": to_family(r["unit"], r["value"]) if _number(r["value"]) else r["value"],
+                         "unit": base, "recorded": [r["value"], r["unit"]]})
+        else:
+            excluded.append(r)
+    return base, same, excluded
+
+
+def convert_policy(policy, unit):
+    """A stored policy with its levels in ``unit``'s family base, for values converted by normalise()."""
+    if not policy or family(unit) == unit:
+        return policy
+    def conv(level):
+        return [to_family(unit, x) for x in level] if isinstance(level, list) else to_family(unit, level)
+    return {**policy, **{k: conv(policy[k]) for k in ("warning", "high", "critical") if policy.get(k) is not None}}
+
+
+def recorded(r):
+    """The value as recorded, in its own unit (what stored levels apply to)."""
+    return r["recorded"][0] if "recorded" in r else r["value"]
+
+
+def _policy_of(m, file, key, version):
+    if not m["a"]:
+        return None
+    cache, k = _memo("policy", id(m["a"]), file, key, version)
+    if k not in cache:
+        cache[k] = rules.policy_for(m["a"], file, key, version)
+    return cache[k]
+
+
+# ------------------------------------------------------------ ranking
+
+def _distance(policy, value):
+    """How far a value lies outside the innermost range of an outside_range policy (negative inside)."""
+    low, high = policy["warning"] if policy.get("warning") else policy.get("high") or policy.get("critical")
+    return max(low - value, value - high)
+
+
+def rank_key(policy):
+    """Sort key putting the worst value first, following the stored policy's direction."""
+    direction = (policy or {}).get("direction")
+    if direction == "lower_is_worse":
+        return lambda r: (r["value"], r["label"])
+    if direction == "outside_range":
+        return lambda r: (-_distance(policy, r["value"]), r["label"])
+    return lambda r: (-r["value"], r["label"])
+
+
+RANK_ORDER = {"lower_is_worse": "lowest", "outside_range": "furthest outside the range", "higher_is_worse": "highest"}
 
 
 # ------------------------------------------------------------ statistics
 
-def _policy_of(m, file, key, version):
-    return rules.policy_for(m["a"], file, key, version) if m["a"] else None
+def statistic(m, file, field_key, stat, records, unit=None):
+    """One statistic over recorded values. Missing values are listed, never counted as zero.
 
-
-def statistic(m, file, field_key, stat, records):
-    """One statistic over recorded values. Missing values are listed, never counted as zero."""
+    Numeric values are converted to one unit first; values of another unit
+    family are listed under ``excluded`` and left out of the result.
+    """
+    missing = sorted({r["host"] for r in records if r["value"] is None})
     present = [r for r in records if r["value"] is not None]
-    missing = [r["host"] for r in records if r["value"] is None]
+    excluded = []
+    if unit in registry.UNITS and registry.UNITS[unit].kinds & NUMERIC:
+        unit, present, excluded = normalise(present, unit)
     values = [r["value"] for r in present]
-    unit = next((r["unit"] for r in present if r["unit"]), None)
     numbers = [v for v in values if _number(v)]
-    result, text = None, fmt.NO_DATA
+    result, text, extra = None, fmt.NO_DATA, {}
     if stat in ("min", "max", "mean", "sum") and numbers:
         result = {"min": min, "max": max, "sum": sum, "mean": lambda xs: sum(xs) / len(xs)}[stat](numbers)
         text = fmt.value(unit, result)
     elif stat == "above":
-        flagged = [r for r in present if severity(r["policy"], r["value"])]
-        assessed = [r for r in present if r["policy"]]
+        # Three separate counts: values judged against a stored level, values
+        # with no stored level (not assessed), and hosts with no value at all.
+        assessed = [r for r in present if r["policy"] and _number(r["value"])]
+        flagged = [r for r in assessed if severity(r["policy"], recorded(r))]
+        unassessed = [r for r in present if r not in assessed]
         result = len(flagged) if assessed else None
-        text = f"{len(flagged)} of {len(present)}" if assessed else "Not assessed"
+        extra = {"flagged": len(flagged), "assessed": len(assessed), "unassessed": len(unassessed),
+                 "missing_count": len(missing)}
+        text = f"{len(flagged)} of {len(assessed)}" if assessed else "Not assessed"
+        if assessed and unassessed:
+            text += f", {len(unassessed)} not assessed"
     elif stat in ("earliest", "latest") and values:
         result = (min if stat == "earliest" else max)(values, key=lambda v: _moment(v) or dt.datetime.max)
         text = fmt.value(unit, result)
-    elif stat == "count":
+    elif stat == "count" and values:
         result = sum(len(v) if isinstance(v, list) else 1 for v in values)
         text = str(result)
-    elif stat in ("count_true", "count_false"):
+    elif stat in ("count_true", "count_false") and values:
         result = sum(1 for v in values if v is (stat == "count_true"))
         text = f"{result} of {len(values)}"
-    elif stat == "count_by_value":
+    elif stat == "count_by_value" and values:
         result = dict(Counter(map(str, values)))
         text = ", ".join(f"{k} {n}" for k, n in sorted(result.items()))
-    elif stat == "distinct":
+    elif stat == "distinct" and values:
         result = len(set(map(str, values)))
         text = str(result)
-    return {"field": field_key, "stat": stat, "value": result, "text": text, "hosts": len({r["host"] for r in present}),
-            "missing": sorted(set(missing))}
+    return {"field": field_key, "stat": stat, "value": result, "text": text, "unit": unit,
+            "hosts": len({r["host"] for r in present}), "missing": missing,
+            "excluded": sorted({r["host"] for r in excluded}), **extra}
 
 
 # ------------------------------------------------------------ chart data from the registry
 
 def _records(m, file, declaration, pattern):
-    """Every recorded value of one declared field: per host, and per key for patterns.
+    """Every recorded value of one declared field: per host and run, and per key for patterns.
 
     Rows that did not deliver a measurement are returned with value None and
-    their pair state, so charts list them as missing instead of drawing zero.
+    their state, so charts list them as missing instead of drawing zero. A
+    host with duplicate events in one run is ambiguous and listed as missing;
+    a playbook run more than once for a host gives one row per run.
     """
     c = m["checks"].get(file)
     out = []
     if c is None:
         return out
+    operations = file in registry.CHECKS and registry.CHECKS[file].adapter == "operations"
     for r in c["rows"]:
-        state = pair_state(m, file, r["host"])
-        e = operation_event(r) if c["file"] in registry.CHECKS and registry.CHECKS[file].adapter == "operations" \
-            else event_of(r, "health")
+        state = row_state(r)["key"]
+        base = {"host": r["host"], "label": row_label(r), "run_id": r["run"]["run_id"], "goto": r["anchor"],
+                "state": state}
+        e = operation_event(r) if operations else event_of(r, "health")
         version = r["run"].get("metric_contract_version")
         if e is None or e.get("withheld") or e.get("status") == "NA":
             if not e or e.get("status") != "NA":
-                out.append({"host": r["host"], "label": r["host"], "key": None, "value": None, "unit": None,
-                            "state": state["key"] if state else None, "policy": None, "goto": anchor(file, r["host"])})
+                out.append({**base, "key": None, "value": None, "unit": None, "policy": None,
+                            "reason": "ambiguous" if r["ambiguous"] else "withheld" if e else "missing"})
             continue
         metrics = e.get("metrics") if e.get("type") == "operations" else {"root": e.get("root")}
         found = False
@@ -672,16 +871,13 @@ def _records(m, file, declaration, pattern):
             if not spec or spec["declaration"] != declaration:
                 continue
             found = True
-            label = r["host"]
-            if pattern:
-                label = r["host"] + " " + registry.pattern_match(declaration, key)
-            out.append({"host": r["host"], "label": label, "key": key, "item": registry.pattern_match(declaration, key)
-                        if pattern else None, "value": value if _number(value) or not spec["kind"] in NUMERIC else None,
-                        "unit": spec["unit"], "state": state["key"] if state else None,
-                        "policy": _policy_of(m, file, key, version), "goto": anchor(file, r["host"])})
+            item = registry.pattern_match(declaration, key) if pattern else None
+            numeric = spec["kind"] in NUMERIC
+            out.append({**base, "label": base["label"] + (" " + item if pattern else ""), "key": key, "item": item,
+                        "value": value if not numeric or _number(value) else None, "unit": spec["unit"],
+                        "kind": spec["kind"], "policy": _policy_of(m, file, key, version)})
         if not found and not pattern:
-            out.append({"host": r["host"], "label": r["host"], "key": None, "value": None, "unit": None,
-                        "state": state["key"] if state else None, "policy": None, "goto": anchor(file, r["host"])})
+            out.append({**base, "key": None, "value": None, "unit": None, "policy": None, "reason": "missing"})
     return out
 
 
@@ -725,21 +921,67 @@ def field_label(field, unit):
     return text or registry.UNITS[unit].dimension.capitalize() if unit in registry.UNITS else text
 
 
+def categorical(field, unit):
+    """True for fields whose values are categories (bool, enum, status, text), never ranked as numbers."""
+    u = registry.UNITS.get(field.unit if field and field.unit else unit)
+    return u is not None and not (u.kinds & NUMERIC)
+
+
+def value_word(field, value):
+    """The shown word for a category value: the declared label, Yes and No for bool, else the value."""
+    labels = dict(field.labels) if field else {}
+    if value in labels:
+        return labels[value]
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    return str(value)
+
+
+def category_chart(figure, field, records):
+    """A state grid or stacked count of category values. Rows keep host order; no numeric sort."""
+    rows = [r for r in records if r["value"] is not None]
+    declared = [v for v, _ in field.labels] if field else []
+    seen = list(dict.fromkeys(r["value"] for r in rows))
+    order = [v for v in declared if v in seen] + sorted((v for v in seen if v not in declared), key=str)
+    counts = Counter(r["value"] for r in rows)
+    ordered = sorted(rows, key=lambda r: (order.index(r["value"]), r["label"]))
+    shown = ordered[:CAP]
+    figure.update(
+        categories=[{"value": v, "label": value_word(field, v), "count": counts[v]} for v in order],
+        rows=[{"label": r["label"], "host": r["host"], "item": r.get("item"), "value": r["value"],
+               "text": value_word(field, r["value"]), "goto": r["goto"], "severity": None} for r in ordered],
+        shown=len(shown), cap=_cap_note(len(shown), len(ordered), figure["what"], "grouped by value"), axis=None,
+        bands=None,
+        table={"head": [("Host and item" if figure["pattern"] else "Host"), field_label(field, figure["unit"])],
+               "rows": [[r["label"], value_word(field, r["value"])] for r in ordered]})
+    figure["empty"] = not rows
+    return figure
+
+
 def registry_chart(m, file, chart, field):
     """Chart data for one declared chart: rows, order, cap, bands and missing values."""
     pattern = field is not None and chart.field in dict(registry.history(registry.CHECKS[file])[1])
     records = _records(m, file, chart.field, pattern)
-    rows = [r for r in records if r["value"] is not None]
-    missing = [{"host": r["host"], "state": r["state"]} for r in records if r["value"] is None]
-    unit = next((r["unit"] for r in rows), field.unit if field else None)
-    policy = next((r["policy"] for r in rows if r["policy"]), None)
-    lower = policy is not None and policy.get("direction") == "lower_is_worse"
-    ordered = sorted(rows, key=lambda r: ((r["value"] if lower else -r["value"]), r["label"]))
-    what = "mounts" if pattern and unit == "percent" else "endpoints" if pattern else "hosts"
+    missing = [{"host": r["host"], "label": r["label"], "state": r["state"], "reason": r.get("reason")}
+               for r in records if r["value"] is None]
+    declared_unit = field.unit if field and field.unit else next((r["unit"] for r in records if r["unit"]), None)
+    what = "mounts" if pattern and declared_unit == "percent" else "endpoints" if pattern else "hosts"
     figure = {"check": file, "check_name": check_name(file), "type": chart.type, "field": chart.field,
-              "title": chart.question, "unit": unit, "label": field.label if field else chart.field,
-              "policy": policy["name"] if policy else None, "direction": policy.get("direction") if policy else None,
-              "bands": _levels(policy) if policy else None, "missing": missing, "pattern": pattern}
+              "title": chart.question, "unit": declared_unit, "label": field.label if field else chart.field,
+              "policy": None, "direction": None, "bands": None, "missing": missing, "pattern": pattern,
+              "what": what, "excluded": []}
+    if categorical(field, declared_unit):
+        return category_chart(figure, field, records)
+    unit, rows, excluded = normalise(records, declared_unit)
+    rows = [r for r in rows if _number(r["value"])]
+    figure["unit"] = unit
+    figure["excluded"] = [{"host": r["host"], "label": r["label"], "unit": r["unit"]} for r in excluded]
+    policy = next((r["policy"] for r in rows if r["policy"]), None)
+    if unit != declared_unit:
+        policy = convert_policy(policy, declared_unit)  # levels follow the values into the common unit
+    figure.update(policy=policy["name"] if policy else None, direction=policy.get("direction") if policy else None,
+                  bands=_levels(policy) if policy else None)
+    ordered = sorted(rows, key=rank_key(policy))
     if chart.type == "histogram":
         bins = _histogram(unit, rows) if rows else []
         figure.update(bins=bins, rows=[], cap=None, axis=fmt.axis(unit, [r["value"] for r in rows]) if rows else None,
@@ -750,13 +992,15 @@ def registry_chart(m, file, chart, field):
         texts = fmt.column(unit, [r["value"] for r in ordered], field=field, thresholds=[
             x for level in (_levels(policy) if policy else []) for x in (level if isinstance(level, list) else [level])])
         declared = bool(field and field.policy)
-        against = [(AGAINST[r["policy"]["direction"]][severity(r["policy"], r["value"])] if r["policy"]
+        against = [(AGAINST[r["policy"]["direction"]][severity(r["policy"], recorded(r))] if r["policy"]
                     else "Not assessed") for r in ordered] if declared else None
         figure.update(rows=[{"label": r["label"], "host": r["host"], "item": r.get("item"), "value": r["value"],
-                             "text": t, "goto": r["goto"],
-                             "severity": severity(r["policy"], r["value"])} for r, t in zip(ordered, texts)],
-                      shown=len(shown), cap=_cap_note(len(shown), len(ordered), what,
-                                                     "closest to expiry" if lower else "highest"),
+                             "text": t, "goto": r["goto"], "run_id": r["run_id"],
+                             "severity": severity(r["policy"], recorded(r))} for r, t in zip(ordered, texts)],
+                      shown=len(shown),
+                      cap=_cap_note(len(shown), len(ordered), what,
+                                    "closest to expiry" if unit == "days_remaining" and policy
+                                    else RANK_ORDER.get((policy or {}).get("direction"), "highest")),
                       axis=fmt.axis(unit, [r["value"] for r in rows]) if rows else None,
                       table={"head": [("Host and " + ("mount" if what == "mounts" else "endpoint")) if pattern
                                       else "Host", field_label(field, unit) if field else chart.field]
@@ -776,7 +1020,7 @@ def default_charts(m, file):
     chart. No bands, no warning colours, at most MAX_CHARTS per check.
     """
     check = registry.CHECKS.get(file)
-    if check is None or check.adapter != "operations" or registry.presentation(file, rules.POLICY_UNITS):
+    if check is None or check.adapter != "operations" or presentation(file):
         return []
     out = []
     for key, kind in check.fields:
@@ -796,14 +1040,15 @@ def default_charts(m, file):
 
 
 def check_statistics(m, file):
-    d = registry.presentation(file, rules.POLICY_UNITS)
+    d = presentation(file)
     if not d:
         return []
     fields = dict(d.fields)
     patterns = registry.history(registry.CHECKS[file])[1]
     return [statistic(m, file, s.field, s.stat, [r for r in _records(m, file, s.field, s.field in patterns)
-                                                 if r["value"] is not None or r["key"] is None])
-            | {"label": field_label(fields[s.field], fields[s.field].unit)} for s in d.stats]
+                                                 if r["value"] is not None or r["key"] is None],
+                      unit=fields[s.field].unit)
+            | {"label": field_label(fields[s.field], fields[s.field].unit), "check": file} for s in d.stats]
 
 
 # ------------------------------------------------------------ visual summary
@@ -849,8 +1094,8 @@ def findings_figures(m):
         count = Counter(f["host"] for f in fs if f.get("host"))
         hosts = sorted(every, key=lambda h: (-count[h], h))[:CAP] if len(every) > CAP else every
         levels = [level for level in LEVELS if any(f["severity"] == level and f.get("host") in every for f in fs)]
-        per = {(h, level): sum(1 for f in fs if f.get("host") == h and f["severity"] == level)
-               for h in every for level in levels}
+        tally_ = Counter((f.get("host"), f["severity"]) for f in fs)
+        per = {(h, level): tally_[h, level] for h in every for level in levels}
         figs.append({"title": "Which hosts carry the findings?", "type": "stacked", "categories": hosts,
                      "series": [{"level": level, "name": LEVEL_LABEL[level], "data": [per[h, level] for h in hosts]}
                                 for level in levels],
@@ -914,32 +1159,47 @@ def execution_events_figure(m):
                       "rows": [[h, events[h]["unreachable"], events[h]["failure"]] for h in hosts]}}
 
 
+BA_WORD = {"OK": "OK", "WARNING": "Warning", "UNKNOWN": "Unknown", "ERROR": "Error", "NA": "Not applicable"}
+
+
 def before_after_figures(m, ba):
     if not ba["pairs"]:
         return []
-    word = {"OK": "OK", "WARNING": "Warning", "UNKNOWN": "Unknown", "ERROR": "Error", "NA": "OK"}
-    rows = [{"name": f"{p['name']}, {p['host']}", "before": word.get(p["before"], "Unknown") if p["before"] else None,
-             "after": word.get(p["after"], "Unknown") if p["after"] else None, "note": p["note"], "goto": p["anchor"]}
+
+    def word(status, records):
+        if len(records) > 1:
+            return "Ambiguous"
+        return BA_WORD.get(status, "Unknown") if status else None
+
+    rows = [{"name": f"{p['name']}, {p['host']}", "before": word(p["before"], p["records"]["Before"]),
+             "after": word(p["after"], p["records"]["After"]), "note": p["note"], "goto": p["anchor"],
+             # Only states on the ordinal scale are drawn; Not applicable and Ambiguous are listed, not placed.
+             "plotted": [x in RANK for x in (p["before"], p["after"])] if not p["ambiguous"] else [False, False]}
             for p in ba["pairs"]]
     figs = [{"title": "Did application checks change after maintenance?", "type": "dumbbell",
              "scale": ["OK", "Warning", "Unknown", "Error"], "rows": rows,
              "table": {"head": ["Application check", "Before", "After", "Note"],
                        "rows": [[r["name"], r["before"] or "Not recorded", r["after"] or "Not recorded", r["note"]]
                                 for r in rows]}}]
-    # Measured quantities that changed between the phases, one chart per dimension.
-    by_dimension = {}
+    # Measured quantities that changed between the phases: one chart per unit
+    # family, values converted to its base unit (ms and s together, never B/s with bit/s).
+    by_family = {}
     for p in ba["pairs"]:
         for v in p["values"]:
             unit = registry.UNITS.get(v["unit"])
             if unit is None or unit.dimension not in MEASURE_DIMENSIONS or v["before"] == v["after"]:
                 continue
-            by_dimension.setdefault(unit.dimension, []).append({
-                "name": f"{v['label']}, {p['name']}, {p['host']}", "key": v["key"], "unit": v["unit"],
-                "before": v["before"], "after": v["after"], "goto": p["anchor"],
-                "text": v["text"]})
-    for dimension, items in by_dimension.items():
-        figs.append({"title": f"Did the measured {dimension} change across the maintenance?", "type": "dumbbell",
-                     "dimension": dimension, "rows": items,
+            base = family(v["unit"])
+            by_family.setdefault(base, []).append({
+                "name": f"{v['label']}, {p['name']}, {p['host']}", "key": v["key"], "unit": base,
+                "recorded_unit": v["unit"], "before": to_family(v["unit"], v["before"]),
+                "after": to_family(v["unit"], v["after"]), "goto": p["anchor"], "text": v["text"]})
+    dimensions = Counter(registry.UNITS[base].dimension for base in by_family)
+    for base, items in by_family.items():
+        dimension = registry.UNITS[base].dimension
+        what = dimension if dimensions[dimension] == 1 else f"{dimension} ({base})"
+        figs.append({"title": f"Did the measured {what} change across the maintenance?", "type": "dumbbell",
+                     "dimension": dimension, "unit": base, "rows": items,
                      "table": {"head": ["Measurement", "Before", "After"],
                                "rows": [[i["name"]] + i["text"] for i in items]}})
     return figs
@@ -983,7 +1243,7 @@ def visual_summary(m, ba):
         if check is None or not c["rows"]:
             continue
         group = CAT_GROUP.get(check.category, "results")
-        d = registry.presentation(file, rules.POLICY_UNITS)
+        d = presentation(file)
         if d:
             fields = dict(d.fields)
             built = [registry_chart(m, file, chart, fields.get(chart.field)) for chart in d.charts]
@@ -1006,7 +1266,7 @@ def visual_summary(m, ba):
         figures["security"].append(events)
     figures["maintenance"].extend(before_after_figures(m, ba))
     groups = [{"id": gid, "title": title, "figures": figures[gid], "tiles": tiles[gid]}
-              for gid, title in GROUPS if figures[gid]]
+              for gid, title in GROUPS if figures[gid] or tiles[gid]]
     if not groups:
         return {"groups": [], "count": 0}
     primary = primary_group(m)
@@ -1091,6 +1351,7 @@ def execution(m):
 
 def build(report):
     """The complete view model of one published report. Never recalculates its assessment."""
+    _MEMO.clear()
     m = model(report)
     groups = finding_groups(m)
     ba = before_after(m)
