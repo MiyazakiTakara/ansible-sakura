@@ -45,8 +45,9 @@ jobs:
       - name: Sign-in, refresh, rotation and revocation against Keycloak
         run: tests_web/keycloak-live.sh "$RUNNER_TEMP/sakura-web/bin/python"
   browser:
-    # Stage 7 in a real browser: Playwright's Chromium, axe-core, both themes,
-    # no-JavaScript use, security headers, the approved prototype and 3000 reports.
+    # Stages 7 and 8 in a real browser: Playwright's Chromium, axe-core, both themes,
+    # no-JavaScript use, security headers, the approved prototype, all 39 reference
+    # reports on the report page and 3000 reports in the list.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -73,7 +74,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: report-list-screenshots
+          name: viewer-screenshots
           path: tests_web/browser/artifacts/
           if-no-files-found: ignore
           retention-days: 14

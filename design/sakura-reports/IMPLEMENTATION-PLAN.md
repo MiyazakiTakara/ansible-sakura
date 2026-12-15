@@ -829,6 +829,60 @@ themes, and requires equal computed styles. Deliberate differences:
 Screenshots of both themes: CI job `browser`, artifact
 `report-list-screenshots`; also attached to the stage 7 pull request.
 
+## Stage 8 as built: report view
+
+`/reports/<id>` renders every accepted section on the server from the view
+model; details in `sakura_reports_web/README.md`, "Report view (stage 8)".
+
+- Registry-driven: one generic renderer for every registered playbook, with
+  labels, units, order, statistics and declared charts from the registry.
+  Dedicated renderers (`renderers.DEDICATED`, by playbook file name) cover
+  the checks deferred from stage 2: updates audit, package delta and
+  maintenance, listening ports, CPU and memory with disk and inode gauges,
+  backup verification, TLS, SSH, Wazuh, Docker, application diagnostics,
+  systemd, mounts and configuration integrity. They read the same
+  allow-listed data; any value they do not place is listed under "Other
+  recorded values", so a newly registered field appears with no code change.
+- The view model now carries, per value, its kind, declared levels,
+  direction and severity, and per row the allow-listed adapter records
+  (health, updates audit, package delta, maintenance, services) and the
+  execution facts (unreachable, failed, not run, run note). A finding of a
+  rule declared by a registered policy takes that policy's title from the
+  saved assessment. Nothing is recalculated.
+- The whole report is in the HTML; charts are static SVG bars with their
+  data tables. Stage 9 adds ECharts, chart and finding filters and the
+  remaining JavaScript.
+- Scale: with more than 12 hosts, quiet hosts fold per check; the 40-host
+  reports render in about 0.1 s.
+- Accessibility: axe-core clean (WCAG 2.2 AA and best practice) in both
+  themes at 1440, 768, 390 and 320 px with every group open; unique region
+  names; matrix links named by host, check and state; 24 px targets in
+  charts and 44 px matrix cells on phones.
+
+### Compared with the approved prototype
+
+The browser suite measures 26 report components (title, metadata, verdict
+band, section links, block headings, findings, checks, data tables, host
+cells, tags, chart groups and charts, matrix, key and value lists,
+subheadings) in the prototype and the viewer, in both themes, and requires
+equal computed styles. Deliberate differences:
+
+| Prototype | Viewer | Why |
+|---|---|---|
+| ECharts charts, chart filters, auto-scaling | Static SVG bars with a data table; donut, pie, scatter and dumbbell charts as tables | Stage 8 must read fully without JavaScript; ECharts and filters are stage 9. |
+| Finding filters (severity, host) | Not yet | Stage 9 (progressive JavaScript). |
+| "Copy ID" button | The full ID shown as text | Copying needs JavaScript; the ID is selectable. |
+| Execution row "E-mail" (delivery status) | Omitted | Publication does not publish delivery status (stage 1 allow-list), so the viewer cannot know it. |
+| "Load per CPU" | CPU busy percent | The registry has no load-average or core-count field; nothing is inferred. |
+| Highest inode use only | Inode use for every mount | Every recorded value is shown. |
+| Hosts beyond 12 shown in full | Quiet hosts fold behind "Show N more hosts with an OK result" | Long reports stay scannable; anchors still land. |
+| Section highlight on fragment navigation | Highlight on the targeted row or measurement only | Highlighting a whole section hid where the link landed. |
+
+Screenshots: `design/sakura-reports/screenshots/stage-8/` (17 views, 23
+files, both themes, desktop and phone, with and without JavaScript); full
+pages of 12 reviewed reports in both themes from the CI job `browser`,
+artifact `viewer-screenshots`.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

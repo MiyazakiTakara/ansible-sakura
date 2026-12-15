@@ -1,7 +1,7 @@
 {
   "name": "sakura-reports-browser-tests",
   "private": true,
-  "description": "Browser tests of the Sakura Reports viewer (stage 7 report list): Playwright, axe-core, themes, no-JavaScript use, security and the approved prototype. Test-only; never installed on a server.",
+  "description": "Browser tests of the Sakura Reports viewer (stage 7 report list, stage 8 report page): Playwright, axe-core, themes, no-JavaScript use, security and the approved prototype. Test-only; never installed on a server.",
   "type": "module",
   "scripts": { "test": "node --test --test-concurrency=1 --test-reporter=spec" },
   "devDependencies": { "axe-core": "4.14.1", "playwright": "1.66.0" }

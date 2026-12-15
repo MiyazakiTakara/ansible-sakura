@@ -1,11 +1,12 @@
 """Development preview of the viewer, with test data only. Never for a server.
 
     <viewer venv python> -m tests_web.preview [--port 8474] [--reports fixtures|empty|many]
-                                               [--count 3000] [--damaged] [--broken-directory]
+                                               [--count 3000] [--scale] [--damaged] [--broken-directory]
 
 - Listens on 127.0.0.1 only, over HTTPS with a certificate made for this run
   (the browser will warn; it is a throw-away certificate).
-- Publishes the review fixtures (design/sakura-reports/fixtures/reports) into
+- Publishes the review fixtures (design/sakura-reports/fixtures/reports; with
+  ``--scale`` also the two 40-host reports in fixtures/scale) into
   a temporary directory through the real publication code; ``many`` adds
   copies until ``--count`` reports exist. ``--damaged`` adds one file that
   fails validation. ``--broken-directory`` makes the directory unsafe right
@@ -42,6 +43,7 @@ from sakura_reports_web.store import ReportStore  # noqa: E402
 from tests_web import reportgen  # noqa: E402
 
 FIXTURES = ROOT / "design" / "sakura-reports" / "fixtures" / "reports"
+SCALE = ROOT / "design" / "sakura-reports" / "fixtures" / "scale"
 
 
 def certificate(work):
@@ -66,6 +68,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--port", type=int, default=8474)
     parser.add_argument("--reports", choices=("fixtures", "empty", "many"), default="fixtures")
+    parser.add_argument("--scale", action="store_true", help="also publish the two 40-host scale reports")
     parser.add_argument("--count", type=int, default=3000)
     parser.add_argument("--damaged", action="store_true")
     parser.add_argument("--broken-directory", action="store_true")
@@ -78,7 +81,7 @@ def main(argv=None):
         published.mkdir(mode=0o750)
         os.chmod(published, 0o750)
         if args.reports == "fixtures":
-            for path in sorted(FIXTURES.glob("*.json")):
+            for path in sorted(FIXTURES.glob("*.json")) + (sorted(SCALE.glob("*.json")) if args.scale else []):
                 publish.publish_file(path, published)
         elif args.reports == "many":
             reportgen.publish_many(published, args.count)

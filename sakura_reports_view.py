@@ -499,6 +499,9 @@ def finding_groups(m):
                                 "recommendation": f["recommendation"], "items": []})["items"].append(f)
     ordered = sorted(groups.values(), key=lambda g: (LEVELS.index(g["severity"]), _tier(g["rule_id"]),
                                                      -len(g["items"])))
+    # A rule declared by a registered policy carries its own title in the saved assessment.
+    declared = {p.get("rule_id"): p.get("title") for p in (rules.policies_for(m["a"]) or {}).values()
+                if isinstance(p.get("rule_id"), str) and isinstance(p.get("title"), str) and p.get("title")}
     out = []
     for g in ordered:
         hosts = _unique(f.get("host") for f in g["items"])
@@ -507,7 +510,7 @@ def finding_groups(m):
             else f"{len(hosts)} hosts"
         c = "" if not files else ", ".join(map(check_name, files)) if len(files) <= 2 else f"{len(files)} checks"
         title = "Certificate expired" if g["rule_id"] == "tls.expiry" and g["severity"] == "critical" \
-            else RULE_TITLES.get(g["rule_id"], g["rule_id"])
+            else RULE_TITLES.get(g["rule_id"]) or declared.get(g["rule_id"]) or g["rule_id"]
         rows = []
         for f in g["items"]:
             phase = f.get("phase")
@@ -563,6 +566,34 @@ def table_fields(file, rows):
     return keys
 
 
+# Allow-listed adapter events (publication keeps only these fields), passed on
+# for the report view's dedicated renderers. Duplicates are ambiguous: none is kept.
+RECORD_KEYS = {
+    "health": ("root", "warning"),
+    "audit": ("kandydaci", "ubuntu_security", "symulacja_upgrade", "symulacja_nieaktualizowane", "hold",
+              "held_candidates", "restart"),
+    "package_delta": ("preview", "actual", "planned"),
+    "maintenance": ("reboot_required", "preview", "reboot_required_before", "rebooted", "reboot_seconds",
+                    "services_checked", "failed_before", "failed_after"),
+}
+
+
+def records(m, file, row):
+    out = {}
+    for kind, keys in RECORD_KEYS.items():
+        event = event_of(row, kind)
+        if event is not None:
+            out[kind] = {k: event.get(k) for k in keys}
+    if "health" in out:
+        policy = _policy_of(m, file, "root", row["run"].get("metric_contract_version"))
+        out["health"]["levels"] = _levels(policy)
+        out["health"]["severity"] = severity(policy, out["health"]["root"])
+    services = [x["status"] for _, x in row["events"] if x.get("type") == "service" and isinstance(x.get("status"), str)]
+    if services:
+        out["services"] = services
+    return out
+
+
 def check_block(m, c, long):
     file = c["file"]
     fs = [f for f in m["findings"] if f.get("check") == file and f.get("application_index") is None]
@@ -585,14 +616,21 @@ def check_block(m, c, long):
         for key, value in sorted(((e or {}).get("metrics") or {}).items()):
             spec = spec_for(file, key, version)
             if spec:
-                values[key] = {"label": spec["label"], "unit": spec["unit"], "value": value,
+                policy = _policy_of(m, file, key, version)
+                values[key] = {"label": spec["label"], "unit": spec["unit"], "kind": spec.get("kind"),
+                               "value": value, "levels": _levels(policy),
+                               "direction": (policy or {}).get("direction"), "severity": severity(policy, value),
                                "text": value_text(spec["unit"], value) if value is not None else fmt.NO_DATA}
+        kinds = [x.get("type") for _, x in r["events"]]
         rows.append({"host": r["host"], "label": row_label(r), "anchor": r["anchor"], "run_id": r["run"]["run_id"],
                      "repeated": r["repeated"], "ambiguous": r["ambiguous"],
                      "state": state["key"] if state else None, "measurement": r["measurement"],
                      "execution": r["exec"].get("execution") if r["exec"] else None,
                      "status": (e or {}).get("status"), "values": values,
-                     "withheld": (e or {}).get("withheld")})
+                     "withheld": (e or {}).get("withheld"), "records": records(m, file, r),
+                     "unreachable": "unreachable" in kinds,
+                     "failed": any(x.get("type") == "failure" and not x.get("ignored") for _, x in r["events"]),
+                     "not_run": bool(r["run"].get("not_run")), "note": r["run"].get("note") or ""})
     return {"file": file, "name": check_name(file), "anchor": check_anchor(file), "category": check_category(file),
             "registered": file in registry.CHECKS, "findings": len(fs), "worst": worst, "tally": tally(c),
             "problem": problem, "urgent": urgent, "open": urgent if long else problem,
