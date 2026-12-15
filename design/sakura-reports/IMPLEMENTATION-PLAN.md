@@ -597,6 +597,62 @@ Review fixes before merge (PR #49):
 - **Audit.** Refusals and cancellations are audited.
   `sakura-reports user audit --limit N` reads the log and nothing else.
 
+## Stage 5 as built: local sign-in and sessions
+
+The viewer can now start: `auth.methods = ["local"]` with a usable account
+database. Details are in `sakura_reports_web/README.md`, section "Sign-in and
+sessions (stage 5)".
+
+- **Server-side sessions.** The ID is 32 random bytes (`secrets`). The
+  `sessions` table stores only its SHA-256 digest. The cookie is
+  `__Host-sakura_session` with `Secure`, `HttpOnly`, `SameSite=Lax` and
+  `Path=/`, and no `Domain`. A new ID is issued at every sign-in, and an ID
+  the server did not issue is never adopted.
+- **Lifetime.** The defaults are 30 minutes idle and 12 hours in all,
+  configurable in `[sessions]` (`idle_minutes` 5 to 240, `max_hours` 1
+  to 24).
+- **Checked on every request.** Every protected request reads the session
+  and the account again: same ID, name and `session_epoch`, still enabled,
+  within both limits. A password change, disable, delete or delete-and-recreate
+  ends the session at its next request, with the notice "Your access has
+  changed".
+- **CSRF.**
+  - The sign-in form carries an HMAC of a `__Host-sakura_login` cookie, and
+    the sign-out form an HMAC of the session ID.
+  - `Sec-Fetch-Site` must be `same-origin`. An `Origin` other than `null`
+    must name an allowed HTTPS host. The body must be a small URL-encoded
+    form with no repeated or unknown fields.
+- **Open redirect.** `next` keeps only `/reports` or `/reports/<valid id>`,
+  both on the form and after sign-in. A deep link returns to its report.
+- **Brute force and Argon2id cost.**
+  - 5 failures for one name in 15 minutes pause that name for 5 minutes.
+  - 20 failures from one address in 15 minutes pause that address for 15
+    minutes.
+  - While paused, no password is checked. Keys are stored as digests.
+  - At most `auth.max_concurrent_hashes` (default 2) Argon2id runs at once.
+- **One message for a wrong password, an unknown account and a disabled
+  account.** Each costs one Argon2id verification.
+- **Sign-in log.** `login_events` records signed in, failed, rate limited,
+  busy, signed out, expired and revoked, with the client address. It records
+  no password, session ID or attempted unknown name.
+- **Reverse proxy.** `X-Forwarded-For` is read only from peers listed in
+  `proxy.trusted`, taking the right-most address that is not a proxy.
+- **Fail-closed.** If the account database is unsafe, missing, has a wrong
+  schema or raises an SQLite error, the response is 503 "Sign-in
+  unavailable", and the viewer does not start.
+- **Schema version 2.** A stage 4 database gains the three tables in one
+  transaction the first time it is opened for writing (the viewer's start
+  does this).
+- **Ready for stage 6.** Sessions carry a `method` (`local` or `oidc`) and a
+  `subject`. OIDC sign-in will create the same sessions. Until then, `oidc` in
+  `auth.methods` is refused, and the page shows no SSO button.
+- **Tests.** `tests_web/test_sessions.py` covers cookies, digests, fixation,
+  CSRF, cross-site posts, form parsing, the redirect target, identical
+  messages, throttling, the hash limit, idle and absolute expiry, revocation
+  (including a change during sign-in), the sign-in log, fail-closed cases,
+  migration, the proxy rules and the configuration. It also has concurrency
+  tests for parallel sign-ins and requests racing a password change.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

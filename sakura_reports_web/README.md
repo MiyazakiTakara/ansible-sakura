@@ -1,10 +1,9 @@
 # Sakura Reports web viewer (issue #41)
 
-A read-only, server-rendered viewer for published reports. **Stages 3 and 4:
-the skeleton and local accounts.** It is not installed by `install.sh`, not
-started by anything, and it **cannot start yet**: accounts exist from stage 4,
-but signing in arrives in stage 5, and the viewer refuses to run without a
-working sign-in method.
+A read-only, server-rendered viewer for published reports. **Stages 3 to 5:
+the skeleton, local accounts, and local sign-in with server-side sessions.**
+It is not installed by `install.sh` and not started by anything; stage 11
+adds the service and the HTTPS proxy. Keycloak sign-in (OIDC) is stage 6.
 
 ## Fail-closed rules
 
@@ -14,8 +13,12 @@ of these holds:
 - the configuration file is missing, not TOML, a link, writable by group or
   others, or has an unknown key, or any value has the wrong type (every TOML
   type is tested for every setting; none crashes the start);
-- `auth.methods` is missing or empty, or names a method that is not implemented.
-  There is no anonymous mode;
+- `auth.methods` is missing or empty, or names a method that is not implemented
+  (`oidc` until stage 6). There is no anonymous mode;
+- the account database in `data_dir` cannot be opened safely (see "Local
+  accounts");
+- a `[sessions]`, `[proxy]` or `auth.max_concurrent_hashes` value is out of
+  range;
 - `listen.host` is not a loopback address. Only the HTTPS proxy (stage 11)
   publishes the viewer;
 - `allowed_hosts` is empty, holds a wildcard anywhere, or holds anything but
@@ -46,6 +49,14 @@ port = 8470
 
 [auth]
 methods = ["local"]
+max_concurrent_hashes = 2               # Argon2id checks at once (64 MiB each)
+
+[sessions]
+idle_minutes = 30                       # 5 to 240
+max_hours = 12                          # 1 to 24, counted from sign-in
+
+[proxy]
+trusted = ["127.0.0.1"]                 # peers whose X-Forwarded-For is used
 
 [security]
 hsts = true
@@ -60,7 +71,9 @@ An authenticator that fails is treated as a signed-out visitor.
 |---|---|
 | `/reports/<id>` | Signed out: 303 to `/login?next=...`. Signed in: the report summary. Malformed or unknown ID: 404. Removed by retention: 410. File failed validation: 500 "Report cannot be shown". Publication directory failed its checks: 503 "Reports unavailable". |
 | `/reports` | Signed out: 303 to sign-in. Signed in: placeholder until the list (stage 7). |
-| `/login` | Sign-in page (placeholder until stages 4 to 6). `next` keeps only `/reports` or `/reports/<valid id>`. |
+| any page | Account database unusable: 503 "Sign-in unavailable", nothing else is served. |
+| `/login` | GET: the sign-in page (DESIGN.md section 6); a signed-in visitor goes straight to `next`. POST: local sign-in. `next` keeps only `/reports` or `/reports/<valid id>`. |
+| `/logout` | POST only, with the session's form token: ends the session on the server and clears the cookie. |
 | `/static/...` | Local CSS, IBM Plex fonts and the reviewed ECharts bundle, with their licences. No CDN. |
 | `/healthz` | `ok`, for the service manager. |
 
@@ -211,11 +224,11 @@ configuration or storage problem.
   `user audit [--limit N]` (1 to 1000, default 50) shows the newest entries.
   It opens the database read-only (`mode=ro`, `query_only`) and changes
   nothing.
-- **Ending sessions (prepared for stage 5).** Each account has a
+- **Ending sessions.** Each account has a
   `session_epoch`. A password change or a disable moves it forward, and a
-  delete removes the account; IDs are never reused. A session will record
-  `(user_id, session_epoch)` at sign-in, and `AccountStore.session_valid`
-  rejects it after any of these changes. Re-enabling an account does not
+  delete removes the account; IDs are never reused. A session records
+  `(user_id, session_epoch)` at sign-in and is rejected at its next request
+  after any of these changes (see "Sign-in and sessions"). Re-enabling an account does not
   revive old sessions. `AccountStore.verify` does the same Argon2 work for
   every failure (unknown account, disabled account, wrong password), so
   timing does not reveal which accounts exist. It reads the account row
@@ -223,6 +236,88 @@ configuration or storage problem.
   are unchanged and the account is still enabled. It returns exactly that ID
   and epoch, so a password change, disable, delete or re-creation made during
   verification fails the sign-in.
+
+## Sign-in and sessions (stage 5)
+
+Implemented in `sessions.py` (storage, throttling, the sign-in log),
+`auth.py` (the authenticator and client addresses) and `app.py` (the routes).
+
+- **Sign-in page.** As approved in DESIGN.md section 6 and the prototype:
+  wordmark, "Sign in", the notice, username and password, "Sign in with local
+  account", and the note that accounts are created with
+  `sakura-reports user add`. A deep link shows "Sign in to open report
+  <id>. You will go straight to it." and returns there after sign-in. The
+  Keycloak button arrives with stage 6. The page has no JavaScript.
+- **Messages.** A wrong password, an unknown account and a disabled account
+  give the same answer: "Sign-in failed. The username or password is
+  incorrect, or the account is disabled." Each costs one Argon2id
+  verification. Separate notices cover a pause after too many attempts, a
+  busy server, an expired form, a session ended by time, a session ended by
+  an account change, and signing out.
+- **Session IDs.** 32 random bytes from `secrets` (43 URL-safe characters),
+  new at every sign-in. Only the SHA-256 digest is stored, in the `sessions`
+  table. An ID the server did not issue is never adopted, so a planted cookie
+  cannot fix a session.
+- **Cookies.**
+  - `__Host-sakura_session=<id>; Path=/; Secure; HttpOnly; SameSite=Lax`,
+    with no `Domain` and no `Max-Age`, so the browser drops it when it
+    closes.
+  - `__Host-sakura_login` carries the sign-in form's CSRF secret and is
+    cleared after sign-in.
+  - The cookies are always `Secure`. The viewer is reached only through the
+    HTTPS proxy.
+- **Lifetime.** A session ends after `sessions.idle_minutes` without a
+  request (default 30) and at the latest `sessions.max_hours` after sign-in
+  (default 12). Activity is recorded at most every 30 seconds.
+- **Every protected request** reads the session and its account again. The
+  account must still exist with the same ID and name, be enabled, and have
+  the `session_epoch` recorded at sign-in. So `user passwd`, `user disable`
+  and `user delete` end the account's sessions at their next request, and
+  re-enabling does not revive them. If the account changes while its
+  password is being verified, no session is created.
+- **CSRF.**
+  - Sign-in and sign-out are POST forms. The sign-in form carries an HMAC of
+    the `__Host-sakura_login` cookie, and the sign-out form an HMAC of the
+    session ID.
+  - `Sec-Fetch-Site` must be `same-origin`. Browsers send `Origin: null`
+    here because of `Referrer-Policy: no-referrer`; any other `Origin` must
+    be `https://` plus an allowed host, with an optional port.
+  - The body must be `application/x-www-form-urlencoded`, at most 8 KiB,
+    UTF-8, with no repeated or unknown fields.
+- **Brute force.**
+  - 5 failures for one name within 15 minutes pause that name for 5 minutes.
+  - 20 failures from one client address within 15 minutes pause that
+    address for 15 minutes.
+  - While paused, no password is checked. Names and addresses are stored
+    only as digests in `login_throttle`.
+  - At most `auth.max_concurrent_hashes` (default 2, range 1 to 8) Argon2id
+    verifications run at once. A sign-in that waits more than 10 seconds is
+    answered "busy".
+- **Sign-in log.** `login_events` holds the time, the method, the account
+  name (or "(unknown account)") and the client address for signed in,
+  failed, rate limited, busy, signed out, expired and revoked. It never holds
+  a password, session ID, digest or attempted unknown name. Entries older
+  than 180 days are removed.
+- **Reverse proxy.**
+  - The client address is the TCP peer.
+  - `X-Forwarded-For` is used only when the peer is listed in
+    `proxy.trusted` (exact addresses, no networks). Then the right-most
+    address that is not itself a trusted proxy is taken.
+  - A malformed header, or one with more than 32 entries, is ignored.
+  - IPv4-mapped IPv6 addresses count as IPv4.
+- **Fail-closed.** If the data directory or the database fails its checks,
+  the schema differs, or SQLite raises an error, every page answers 503
+  "Sign-in unavailable", sign-in is refused and nothing is served. At start,
+  the same problems stop the viewer.
+- **Schema version 2.** It adds `sessions`, `login_events` and
+  `login_throttle`. A stage 4 database gains them in one transaction the
+  first time it is opened for writing: when the viewer starts, or by any
+  `sakura-reports user` command that changes accounts. Until then, the
+  read-only `user list` and `user audit` refuse it.
+- **Stage 6.** Sessions already carry `method` (`local` or `oidc`) and
+  `subject`, and the authenticator interface does not change. OIDC sign-in
+  will create the same kind of session. An `oidc` session is refused until
+  stage 6 adds its checks.
 
 ## Environment and dependencies
 

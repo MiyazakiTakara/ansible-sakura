@@ -24,11 +24,15 @@ Schema check
     and views are exactly the ones this version creates (their stored SQL is
     compared), not merely when ``schema_version`` matches.
 
-Sessions (prepared for stage 5)
-    Every account has a ``session_epoch``. Changing the password, disabling
-    and deleting the account each move it forward (deleting removes the row,
-    and IDs are never reused), so a session that recorded ``(user_id,
-    epoch)`` at sign-in is no longer valid: see ``session_valid``.
+Sessions (stage 5)
+    Every account has a ``session_epoch``. Changing the password and
+    disabling the account move it forward; deleting removes the row (IDs are
+    never reused, and the session's ``user_id`` becomes NULL). Every request
+    compares the session with the account row, so these changes end the
+    account's sessions at once. Schema version 2 adds the ``sessions``,
+    ``login_events`` and ``login_throttle`` tables (see ``sessions.py``); a
+    version 1 database gains them, in one transaction, the first time it is
+    opened for writing.
     ``verify`` returns the exact account row it checked the password against
     (ID, hash and epoch, read again after Argon2id), so a change made while
     the hash was being computed fails the sign-in instead of passing it.
@@ -57,7 +61,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 
 DB_NAME = "accounts.sqlite3"
 AUXILIARY = ("-wal", "-shm", "-journal")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 USERNAME = re.compile(r"[a-z][a-z0-9._-]{0,63}")
 MIN_PASSWORD, MAX_PASSWORD = 8, 1024
 ACTIONS = frozenset(("add", "passwd", "disable", "enable", "delete", "command"))
@@ -95,10 +99,50 @@ def _normalise(text):
     return " ".join(text.split())
 
 
-# What sqlite_master must hold, apart from SQLite's own automatic indexes.
-EXPECTED_OBJECTS = {("table", name): _normalise(sql) for name, sql in (
-    (re.search(r"CREATE TABLE (\w+)", sql).group(1), sql) for sql in SCHEMA)}
-EXPECTED_OBJECTS[("table", "sqlite_sequence")] = "CREATE TABLE sqlite_sequence(name,seq)"
+# Version 2 (stage 5): server-side sessions, the sign-in log and sign-in throttling.
+# Session IDs and throttle keys are stored only as SHA-256 digests.
+SCHEMA_V2 = (
+    """CREATE TABLE sessions (
+        id_hash TEXT PRIMARY KEY NOT NULL CHECK (length(id_hash) = 64),
+        method TEXT NOT NULL CHECK (method IN ('local', 'oidc')),
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        subject TEXT NOT NULL,
+        session_epoch INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    ) STRICT""",
+    """CREATE INDEX sessions_user ON sessions (user_id)""",
+    """CREATE TABLE login_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        method TEXT NOT NULL CHECK (method IN ('local', 'oidc')),
+        account TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('signed_in', 'failed', 'rate_limited', 'busy', 'signed_out',
+                                                 'expired', 'revoked')),
+        client TEXT NOT NULL
+    ) STRICT""",
+    """CREATE TABLE login_throttle (
+        key TEXT PRIMARY KEY NOT NULL CHECK (length(key) = 64),
+        failures INTEGER NOT NULL,
+        window_start INTEGER NOT NULL,
+        locked_until INTEGER NOT NULL
+    ) STRICT""",
+)
+
+
+def _expected(statements):
+    out = {}
+    for sql in statements:
+        kind, name = re.search(r"CREATE (TABLE|INDEX) (\w+)", sql).groups()
+        out[(kind.lower(), name)] = _normalise(sql)
+    out[("table", "sqlite_sequence")] = "CREATE TABLE sqlite_sequence(name,seq)"
+    return out
+
+
+# What sqlite_master must hold for each version, apart from SQLite's automatic indexes.
+EXPECTED_V1 = _expected(SCHEMA)
+EXPECTED_OBJECTS = _expected(SCHEMA + SCHEMA_V2)
 
 
 class AccountError(Exception):
@@ -353,21 +397,31 @@ class AccountStore:
         with self.transaction():
             objects = self._objects()
             if not objects:
-                for statement in SCHEMA:
+                for statement in SCHEMA + SCHEMA_V2:
                     c.execute(statement)
                 c.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
                 return
+            if objects == EXPECTED_V1 and self._version() == "1":
+                # Stage 4 database: add the stage 5 tables in the same transaction.
+                for statement in SCHEMA_V2:
+                    c.execute(statement)
+                c.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
+                objects = self._objects()
         self._check_schema(objects)
+
+    def _version(self):
+        try:
+            row = self.connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+        except sqlite3.Error:
+            return None
+        return row[0] if row else None
 
     def _check_schema(self, objects):
         if ("table", "meta") not in objects:
             raise UnsafeStorage("the account database has an unknown layout")
-        try:
-            row = self.connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-        except sqlite3.Error:
-            row = None
-        if row is None or row[0] != str(SCHEMA_VERSION):
-            raise UnsafeStorage("the account database has an unsupported schema version")
+        if self._version() != str(SCHEMA_VERSION):
+            raise UnsafeStorage("the account database has an unsupported schema version; a command that "
+                                "changes accounts updates a stage 4 database")
         if objects != EXPECTED_OBJECTS:
             raise UnsafeStorage("the account database structure differs from this version's schema")
         if self.connection.execute("SELECT count(*) FROM meta").fetchone()[0] != 1:

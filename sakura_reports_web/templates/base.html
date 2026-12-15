@@ -10,14 +10,22 @@
 <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
+{% block body %}
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
-  <a class="brand" href="/reports">Sakura Reports</a>
-  {% if principal %}<p class="who">Signed in as <span>{{ principal.name }}</span></p>{% endif %}
+  <a class="wordmark" href="/reports"><b>Sakura</b> Reports</a>
+  {% if principal %}
+  <form class="who" method="post" action="/logout">
+    <span>Signed in as <strong>{{ principal.name }}</strong></span>
+    {% if principal.form_token %}<input type="hidden" name="csrf" value="{{ principal.form_token }}">
+    <button class="btn btn-quiet" type="submit">Sign out</button>{% endif %}
+  </form>
+  {% endif %}
 </header>
 <main id="main" tabindex="-1">
 {% block main %}{% endblock %}
 </main>
 <footer class="foot"><p>Sakura Reports {{ version }}. Read-only view of published reports.</p></footer>
+{% endblock %}
 </body>
 </html>

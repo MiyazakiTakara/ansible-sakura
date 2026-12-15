@@ -1,5 +1,6 @@
 """Stage 4 (issue #41): local accounts and the ``sakura-reports`` CLI. Viewer venv only."""
 import contextlib
+import dataclasses
 import io
 import os
 from pathlib import Path
@@ -525,15 +526,13 @@ class CommandWrapperTests(DataDir):
         self.assertIn("alice", result.stdout)
 
 
-class StillClosedTests(DataDir):
-    def test_the_viewer_still_refuses_to_start(self):
+class StageFiveStartTests(DataDir):
+    def test_local_sign_in_starts_on_a_safe_database_and_oidc_still_refuses(self):
         self.add()
         config = cfg.load(self.config)
+        self.assertIsInstance(auth.from_config(config), auth.SessionAuthenticator)
         with self.assertRaises(auth.NotAvailable):
-            auth.from_config(config)
-        with mock.patch("sys.stderr"), mock.patch("uvicorn.run") as run:
-            self.assertEqual(launcher.main(["--config", str(self.config)]), 2)
-        run.assert_not_called()
+            auth.from_config(dataclasses.replace(config, auth_methods=("local", "oidc")))
 
 
 if __name__ == "__main__":

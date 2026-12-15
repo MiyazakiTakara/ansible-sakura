@@ -58,6 +58,13 @@ class Signed:
             return None
         return Principal("reviewer <b>", "local")
 
+    def sign_in(self, request, username, password):
+        from sakura_reports_web.sessions import SignIn
+        return SignIn("failed")
+
+    def sign_out(self, request):
+        pass
+
 
 class Published(unittest.TestCase):
     """A temporary publication directory filled by the real publication module."""
@@ -143,10 +150,14 @@ class FailClosedTests(Published):
             with self.subTest(authenticator), self.assertRaises(FailClosed):
                 create_app(self.config(), authenticator, self.store)
 
-    def test_no_sign_in_method_is_available_yet(self):
-        for methods in (("local",), ("oidc",), ("local", "oidc")):
+    def test_oidc_is_not_available_yet(self):
+        for methods in (("oidc",), ("local", "oidc")):
             with self.subTest(methods), self.assertRaises(auth.NotAvailable):
                 auth.from_config(self.config(auth_methods=methods))
+
+    def test_local_sign_in_needs_a_usable_account_database(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(auth.Unavailable):
+            auth.from_config(self.config(auth_methods=("local",), data_dir=Path(tmp) / "missing"))
 
     def test_the_launcher_refuses_to_start(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,7 +168,8 @@ class FailClosedTests(Published):
             os.chmod(path, 0o600)
             with self.assertRaises(UnsafeDirectory):  # this (test) account is the publishing account
                 create_from_config(path)
-            with mock.patch.object(store_module, "check_directory"), self.assertRaises(auth.NotAvailable):
+            # The data directory in VALID_CONFIG does not exist here: no accounts, no start.
+            with mock.patch.object(store_module, "check_directory"), self.assertRaises(auth.Unavailable):
                 create_from_config(path)
             with mock.patch("sys.stderr") as err:
                 self.assertEqual(launcher.main(["--config", str(path)]), 2)
@@ -369,7 +381,7 @@ class AppTests(Published):
         for route in app.routes:
             if getattr(route, "path", "").startswith("/static"):
                 continue
-            self.assertIn(route.path, ("/healthz", "/", "/login", "/reports", "/reports/{report_id}"))
+            self.assertIn(route.path, ("/healthz", "/", "/login", "/logout", "/reports", "/reports/{report_id}"))
         for path in ("/healthz", "/", "/login", "/reports", "/reports/" + GOOD):
             response = client.get(path)
             self.assertNotIn("json", response.headers.get("content-type", ""))
@@ -398,10 +410,13 @@ class AppTests(Published):
                             ("/reports/" + GOOD + "?x=1", "/reports"), ("javascript:alert(1)", "/reports")):
             with self.subTest(given):
                 self.assertEqual(auth.safe_next(given), kept)
-                response = client.get("/login", params={"next": given})
+                response = client.get("/login", params={"next": given}, headers={"x-test-signed-out": "1"})
                 self.assertEqual(response.status_code, 200)
-                self.assertIn("<code>" + kept + "</code>", response.text)
+                self.assertIn('name="next" value="' + kept + '"', response.text)
                 self.assert_headers(response)
+                # Already signed in: straight to the target, never anywhere else.
+                response = client.get("/login", params={"next": given}, follow_redirects=False)
+                self.assertEqual((response.status_code, response.headers["location"]), (303, kept))
 
     def test_templates_escape_everything(self):
         response = self.client().get("/reports/" + GOOD)

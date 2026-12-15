@@ -1,16 +1,26 @@
-"""Sakura Reports viewer: the FastAPI application (issue #41, stage 3 skeleton).
+"""Sakura Reports viewer: the FastAPI application (issue #41, stages 3 and 5).
 
 Server-rendered HTML only (Jinja2, autoescaped). No route returns report JSON;
 the OpenAPI schema and the interactive docs are switched off. Every report
 route requires a signed-in principal, and the factory refuses to build an
 application without an authenticator.
+
+Sign-in and sign-out (stage 5) are form posts protected three ways: the
+``Origin`` (or ``Sec-Fetch-Site``) must be this site, the form must carry a
+token bound to a ``__Host-`` cookie (sign-in) or to the session (sign-out), and
+the body is a small URL-encoded form parsed here, with a size limit and no
+repeated fields (see ``same_site`` for the headers). A successful sign-in always issues a new session cookie.
 """
+import hmac
 import logging
+import re
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import StrictUndefined
@@ -19,7 +29,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import sakura_reports_view as view
 from . import __version__
-from .auth import login_url, safe_next
+from .auth import LOGIN_COOKIE, SESSION_COOKIE, login_url, safe_next
+from .sessions import Unavailable, form_token, new_token, valid_token
 from .security import SecurityHeaders, json_script
 from .store import INVALID, MISSING, OK, REMOVED, UNAVAILABLE, ReportStore, valid_id
 
@@ -37,11 +48,36 @@ PAGES = {
                                     "shown. The stored report on the controller is unchanged. Ask the "
                                     "administrator to publish it again."),
 }
+SIGN_IN_UNAVAILABLE = ("Sign-in unavailable", "Accounts and sessions cannot be checked safely right now, "
+                                              "so nothing is shown. Try again later, and tell the "
+                                              "administrator if it keeps happening.")
+FORBIDDEN = ("Request refused", "This form did not come from this site, or it has expired. Open the page again "
+                                "and repeat the action.")
+# Sign-in messages (DESIGN.md section 6). One message for a wrong password, an
+# unknown account and a disabled account.
+LOGIN_NOTICES = {
+    "invalid": ("err", "Sign-in failed", "The username or password is incorrect, or the account is disabled. "
+                                         "Check the details and try again."),
+    "rate_limited": ("warn", "Too many sign-in attempts", "Sign-in is paused for a few minutes. Wait, then try "
+                                                          "again."),
+    "busy": ("warn", "Sign-in is busy", "Too many sign-ins are being checked right now. Wait a moment, then try "
+                                        "again."),
+    "form": ("info", "The sign-in form expired", "Enter your details again to sign in."),
+    "expired": ("info", "Your session has ended", "Sessions end after a period of inactivity or when access "
+                                                  "changes. Sign in again to continue."),
+    "signed_out": ("info", "You have signed out", "Your session has ended on this device."),
+    "revoked": ("info", "Your access has changed", "Your session was ended because the account was disabled, "
+                                                   "deleted or its password was changed."),
+}
+MAX_FORM_BYTES = 8 * 1024
+COOKIE_FLAGS = "Path=/; Secure; HttpOnly; SameSite=Lax"
+
 GENERIC = {
     400: ("Bad request", "The request could not be understood."),
     404: ("Page not found", "There is no page at this address. Open the report list."),
     405: ("Method not allowed", "This page does not accept that kind of request."),
     503: PAGES[503],
+    403: FORBIDDEN,
     500: ("Something went wrong", "The page could not be produced. Try again, and tell the administrator "
                                   "if it keeps happening."),
 }
@@ -82,12 +118,74 @@ def create_app(config, authenticator, store=None):
         title, text = texts.get(status, GENERIC.get(status, GENERIC[500]))
         return page(request, "error.html", status, title=title, text=text, code=status, principal=principal)
 
+    signing = callable(getattr(authenticator, "sign_in", None))
+    hosts = frozenset(config.allowed_hosts)
+
     def principal_of(request):
+        """The principal, or None. Raises Unavailable when sessions cannot be checked (fail-closed)."""
         try:
             return authenticator.authenticate(request)
+        except Unavailable:
+            raise
         except Exception:  # an authenticator failure is a sign-out, never an open door
             LOG.warning("Authenticator failed; request treated as signed out")
             return None
+
+    def unavailable(request):
+        title, text = SIGN_IN_UNAVAILABLE
+        return page(request, "error.html", 503, title=title, text=text, code=503, principal=None)
+
+    def to_login(request, path):
+        """Signed out: to sign-in, saying why a session ended, and drop a cookie that no longer works."""
+        response = RedirectResponse(login_url(path, getattr(request.state, "session_end", None)), status_code=303)
+        if SESSION_COOKIE in request.cookies:
+            clear(response, SESSION_COOKIE)
+        return response
+
+    def protected(request, render):
+        try:
+            principal = principal_of(request)
+        except Unavailable:
+            LOG.error("Account database unavailable; request refused")
+            return unavailable(request)
+        if principal is None:
+            return to_login(request, request.url.path)
+        return render(principal)
+
+    def same_site(request):
+        """A form post from a page of this site.
+
+        Browsers send ``Sec-Fetch-Site``; it must say same-origin. ``Origin``
+        is ``null`` for these posts because of ``Referrer-Policy: no-referrer``;
+        any other value must name an allowed HTTPS host. Without
+        ``Sec-Fetch-Site`` the ``Origin`` decides, and ``null`` is refused. The
+        form token is checked as well, whatever these headers say.
+        """
+        origin = request.headers.get("origin")
+        fetch_site = request.headers.get("sec-fetch-site")
+        if origin is not None and origin != "null" and not same_origin(origin, hosts):
+            return False
+        if fetch_site is not None:
+            return fetch_site == "same-origin"
+        return origin != "null"
+
+    async def form(request, fields):
+        """The posted form as {name: value}, or None when it is not a small, plain, well-formed form."""
+        if request.headers.get("content-type", "").split(";")[0].strip() != "application/x-www-form-urlencoded":
+            return None
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_FORM_BYTES:
+                return None
+        try:
+            parsed = parse_qs(body.decode("ascii"), keep_blank_values=True, strict_parsing=True,
+                              max_num_fields=len(fields), encoding="utf-8", errors="strict")
+        except (UnicodeDecodeError, ValueError):
+            return None
+        if set(parsed) - set(fields) or any(len(v) != 1 for v in parsed.values()):
+            return None
+        return {name: parsed.get(name, [""])[0] for name in fields}
 
     @app.get("/healthz", include_in_schema=False)
     def healthz():
@@ -97,23 +195,93 @@ def create_app(config, authenticator, store=None):
     def root():
         return RedirectResponse("/reports", status_code=303)
 
+    def login_page(request, next_path, notice=None, status=200, username="", missing=()):
+        cookie = request.cookies.get(LOGIN_COOKIE)
+        fresh = not valid_token(cookie)
+        cookie = new_token() if fresh else cookie
+        report_id = next_path.split("/")[2] if next_path.startswith("/reports/") else None
+        response = page(request, "login.html", status, next=next_path, report_id=report_id,
+                        notice=LOGIN_NOTICES.get(notice), csrf=form_token(cookie, b"login form"),
+                        signing=signing, username=username, missing=missing)
+        if fresh:
+            response.headers.append("set-cookie", f"{LOGIN_COOKIE}={cookie}; {COOKIE_FLAGS}")
+        return response
+
     @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
-    def login(request: Request, next: str = "/reports"):
-        return page(request, "login.html", next=safe_next(next), methods=config.auth_methods)
+    def login(request: Request, next: str = "/reports", error: str = ""):
+        next_path = safe_next(next)
+        try:
+            if principal_of(request) is not None:
+                return RedirectResponse(next_path, status_code=303)
+        except Unavailable:
+            return unavailable(request)
+        return login_page(request, next_path, error if error in LOGIN_NOTICES else None)
+
+    @app.post("/login", include_in_schema=False)
+    async def login_post(request: Request):
+        if not signing:
+            return error_page(request, 405)
+        if not same_site(request):
+            return error_page(request, 403)
+        posted = await form(request, ("username", "password", "csrf", "next"))
+        if posted is None:
+            return error_page(request, 400)
+        next_path = safe_next(posted["next"])
+        cookie = request.cookies.get(LOGIN_COOKIE)
+        if not valid_token(cookie) or not hmac.compare_digest(posted["csrf"], form_token(cookie, b"login form")):
+            return RedirectResponse(login_url(next_path, "form"), status_code=303)
+        username = posted["username"].strip().lower()
+        missing = tuple(name for name in ("username", "password") if not (username if name == "username"
+                                                                          else posted["password"]))
+        if missing:
+            return login_page(request, next_path, status=400, username=username, missing=missing)
+        try:
+            result = await run_in_threadpool(authenticator.sign_in, request, username, posted["password"])
+        except Unavailable:
+            LOG.error("Account database unavailable; sign-in refused")
+            return unavailable(request)
+        if result.outcome != "signed_in":
+            notice = {"failed": "invalid"}.get(result.outcome, result.outcome)
+            return RedirectResponse(login_url(next_path, notice), status_code=303)
+        response = RedirectResponse(next_path, status_code=303)
+        # A new ID at every sign-in; whatever cookie came with the request is replaced.
+        response.headers.append("set-cookie", f"{SESSION_COOKIE}={result.token}; {COOKIE_FLAGS}")
+        clear(response, LOGIN_COOKIE)
+        return response
+
+    @app.post("/logout", include_in_schema=False)
+    async def logout(request: Request):
+        if not signing:
+            return error_page(request, 405)
+        if not same_site(request):
+            return error_page(request, 403)
+        posted = await form(request, ("csrf",))
+        try:
+            principal = await run_in_threadpool(principal_of, request)
+        except Unavailable:
+            return unavailable(request)
+        if principal is None:
+            return to_login(request, "/reports")
+        if posted is None or not hmac.compare_digest(posted["csrf"], principal.form_token):
+            return error_page(request, 403, principal=principal)
+        try:
+            await run_in_threadpool(authenticator.sign_out, request)
+        except Unavailable:
+            return unavailable(request)
+        response = RedirectResponse(login_url("/reports", "signed_out"), status_code=303)
+        clear(response, SESSION_COOKIE)
+        return response
 
     @app.get("/reports", response_class=HTMLResponse, include_in_schema=False)
     def reports(request: Request):
-        principal = principal_of(request)
-        if principal is None:
-            return RedirectResponse(login_url("/reports"), status_code=303)
-        return page(request, "reports.html", principal=principal)
+        return protected(request, lambda principal: page(request, "reports.html", principal=principal))
 
     @app.get("/reports/{report_id}", response_class=HTMLResponse, include_in_schema=False)
     def report(request: Request, report_id: str):
         # Authentication first: a signed-out visitor learns nothing about which IDs exist.
-        principal = principal_of(request)
-        if principal is None:
-            return RedirectResponse(login_url(request.url.path), status_code=303)
+        return protected(request, lambda principal: show_report(request, report_id, principal))
+
+    def show_report(request, report_id, principal):
         if not valid_id(report_id):
             return error_page(request, 404, PAGES, principal)
         state, projection = store.get(report_id)
@@ -151,6 +319,19 @@ def create_app(config, authenticator, store=None):
     return app
 
 
+ORIGIN = re.compile(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?")
+
+
+def same_origin(origin, hosts):
+    """An HTTPS origin naming an allowed host (the proxy may use a port other than 443)."""
+    match = ORIGIN.fullmatch(origin)
+    return bool(match) and match.group(1) in hosts and (match.group(2) is None or 0 < int(match.group(2)) < 65536)
+
+
+def clear(response, name):
+    response.headers.append("set-cookie", f"{name}=; Max-Age=0; {COOKIE_FLAGS}")
+
+
 def create_from_config(path=None):
     """ASGI factory used by the launcher. Fail-closed on every configuration problem."""
     from .auth import from_config
@@ -158,5 +339,5 @@ def create_from_config(path=None):
     config = load(path)
     owner, group = account_ids(config)
     store = ReportStore(config.publication_dir, owner, group)
-    authenticator = from_config(config)  # raises until a sign-in method exists
-    return create_app(config, authenticator, store)  # pragma: no cover
+    authenticator = from_config(config)  # raises NotAvailable or Unavailable: fail-closed
+    return create_app(config, authenticator, store)

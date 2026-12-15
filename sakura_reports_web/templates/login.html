@@ -1,9 +1,44 @@
 {% extends "base.html" %}
 {% block title %}Sign in{% endblock %}
-{% block main %}
-<section class="panel notice">
-  <h1>Sign in</h1>
-  <p>Reports are shown only to signed-in users. No sign-in method is available in this version, so no report can be opened yet.</p>
-  <p class="meta">After sign-in you will return to <code>{{ next }}</code>.</p>
-</section>
+{% block body %}
+<main class="login-shell" id="main">
+  <div class="panel login">
+    <span class="wordmark"><b>Sakura</b> Reports</span>
+    <h1>Sign in</h1>
+    <p class="lede">Read-only access to reports saved by Sakura Ansible.</p>
+    {% if notice %}
+    <div class="notice notice-{{ notice[0] }}" role="{{ 'status' if notice[0] == 'info' else 'alert' }}">
+      {% if notice[0] == 'err' %}<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      {% elif notice[0] == 'warn' %}<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 2.2l6.3 11.3H1.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 6.5v3.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1" fill="currentColor"/></svg>
+      {% else %}<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 7.3v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="4.9" r="1" fill="currentColor"/></svg>{% endif %}
+      <div><strong>{{ notice[1] }}</strong><p>{{ notice[2] }}</p></div>
+    </div>
+    {% elif report_id %}
+    <div class="notice notice-info" role="status">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <div><p>Sign in to open report <span class="mono">{{ report_id }}</span>. You will go straight to it.</p></div>
+    </div>
+    {% endif %}
+    {% if signing %}
+    <form method="post" action="/login" novalidate>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="field">
+        <label for="u">Username</label>
+        <input class="input input-lg" id="u" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required{% if 'username' in missing %} aria-invalid="true" aria-describedby="u-err" autofocus{% elif not missing %} autofocus{% endif %}>
+        {% if 'username' in missing %}<span class="hint flag" id="u-err">Enter your username.</span>{% endif %}
+      </div>
+      <div class="field">
+        <label for="p">Password</label>
+        <input class="input input-lg" id="p" name="password" type="password" autocomplete="current-password" required{% if 'password' in missing %} aria-invalid="true" aria-describedby="p-err"{% if 'username' not in missing %} autofocus{% endif %}{% endif %}>
+        {% if 'password' in missing %}<span class="hint flag" id="p-err">Enter your password.</span>{% endif %}
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Sign in with local account</button>
+    </form>
+    <p class="login-foot">There is no self-registration. Local accounts are created by the server administrator with <code>sakura-reports user add</code>.</p>
+    {% else %}
+    <p>No sign-in method is available in this version.</p>
+    {% endif %}
+  </div>
+</main>
 {% endblock %}
