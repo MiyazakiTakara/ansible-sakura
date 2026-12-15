@@ -1,0 +1,29 @@
+/* Sakura Reports viewer: page shell. Tokens come from tokens.css (DESIGN.md section 5). */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 var(--t-md)/1.5 var(--font-sans); }
+a { color: var(--accent); }
+a:focus-visible, main:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+code { font-family: var(--font-mono); font-size: 0.95em; }
+.skip { position: absolute; left: var(--s2); top: -100px; padding: var(--s2) var(--s3); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-s); }
+.skip:focus { top: var(--s2); }
+.bar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; justify-content: space-between;
+  max-width: var(--page-max); margin: 0 auto; padding: var(--s4) var(--s5); }
+.brand { font-weight: 600; color: var(--ink); text-decoration: none; }
+.who { margin: 0; color: var(--ink-2); font-size: var(--t-sm); }
+.who span { color: var(--ink); }
+main { display: block; max-width: var(--page-max); margin: 0 auto; padding: 0 var(--s5) var(--s7); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m);
+  padding: var(--s5); }
+.notice { max-width: var(--measure); }
+h1 { font-size: var(--t-xl); font-weight: 600; line-height: 1.25; margin: 0 0 var(--s3); overflow-wrap: anywhere; }
+.meta, .code { color: var(--ink-2); font-size: var(--t-sm); margin: 0 0 var(--s2); overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--s3);
+  margin: var(--s4) 0; }
+.facts div { border-top: 1px solid var(--line); padding-top: var(--s2); }
+.facts dt { color: var(--ink-2); font-size: var(--t-xs); }
+.facts dd { margin: 0; font-weight: 500; }
+.foot { max-width: var(--page-max); margin: 0 auto; padding: var(--s4) var(--s5); color: var(--ink-2);
+  font-size: var(--t-xs); }
+@media (max-width: 480px) { .bar, main, .foot { padding-left: var(--s4); padding-right: var(--s4); } }
+@media print { .skip, .bar, .foot { display: none; } .panel { border: 0; } }

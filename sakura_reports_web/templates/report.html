@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ model.title }}{% endblock %}
+{% block main %}
+<article class="panel">
+  <p class="meta">{{ model.kind }}, finished {{ finished.full }} (Europe/Warsaw). Report ID <code>{{ report_id }}</code></p>
+  <h1>{{ model.title }}</h1>
+  {% if model.stored_title %}<p class="meta">Stored as <code>{{ model.stored_title }}</code></p>{% endif %}
+  <dl class="facts">
+    <div><dt>Report status</dt><dd>{{ STATUS[model.verdict.status] }}</dd></div>
+    <div><dt>Highest finding</dt><dd>{{ LEVEL_LABEL[model.verdict.highest] }}</dd></div>
+    <div><dt>Findings</dt><dd>{{ model.verdict.total if model.assessed else "Not assessed" }}</dd></div>
+    <div><dt>Hosts</dt><dd>{{ model.hosts | length }}</dd></div>
+    <div><dt>Checks</dt><dd>{{ model.checks }}</dd></div>
+  </dl>
+  <p>This page shows the report summary only. The full report view is not built yet.</p>
+</article>
+{{ json_script({"report_id": report_id, "highest": model.verdict.highest}, "report-meta") }}
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}
+<section class="panel notice">
+  <p class="code">Error {{ code }}</p>
+  <h1>{{ title }}</h1>
+  <p>{{ text }}</p>
+  <p><a href="/reports">Open the report list</a></p>
+</section>
+{% endblock %}

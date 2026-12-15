@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>{% block title %}Sakura Reports{% endblock %} - Sakura Reports</title>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/reports">Sakura Reports</a>
+  {% if principal %}<p class="who">Signed in as <span>{{ principal.name }}</span></p>{% endif %}
+</header>
+<main id="main" tabindex="-1">
+{% block main %}{% endblock %}
+</main>
+<footer class="foot"><p>Sakura Reports {{ version }}. Read-only view of published reports.</p></footer>
+</body>
+</html>
