@@ -7,8 +7,10 @@
 """
 import hashlib
 import importlib.metadata
+import grp
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
@@ -33,6 +35,8 @@ FIXTURES = sorted((ROOT / "design" / "sakura-reports" / "fixtures" / "reports").
 GOOD = "20261214T054005-550c618a9261"
 VALID_CONFIG = """
 publication_dir = "/srv/published"
+publication_owner = "sakura"
+publication_group = "sakura-reports"
 allowed_hosts = ["testserver"]
 
 [auth]
@@ -65,7 +69,8 @@ class Published(unittest.TestCase):
         os.chmod(cls.dir, 0o750)
         for path in FIXTURES:
             assert publish.publish_file(path, cls.dir) == "published"
-        cls.store = ReportStore(cls.dir, require_read_only=False)
+        cls.owner, cls.group = os.getuid(), os.stat(cls.dir).st_gid
+        cls.store = ReportStore(cls.dir, cls.owner, cls.group, strict=False)
 
     @classmethod
     def tearDownClass(cls):
@@ -83,8 +88,10 @@ class Published(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_a_valid_configuration(self):
         c = cfg.parse(VALID_CONFIG)
-        self.assertEqual((str(c.publication_dir), c.allowed_hosts, c.host, c.port, c.auth_methods, c.hsts),
-                         ("/srv/published", ("testserver",), "127.0.0.1", 8470, ("local",), False))
+        self.assertEqual((str(c.publication_dir), c.allowed_hosts, c.host, c.port, c.auth_methods, c.hsts,
+                          c.publication_owner, c.publication_group),
+                         ("/srv/published", ("testserver",), "127.0.0.1", 8470, ("local",), False, "sakura",
+                          "sakura-reports"))
 
     def test_fail_closed_on_every_unsafe_or_unknown_setting(self):
         cases = {
@@ -143,9 +150,11 @@ class FailClosedTests(Published):
     def test_the_launcher_refuses_to_start(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.toml"
-            path.write_text(VALID_CONFIG.replace("/srv/published", str(self.dir)))
+            path.write_text(VALID_CONFIG.replace("/srv/published", str(self.dir))
+                            .replace('"sakura"', '"%s"' % pwd.getpwuid(self.owner).pw_name)
+                            .replace('"sakura-reports"', '"%s"' % grp.getgrgid(self.group).gr_name))
             os.chmod(path, 0o600)
-            with self.assertRaises(UnsafeDirectory):  # writable by this (test) account
+            with self.assertRaises(UnsafeDirectory):  # this (test) account is the publishing account
                 create_from_config(path)
             with mock.patch.object(store_module, "check_directory"), self.assertRaises(auth.NotAvailable):
                 create_from_config(path)
@@ -246,15 +255,15 @@ class StoreTests(Published):
             open_dir.mkdir()
             os.chmod(open_dir, 0o777)
             with self.assertRaises(UnsafeDirectory):
-                ReportStore(open_dir, require_read_only=False)
+                ReportStore(open_dir, self.owner, os.stat(open_dir).st_gid, strict=False)
             link = Path(tmp) / "link"
             link.symlink_to(self.dir)
             with self.assertRaises(UnsafeDirectory):
-                ReportStore(link, require_read_only=False)
+                ReportStore(link, self.owner, self.group, strict=False)
             with self.assertRaises(UnsafeDirectory):
-                ReportStore(self.dir)  # the viewer may not write where reports are published
+                ReportStore(self.dir, self.owner, self.group)  # the viewer may not be the publisher
             with self.assertRaises(UnsafeDirectory):
-                ReportStore("relative/dir", require_read_only=False)
+                ReportStore("relative/dir", self.owner, self.group, strict=False)
 
 
 EXPECTED_HEADERS = {

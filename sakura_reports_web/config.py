@@ -4,6 +4,8 @@ The file is TOML (stdlib ``tomllib``), owned by root or the viewer account and
 writable by nobody else. Example (stage 11 ships the packaged one):
 
     publication_dir = "/var/lib/sakura/published"
+    publication_owner = "sakura"         # the account that publishes (controller)
+    publication_group = "sakura-reports" # the group the viewer reads through
     allowed_hosts = ["reports.example.edu"]
 
     [listen]
@@ -16,20 +18,31 @@ writable by nobody else. Example (stage 11 ships the packaged one):
     [security]
     hsts = true                  # only when the proxy serves HTTPS
 
+Every value is checked for its type as well as its meaning; a value of the
+wrong type is a refusal to start, never a crash or a default. Host names are
+lower-case DNS names or IPv4 addresses, without wildcards.
+
 No secret is read from this file. OIDC client secrets and session keys come
 with their own stages and their own protected files.
 """
 from dataclasses import dataclass
+import grp
 import ipaddress
 import os
 from pathlib import Path
+import pwd
+import re
 import stat
 import tomllib
 
 DEFAULT_PATH = Path("/etc/sakura-reports/config.toml")
 MAX_CONFIG_BYTES = 64 * 1024
 AUTH_METHODS = frozenset(("local", "oidc"))
-_TOP = frozenset(("publication_dir", "allowed_hosts", "listen", "auth", "security"))
+_TOP = frozenset(("publication_dir", "publication_owner", "publication_group", "allowed_hosts", "listen", "auth",
+                  "security"))
+ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+MAX_HOSTS = 16
 _LISTEN = frozenset(("host", "port"))
 _AUTH = frozenset(("methods",))
 _SECURITY = frozenset(("hsts",))
@@ -43,6 +56,8 @@ class ConfigError(Exception):
 class Config:
     publication_dir: Path
     allowed_hosts: tuple
+    publication_owner: str = ""
+    publication_group: str = ""
     host: str = "127.0.0.1"
     port: int = 8470
     auth_methods: tuple = ()
@@ -67,10 +82,39 @@ def _private_file(path):
     return data
 
 
+def valid_host_name(value):
+    """A lower-case DNS name or a dotted IPv4 address; no wildcard, port, IPv6 or trailing dot."""
+    if not isinstance(value, str) or not 0 < len(value) <= 253 or not value.isascii():
+        return False
+    labels = value.split(".")
+    if all(label.isdigit() for label in labels):
+        try:
+            return isinstance(ipaddress.ip_address(value), ipaddress.IPv4Address)
+        except ValueError:
+            return False
+    return all(LABEL.fullmatch(label) for label in labels) and not labels[-1].isdigit()
+
+
+def account_ids(config):
+    """(uid, gid) of the publishing account and the publication group. Raises ConfigError."""
+    try:
+        uid = pwd.getpwnam(config.publication_owner).pw_uid
+    except KeyError:
+        raise ConfigError("publication_owner names an account that does not exist") from None
+    try:
+        gid = grp.getgrnam(config.publication_group).gr_gid
+    except KeyError:
+        raise ConfigError("publication_group names a group that does not exist") from None
+    return uid, gid
+
+
 def _unknown(section, values, allowed):
     extra = sorted(set(values) - allowed)
     if extra:
-        raise ConfigError(f"unknown setting in {section}: {', '.join(extra)}")
+        # Names are echoed only when they look like setting names, never a pasted value.
+        shown = [name for name in extra if re.fullmatch(r"[a-z_]{1,40}", name)]
+        detail = ", ".join(shown) if len(shown) == len(extra) else f"{len(extra)} name(s)"
+        raise ConfigError(f"unknown setting in {section}: {detail}")
 
 
 def parse(data):
@@ -78,28 +122,42 @@ def parse(data):
     try:
         raw = tomllib.loads(data.decode("utf-8") if isinstance(data, bytes) else data)
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise ConfigError(f"configuration is not valid TOML: {error}") from None
+        # The decoder's message can quote the file; only its position is reported.
+        where = f" (line {error.lineno})" if getattr(error, "lineno", None) else ""
+        raise ConfigError(f"configuration is not valid TOML{where}") from None
+    except Exception:
+        raise ConfigError("configuration cannot be read") from None
     _unknown("configuration", raw, _TOP)
     for section, allowed in (("listen", _LISTEN), ("auth", _AUTH), ("security", _SECURITY)):
         if not isinstance(raw.get(section, {}), dict):
             raise ConfigError(f"[{section}] must be a table")
         _unknown(f"[{section}]", raw.get(section, {}), allowed)
 
+    for key in ("publication_owner", "publication_group"):
+        value = raw.get(key)
+        if not isinstance(value, str) or not ACCOUNT.fullmatch(value) or value == "root":
+            raise ConfigError(f"{key} must name a non-root account or group")
+
     directory = raw.get("publication_dir")
     if not isinstance(directory, str) or not directory.startswith("/") or os.path.normpath(directory) != directory:
         raise ConfigError("publication_dir must be a normalised absolute path")
 
     hosts = raw.get("allowed_hosts")
-    if (not isinstance(hosts, list) or not hosts or len(hosts) > 16
-            or not all(isinstance(h, str) and h and h != "*" and len(h) <= 253 and h.isascii() for h in hosts)):
-        raise ConfigError("allowed_hosts must list the host names the proxy forwards (no wildcard)")
+    if not isinstance(hosts, list) or not hosts or len(hosts) > MAX_HOSTS:
+        raise ConfigError(f"allowed_hosts must list 1 to {MAX_HOSTS} host names the proxy forwards")
+    if any(isinstance(h, str) and "*" in h for h in hosts):
+        raise ConfigError("allowed_hosts must not contain wildcards")
+    if not all(valid_host_name(h) for h in hosts):
+        raise ConfigError("allowed_hosts must hold lower-case DNS names or IPv4 addresses without ports")
+    if len(set(hosts)) != len(hosts):
+        raise ConfigError("allowed_hosts lists a name twice")
 
     listen = raw.get("listen", {})
     host = listen.get("host", "127.0.0.1")
     port = listen.get("port", 8470)
     try:
-        loopback = ipaddress.ip_address(host).is_loopback
-    except (TypeError, ValueError):
+        loopback = isinstance(host, str) and ipaddress.ip_address(host).is_loopback
+    except ValueError:
         loopback = False
     if not loopback:
         raise ConfigError("listen.host must be a loopback address; publish the viewer through the HTTPS proxy")
@@ -107,14 +165,15 @@ def parse(data):
         raise ConfigError("listen.port must be an integer from 1024 to 65535")
 
     methods = raw.get("auth", {}).get("methods")
-    if (not isinstance(methods, list) or not methods or len(set(methods)) != len(methods)
-            or not all(m in AUTH_METHODS for m in methods)):
+    if (not isinstance(methods, list) or not methods or not all(isinstance(m, str) for m in methods)
+            or len(set(methods)) != len(methods) or not set(methods) <= AUTH_METHODS):
         raise ConfigError("auth.methods must name at least one of: local, oidc. Anonymous access is not supported")
 
     hsts = raw.get("security", {}).get("hsts", False)
     if type(hsts) is not bool:
         raise ConfigError("security.hsts must be true or false")
-    return Config(Path(directory), tuple(hosts), host, port, tuple(methods), hsts)
+    return Config(Path(directory), tuple(hosts), raw["publication_owner"], raw["publication_group"], host, port,
+                  tuple(methods), hsts)
 
 
 def load(path=None):

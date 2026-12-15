@@ -4,8 +4,14 @@ The CSP allows only same-origin scripts, styles, fonts and images, no inline
 script or style, no framing and no plug-ins. Chart data (stage 8) travels as
 ``<script type="application/json">``, which is data, not script, and is
 encoded by ``json_script``.
+
+The middleware is also the last line for errors: an exception that escapes
+the application becomes a fixed 500 page with the same headers, and only the
+exception's type is logged. Its message and traceback are never written,
+because they could quote report data.
 """
 import json
+import logging
 
 from markupsafe import Markup, escape
 
@@ -42,8 +48,37 @@ STATIC_CACHE = (b"cache-control", b"public, max-age=3600")
 DROP = frozenset((b"server", b"x-powered-by", b"cache-control", b"pragma", b"expires"))
 
 
+LOG = logging.getLogger("sakura.reports.web")
+LOG.addHandler(logging.NullHandler())
+
+FALLBACK = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Something went wrong - Sakura Reports</title>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<header class="bar"><a class="brand" href="/reports">Sakura Reports</a></header>
+<main id="main">
+<section class="panel notice">
+  <p class="code">Error 500</p>
+  <h1>Something went wrong</h1>
+  <p>The page could not be produced. Try again, and tell the administrator if it keeps happening.</p>
+  <p><a href="/reports">Open the report list</a></p>
+</section>
+</main>
+</body>
+</html>
+""".encode()
+
+
 class SecurityHeaders:
-    """Pure ASGI middleware, so it also covers responses of exception handlers."""
+    """Pure ASGI middleware around everything else, error responses included."""
 
     def __init__(self, app, hsts=False):
         self.app = app
@@ -54,9 +89,12 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
         static = scope.get("path", "").startswith("/static/")
+        started = False
 
         async def wrapped(message):
+            nonlocal started
             if message["type"] == "http.response.start":
+                started = True
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in DROP]
                 headers += list(HEADERS)
                 headers.append(STATIC_CACHE if static and message.get("status") == 200 else NO_STORE)
@@ -65,7 +103,16 @@ class SecurityHeaders:
                 message = {**message, "headers": headers}
             await send(message)
 
-        await self.app(scope, receive, wrapped)
+        try:
+            await self.app(scope, receive, wrapped)
+        except Exception as error:  # noqa: BLE001 - the type is all that is logged
+            LOG.error("Unhandled %s while serving a request", type(error).__name__)
+            if started:
+                return  # the server closes the connection; nothing more can be sent
+            static = False
+            await wrapped({"type": "http.response.start", "status": 500, "headers": [
+                (b"content-type", b"text/html; charset=utf-8"), (b"content-length", str(len(FALLBACK)).encode())]})
+            await send({"type": "http.response.body", "body": FALLBACK})
 
 
 _ESCAPES = {ord("<"): "\\u003c", ord(">"): "\\u003e", ord("&"): "\\u0026",

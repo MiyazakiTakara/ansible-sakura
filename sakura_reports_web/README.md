@@ -11,14 +11,41 @@ The viewer refuses to start, with exit status 2 and a one-line reason, when any
 of these holds:
 
 - the configuration file is missing, not TOML, a link, writable by group or
-  others, or has an unknown key;
+  others, or has an unknown key, or any value has the wrong type (every TOML
+  type is tested for every setting; none crashes the start);
 - `auth.methods` is missing or empty, or names a method that is not implemented.
   There is no anonymous mode;
 - `listen.host` is not a loopback address. Only the HTTPS proxy (stage 11)
   publishes the viewer;
-- `allowed_hosts` is empty or holds a wildcard;
-- the publication directory is not a real absolute directory, is writable by
-  others, or is writable by the viewer account itself.
+- `allowed_hosts` is empty, holds a wildcard anywhere, or holds anything but
+  lower-case DNS names and IPv4 addresses (no ports, IPv6, trailing dots or
+  duplicates);
+- `publication_owner` or `publication_group` does not exist or is `root`;
+- the viewer runs as root, as the publishing account, or outside the
+  publication group;
+- the publication directory or one of its parents fails the checks below.
+
+Any other failure during start is a refusal too; only the exception type is
+printed.
+
+Configuration example:
+
+```toml
+publication_dir = "/var/lib/sakura/published"
+publication_owner = "sakura"            # the account that publishes (controller)
+publication_group = "sakura-reports"    # the group the viewer reads through
+allowed_hosts = ["reports.example.edu"]
+
+[listen]
+host = "127.0.0.1"
+port = 8470
+
+[auth]
+methods = ["local"]
+
+[security]
+hsts = true
+```
 
 `create_app` also refuses to build an application without an authenticator.
 An authenticator that fails is treated as a signed-out visitor.
@@ -27,14 +54,15 @@ An authenticator that fails is treated as a signed-out visitor.
 
 | Path | Response |
 |---|---|
-| `/reports/<id>` | Signed out: 303 to `/login?next=...`. Signed in: the report summary. Malformed or unknown ID: 404. Removed by retention: 410. File failed validation: 500 "Report cannot be shown". |
+| `/reports/<id>` | Signed out: 303 to `/login?next=...`. Signed in: the report summary. Malformed or unknown ID: 404. Removed by retention: 410. File failed validation: 500 "Report cannot be shown". Publication directory failed its checks: 503 "Reports unavailable". |
 | `/reports` | Signed out: 303 to sign-in. Signed in: placeholder until the list (stage 7). |
 | `/login` | Sign-in page (placeholder until stages 4 to 6). `next` keeps only `/reports` or `/reports/<valid id>`. |
 | `/static/...` | Local CSS, IBM Plex fonts and the reviewed ECharts bundle, with their licences. No CDN. |
 | `/healthz` | `ok`, for the service manager. |
 
 No route returns report JSON: the OpenAPI schema and the docs pages are off.
-Every response, errors and static files included, carries a strict CSP
+Every response the application produces, including errors, routing errors
+(404, 405, redirects), host rejections (400) and static files, carries a strict CSP
 (`default-src 'none'`, same-origin `script-src` and `style-src`, no inline code,
 `frame-ancestors 'none'`), `nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and the
@@ -44,16 +72,59 @@ are autoescaped, with `StrictUndefined`. Chart data (stage 8) is embedded as
 `<script type="application/json">` by `json_script`, which escapes `<`, `>`,
 `&`, U+2028 and U+2029.
 
+Errors and logs: an exception that escapes a route becomes a fixed 500 page
+with the same headers, produced by the outermost middleware. Only the
+exception's type is logged, never its message or traceback, because either
+could quote report data. Store entries name the report ID and a fixed reason.
+Configuration errors quote no values, and the TOML decoder's message is
+replaced by the line number. Uvicorn runs with `log_level = "warning"` and no
+access log. Responses Uvicorn itself produces for malformed HTTP never reach
+the application; the HTTPS proxy (stage 11) adds the headers there.
+
 ## Reading published reports
 
 The ID is validated (`YYYYMMDDTHHMMSS-<12 hex>`) before any path is built.
-Files are opened relative to the directory, without following links, and must
-be regular files with one link, at most 16 MiB, and not writable by group or
-others. The JSON must be UTF-8, with no duplicate keys and no NaN or Infinity.
-Then the file is projected again with `sakura_report_publish.project`, which is
-idempotent, and must come out unchanged. Anything publication would refuse or
-withhold, such as an extra key, an unregistered metric or a secret-like text,
-makes the file invalid.
+
+The directory is checked at start and again on every request:
+
+- reached through a path without links, and the same directory (device and
+  inode) as at start, so a replaced directory is noticed;
+- owned by `publication_owner`, group `publication_group`, readable and
+  searchable by the group, with no group write and no access for others
+  (`0750` or `2750`, as publication creates it);
+- every parent owned by root or the publishing account and not writable by
+  group or others, unless sticky;
+- not writable by the viewer account, which must not own it or run as root.
+
+Files are opened relative to the directory, without following links, and
+must be:
+
+- regular files with one link, owned by the publishing account and the
+  publication group, with publication's mode `0640`, at most 16 MiB;
+- unchanged while read (inode, size, times, links), with the name still
+  pointing to the same file afterwards. A file that changes is read again, up
+  to three times;
+- UTF-8 JSON with no duplicate keys and no NaN or Infinity;
+- `withheld` with exactly the seven keys of publication format 1 (`events`,
+  `metrics`, `notes`, `findings_metric`, `titles`, `recommendations`,
+  `policies`), each an integer from 0 to 10^9.
+
+Then the file is projected again with
+`sakura_report_publish.project(..., published=True)` and must come out
+unchanged. Published mode accepts the markers publication writes for withheld
+metrics (`suspected_secret`, `invalid`, `contract` and `unregistered`
+operations events, and `invalid` or `unregistered` Before/After records), so
+correctly censored reports stay readable. A marker must have publication's
+exact shape and a reason consistent with the registry. The withheld counts
+found again may not exceed those in the file. Publication itself never passes
+`published=True`, so a producer cannot pass a marker off as withheld data.
+Anything publication would refuse or withhold, such as an extra key, an
+unregistered metric or a secret-like text, makes the file invalid.
+
+Publication links a complete temporary file to the final name and then
+removes the temporary name, so the file briefly has two links. The viewer
+waits up to one second for that window to close. A second link that stays is
+refused.
 
 Trust boundary: a value that publication itself allows, written by the
 publishing (controller) account, cannot be told apart from a genuine one. Only

@@ -523,6 +523,32 @@ The package `sakura_reports_web/` is documented in its `README.md`. In short:
   separate CI workflow. The controller suite checks that no controller module,
   installer or playbook imports or installs the viewer.
 
+Review fixes before merge (PR #48):
+
+- **Censored reports.** Re-projection accepts publication's own
+  withheld-metrics markers in a `published=True` mode that only the viewer
+  uses. Reports with withheld events, metrics, notes, titles, recommendations,
+  policies and Before/After measurements read back unchanged.
+- **Withheld counts.** `withheld` must have exactly the keys of publication
+  format 1, with integer values, and may not count fewer values than the file
+  shows.
+- **Directory and files.** The directory and its files are checked at start
+  and on every read:
+  - the directory's owner (`publication_owner`), group (`publication_group`)
+    and mode, and its parents;
+  - the identity of the directory, so a replaced one is noticed;
+  - each file's owner, group and mode `0640`;
+  - that a file does not change while it is read.
+
+  The viewer must not run as root or as the publishing account, and it must
+  not be able to write the directory.
+- **Allowed hosts.** Wildcards anywhere and invalid host names are refused.
+- **Errors and logs.** A fixed 500 page with all headers is the answer to any
+  unhandled exception. Only the exception type is logged.
+- **Configuration types.** A value of any wrong TOML type is a refusal to
+  start, never a crash.
+- **Concurrency.** Reading waits for publication's brief second link.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

@@ -15,20 +15,24 @@ def main(argv=None):
 
     from .app import FailClosed, create_app
     from .auth import NotAvailable, from_config
-    from .config import ConfigError, load
+    from .config import ConfigError, account_ids, load
     from .store import ReportStore, UnsafeDirectory
 
     try:
         config = load(args.config)
-        store = ReportStore(config.publication_dir)
+        owner, group = account_ids(config)
+        store = ReportStore(config.publication_dir, owner, group)
         app = create_app(config, from_config(config), store)
     except (ConfigError, NotAvailable, UnsafeDirectory, FailClosed) as error:
         print(f"sakura-reports-web: refusing to start: {error}", file=sys.stderr)
         return 2
+    except Exception as error:  # noqa: BLE001 - fail closed; its text is not shown
+        print(f"sakura-reports-web: refusing to start: unexpected {type(error).__name__}", file=sys.stderr)
+        return 2
 
     import uvicorn  # pragma: no cover - reached only once a sign-in method exists
     uvicorn.run(app, host=config.host, port=config.port, server_header=False, date_header=False,
-                proxy_headers=False, access_log=False, log_level="info")
+                proxy_headers=False, access_log=False, log_level="warning")
     return 0  # pragma: no cover
 
 

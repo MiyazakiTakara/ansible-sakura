@@ -9,6 +9,7 @@ import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -20,7 +21,7 @@ import sakura_reports_view as view
 from . import __version__
 from .auth import login_url, safe_next
 from .security import SecurityHeaders, json_script
-from .store import INVALID, MISSING, OK, REMOVED, ReportStore, valid_id
+from .store import INVALID, MISSING, OK, REMOVED, UNAVAILABLE, ReportStore, valid_id
 
 HERE = Path(__file__).resolve().parent
 LOG = logging.getLogger("sakura.reports.web")
@@ -30,6 +31,8 @@ PAGES = {
     404: ("Report not found", "There is no report with this ID. Check the link, or open the report list."),
     410: ("Report removed", "This report was removed by the retention policy. The e-mail you received "
                             "still holds its summary."),
+    503: ("Reports unavailable", "The published reports cannot be read safely right now, so none are "
+                                 "shown. Tell the administrator."),
     500: ("Report cannot be shown", "The published file for this report failed validation, so it is not "
                                     "shown. The stored report on the controller is unchanged. Ask the "
                                     "administrator to publish it again."),
@@ -38,6 +41,7 @@ GENERIC = {
     400: ("Bad request", "The request could not be understood."),
     404: ("Page not found", "There is no page at this address. Open the report list."),
     405: ("Method not allowed", "This page does not accept that kind of request."),
+    503: PAGES[503],
     500: ("Something went wrong", "The page could not be produced. Try again, and tell the administrator "
                                   "if it keeps happening."),
 }
@@ -62,7 +66,8 @@ def create_app(config, authenticator, store=None):
     """Build the viewer. ``authenticator`` is required: there is no anonymous mode."""
     if authenticator is None or not callable(getattr(authenticator, "authenticate", None)):
         raise FailClosed("no authenticator configured; the viewer does not serve reports anonymously")
-    store = store or ReportStore(config.publication_dir)
+    if store is None:
+        raise FailClosed("no report store")
     templates = _templates()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, swagger_ui_oauth2_redirect_url=None,
                   title="Sakura Reports", version=__version__)
@@ -116,12 +121,14 @@ def create_app(config, authenticator, store=None):
             return error_page(request, 404, PAGES, principal)
         if state == REMOVED:
             return error_page(request, 410, PAGES, principal)
+        if state == UNAVAILABLE:
+            return error_page(request, 503, PAGES, principal)
         if state == INVALID or state != OK:
             return error_page(request, 500, PAGES, principal)
         try:
             model = view.build(projection)
-        except Exception:
-            LOG.exception("View model failed for report %s", report_id)
+        except Exception as error:  # noqa: BLE001 - its text could quote report data
+            LOG.error("View model failed for report %s: %s", report_id, type(error).__name__)
             return error_page(request, 500, PAGES, principal)
         return page(request, "report.html", principal=principal, report_id=report_id, model=model,
                     finished=view.when(projection["finished"]))
@@ -130,10 +137,12 @@ def create_app(config, authenticator, store=None):
     async def http_error(request, exc):
         return error_page(request, exc.status_code if exc.status_code in GENERIC else 500)
 
-    @app.exception_handler(Exception)
-    async def unexpected(request, exc):
-        LOG.exception("Unhandled error")
-        return error_page(request, 500)
+    @app.exception_handler(RequestValidationError)
+    async def bad_request(request, exc):
+        return error_page(request, 400)
+
+    # Any other exception reaches SecurityHeaders, which answers with a fixed
+    # 500 page and logs the exception type only.
 
     app.mount("/static", StaticFiles(directory=str(HERE / "static"), follow_symlink=False), name="static")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
@@ -145,8 +154,9 @@ def create_app(config, authenticator, store=None):
 def create_from_config(path=None):
     """ASGI factory used by the launcher. Fail-closed on every configuration problem."""
     from .auth import from_config
-    from .config import load
+    from .config import account_ids, load
     config = load(path)
-    store = ReportStore(config.publication_dir)
+    owner, group = account_ids(config)
+    store = ReportStore(config.publication_dir, owner, group)
     authenticator = from_config(config)  # raises until a sign-in method exists
     return create_app(config, authenticator, store)  # pragma: no cover
