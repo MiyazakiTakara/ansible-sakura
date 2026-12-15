@@ -19,13 +19,17 @@
       <div><p>Sign in to open report <span class="mono">{{ report_id }}</span>. You will go straight to it.</p></div>
     </div>
     {% endif %}
-    {% if signing %}
+    {% if sso %}
+    <a class="btn btn-primary btn-block" href="{{ sso_url }}">Sign in with Keycloak SSO</a>
+    {% if local %}<div class="divider" role="separator">or use a local account</div>{% endif %}
+    {% endif %}
+    {% if local %}
     <form method="post" action="/login" novalidate>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="next" value="{{ next }}">
       <div class="field">
         <label for="u">Username</label>
-        <input class="input input-lg" id="u" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required{% if 'username' in missing %} aria-invalid="true" aria-describedby="u-err" autofocus{% elif not missing %} autofocus{% endif %}>
+        <input class="input input-lg" id="u" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required{% if 'username' in missing %} aria-invalid="true" aria-describedby="u-err" autofocus{% elif not missing and not sso %} autofocus{% endif %}>
         {% if 'username' in missing %}<span class="hint flag" id="u-err">Enter your username.</span>{% endif %}
       </div>
       <div class="field">
@@ -33,9 +37,11 @@
         <input class="input input-lg" id="p" name="password" type="password" autocomplete="current-password" required{% if 'password' in missing %} aria-invalid="true" aria-describedby="p-err"{% if 'username' not in missing %} autofocus{% endif %}{% endif %}>
         {% if 'password' in missing %}<span class="hint flag" id="p-err">Enter your password.</span>{% endif %}
       </div>
-      <button class="btn btn-primary btn-block" type="submit">Sign in with local account</button>
+      <button class="btn {{ 'btn-primary ' if not sso }}btn-block" type="submit">Sign in with local account</button>
     </form>
     <p class="login-foot">There is no self-registration. Local accounts are created by the server administrator with <code>sakura-reports user add</code>.</p>
+    {% elif sso %}
+    <p class="login-foot">Access needs the <code>sakura-reports-viewer</code> role in Keycloak. Ask the Keycloak administrator to grant it.</p>
     {% else %}
     <p>No sign-in method is available in this version.</p>
     {% endif %}

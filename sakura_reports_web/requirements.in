@@ -1,4 +1,4 @@
-# Sakura Reports web viewer (issue #41, stages 3 and 4). Installed only into the
+# Sakura Reports web viewer (issue #41, stages 3 to 6). Installed only into the
 # viewer's own virtual environment, never into the controller's runtime.
 # Lock: uv pip compile --generate-hashes --universal --python-version 3.12 \
 #         sakura_reports_web/requirements.in -o sakura_reports_web/requirements.lock
@@ -6,3 +6,5 @@ fastapi==0.168.1
 uvicorn==0.57.0
 jinja2==3.1.6
 argon2-cffi==25.1.0
+# Stage 6: OpenID Connect ID-token validation and JWKS (with cryptography).
+pyjwt[crypto]==2.15.1

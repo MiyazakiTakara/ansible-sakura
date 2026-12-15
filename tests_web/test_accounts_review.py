@@ -5,6 +5,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -406,3 +407,56 @@ class AuditCommandTests(DataDir):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class WalSwitchTests(unittest.TestCase):
+    """SQLite answers "database is locked" at once, without its busy handler, to a WAL switch made while
+    another connection opens the file. Seen in CI as rare failures of the concurrency tests (PR #51)."""
+
+    class Flaky:
+        """A connection whose WAL switch fails ``failures`` times, or always with ``error``."""
+
+        def __init__(self, connection, failures, error="database is locked"):
+            self.connection, self.failures, self.error, self.attempts = connection, failures, error, 0
+
+        def execute(self, sql, *args):
+            if sql == "PRAGMA journal_mode = WAL":
+                self.attempts += 1
+                if self.attempts <= self.failures:
+                    raise sqlite3.OperationalError(self.error)
+            return self.connection.execute(sql, *args)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "db.sqlite3")
+
+    def store(self, failures, error="database is locked"):
+        connection = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(connection.close)
+        flaky = self.Flaky(connection, failures, error)
+        return acc.AccountStore(None, flaky), flaky
+
+    def test_the_switch_is_retried(self):
+        store, flaky = self.store(3)
+        store._wal()
+        self.assertEqual(flaky.attempts, 4)
+        self.assertEqual(flaky.connection.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+
+    def test_a_database_already_in_wal_needs_no_switch(self):
+        self.store(0)[0]._wal()
+        store, flaky = self.store(100)
+        store._wal()
+        self.assertEqual(flaky.attempts, 0)
+
+    def test_it_gives_up_after_the_busy_time(self):
+        store, _ = self.store(10 ** 6)
+        with mock.patch.object(acc, "BUSY_SECONDS", 0.05), self.assertRaises(sqlite3.OperationalError):
+            store._wal()
+
+    def test_other_errors_are_not_retried(self):
+        store, flaky = self.store(10 ** 6, "disk I/O error")
+        with self.assertRaises(sqlite3.OperationalError):
+            store._wal()
+        self.assertEqual(flaky.attempts, 1)

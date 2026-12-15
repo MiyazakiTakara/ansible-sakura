@@ -528,7 +528,7 @@ class CommandWrapperTests(DataDir):
 
 
 class StageFiveStartTests(DataDir):
-    def test_local_sign_in_starts_on_a_safe_database_and_oidc_still_refuses(self):
+    def test_local_sign_in_starts_on_a_safe_database_and_oidc_needs_its_settings(self):
         self.add()
         config = cfg.load(self.config)
         self.assertIsInstance(auth.from_config(config), auth.SessionAuthenticator)

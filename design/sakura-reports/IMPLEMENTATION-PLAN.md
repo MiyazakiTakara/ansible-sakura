@@ -679,6 +679,96 @@ sessions (stage 5)".
    reservations), bounded and background cleanup, boundaries, previous
    sessions, the exact origin and malformed tokens.
 
+## Stage 6 as built: Keycloak sign-in
+
+Details are in `sakura_reports_web/README.md`, section "Keycloak sign-in
+(stage 6)". The Keycloak side (client, role, mapper, secret file) is in
+`docs/keycloak-setup.md`. No Keycloak is configured by this repository.
+
+- **Flow.** OpenID Connect Authorization Code with PKCE `S256` and a
+  confidential client `sakura-reports` (`client_secret_basic`). `state`,
+  `nonce` and the verifier stay on the server for 10 minutes, are used once,
+  and are bound to the browser by the `__Host-sakura_oidc` cookie. The
+  redirect URI is fixed to `public_url` + `/auth/oidc/callback`. The target
+  after sign-in is stored on the server and checked like `next`.
+- **Library.** PyJWT 2.15.1 with cryptography 51.0.1 (MIT; Apache-2.0 OR
+  BSD-3-Clause) for JWS validation and the JWKS. Discovery and the token
+  endpoint use the standard library with TLS verification, no redirects,
+  1 MiB and 5 seconds. Both locks pass `pip-audit` in strict mode.
+- **Validation.** Signature (asymmetric algorithms only), issuer, audience
+  and `azp`, `exp`, `iat`, `nonce`, `sub`; the issuer and the origin of every
+  discovered endpoint; key rotation through the JWKS (cached 5 minutes,
+  unknown `kid` refetch at most every 30 seconds).
+- **Authorisation.** The client role `sakura-reports-viewer` in the ID
+  token, checked on the server at sign-in and again every
+  `oidc.recheck_minutes` (owner decision: 5 by default, 1 to 60) with the
+  refresh token. A removed role, a disabled account, an ended Keycloak
+  session or any failed check ends the session at that check (fail-closed).
+  Local sign-in and local sessions never depend on Keycloak.
+- **Configuration.** `auth.methods` may be `local`, `oidc` or both. The
+  `[oidc]` section is required with `oidc` and refused without it. The
+  client secret lives in its own file (`0600`/`0400`, owner root or the
+  service account, no link); a bad file stops the start.
+- **Shared sessions.** One `sessions` table and one cookie for both methods.
+  `oidc` sessions have no `user_id`, keep the token `sub` as `subject`, and
+  their refresh token in `oidc_sessions`. Local and Keycloak identities are
+  never linked.
+- **Sign-out** ends the viewer session; the Keycloak session stays
+  (documented). Logging out of Keycloak ends the viewer session at the next
+  check.
+- **Schema version 3.** `oidc_requests`, `oidc_sessions`, and the sign-in
+  log outcomes `no_role` and `sso_failed`. Versions 1 and 2 upgrade in one
+  transaction.
+- **Tests.** An isolated HTTPS identity provider in `tests_web/oidc_idp.py`
+  with keys generated per run. It covers the whole flow, a return to the
+  report, PKCE, every invalid-token case (signature, unknown or retired key,
+  HS256, `none`, issuer, audience, `azp`, expiry, nonce, missing `sub` or ID
+  token), discovery strictness, replayed, foreign and expired states, key
+  rotation, role removal, a disabled account, an ended Keycloak session, an
+  unreachable provider with local sign-in still working, parallel requests
+  sharing one check, identity separation, the secret file and the
+  configuration.
+
+### Review fixes before merge (PR #51)
+
+1. **Methods turned off.** A session whose method is not in `auth.methods`
+   ends at its next request, and cleanup removes such sessions.
+2. **Parallel checks.** One check per session under a lock; a failed check
+   (role removed, provider down, invalid token, disabled account) deletes
+   the session and records the reason before the lock is released. Waiting
+   requests get that result.
+3. **Refresh against sign-out and expiry.** After the refresh, the session is
+   read again in the transaction that stores the new refresh token
+   (compare-and-set on the old one). Signed out, expired, cleaned up or
+   refreshed elsewhere means access refused and nothing written back.
+   Sign-out itself never waits for or needs the provider.
+4. **Key set download.** `PyJWKClient.fetch_data` is replaced by the
+   provider's guarded client (HTTPS on the issuer's origin, verified, no
+   redirects, 1 MiB, 5 s per read, 10 s per response). PyJWT still selects
+   keys and verifies signatures.
+5. **Bound to the settings.** `oidc_sessions.settings_hash` (issuer,
+   client ID, required role); a change ends earlier sessions without a call
+   to the provider.
+6. **Files.** The secret file must also have one link only and sit in
+   directories no other account can change. The database and its `-wal`,
+   `-shm` and `-journal` files keep the stage 4 checks (0600, owner,
+   0700 directory). The guide covers refresh tokens in backups.
+7. **Least privilege.** The guide turns "Full scope allowed" off and keeps
+   the client's roles to `sakura-reports-viewer`.
+8. **Real Keycloak.** `tests_web/keycloak-live.sh` and the CI job `keycloak`
+   run the flow against Keycloak 25.0.6: the role mapper in the ID token,
+   PKCE and redirect URI enforcement, refresh with rotation, role removal,
+   a disabled user, ended Keycloak sessions.
+9. **Tests.** Gated-refresh concurrency tests and regression tests for each
+   point above.
+10. **SQLite WAL switch.** CI showed a rare "database is locked" from the
+    concurrency tests. The cause: `PRAGMA journal_mode = WAL` needs an
+    exclusive lock and SQLite returns at once, without its busy handler,
+    when another connection opens the file. The mode is now read first (it
+    is stored in the file) and the switch retried for up to 10 seconds.
+    Reproduced locally (6 of 60 rounds of 8 parallel first opens, Python
+    3.12, two cores), none after the fix in 180 rounds.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.
@@ -697,8 +787,8 @@ sessions (stage 5)".
 
 - **Runtime:** FastAPI, Uvicorn, Jinja2 (pinned in stage 3: FastAPI 0.168.1,
   Uvicorn 0.57.0, Jinja2 3.1.6, see `sakura_reports_web/README.md`),
-  argon2-cffi (stage 4: 25.1.0), and one OIDC/JWT library (Authlib or PyJWT with
-  cryptography, stage 6). All are installed in the
+  argon2-cffi (stage 4: 25.1.0), and PyJWT with cryptography (stage 6:
+  2.15.1 and 51.0.1). All are installed in the
   module's own virtual environment, and none goes into the controller's
   runtime.
 - **Front end:** only the vendored ECharts bundle already checked in

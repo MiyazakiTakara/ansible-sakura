@@ -53,6 +53,7 @@ import re
 from pathlib import Path
 import sqlite3
 import stat
+import time
 import unicodedata
 from urllib.parse import quote
 
@@ -61,7 +62,8 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 
 DB_NAME = "accounts.sqlite3"
 AUXILIARY = ("-wal", "-shm", "-journal")
-SCHEMA_VERSION = 2
+BUSY_SECONDS = 10
+SCHEMA_VERSION = 3
 USERNAME = re.compile(r"[a-z][a-z0-9._-]{0,63}")
 MIN_PASSWORD, MAX_PASSWORD = 8, 1024
 ACTIONS = frozenset(("add", "passwd", "disable", "enable", "delete", "command"))
@@ -139,18 +141,82 @@ SCHEMA_V2 = (
 )
 
 
-def _expected(statements):
-    out = {}
-    for sql in statements:
-        kind, name = re.search(r"CREATE (TABLE|INDEX) (\w+)", sql).groups()
-        out[(kind.lower(), name)] = _normalise(sql)
-    out[("table", "sqlite_sequence")] = "CREATE TABLE sqlite_sequence(name,seq)"
-    return out
+# Version 3 (stage 6): Keycloak sign-in. Pending authorisation requests, the
+# OIDC part of a session, and two more sign-in outcomes. login_events is
+# rebuilt (SQLite cannot change a CHECK in place); its rows are kept.
+LOGIN_EVENTS_V3 = """CREATE TABLE login_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        method TEXT NOT NULL CHECK (method IN ('local', 'oidc')),
+        account TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('signed_in', 'failed', 'rate_limited', 'busy', 'signed_out',
+                                                 'expired', 'revoked', 'no_role', 'sso_failed')),
+        client TEXT NOT NULL
+    ) STRICT"""
+SCHEMA_V3 = (
+    """DROP INDEX login_events_at""",
+    """ALTER TABLE login_events RENAME TO login_events_v2""",
+    LOGIN_EVENTS_V3,
+    """INSERT INTO login_events (id, at, method, account, outcome, client)
+        SELECT id, at, method, account, outcome, client FROM login_events_v2""",
+    """DROP TABLE login_events_v2""",
+    """CREATE INDEX login_events_at ON login_events (at)""",
+    """CREATE TABLE oidc_requests (
+        state_hash TEXT PRIMARY KEY NOT NULL CHECK (length(state_hash) = 64),
+        binding_hash TEXT NOT NULL CHECK (length(binding_hash) = 64),
+        client_hash TEXT NOT NULL CHECK (length(client_hash) = 64),
+        nonce TEXT NOT NULL,
+        verifier TEXT NOT NULL,
+        next TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+    ) STRICT""",
+    """CREATE INDEX oidc_requests_expiry ON oidc_requests (expires_at)""",
+    """CREATE TABLE oidc_sessions (
+        id_hash TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id_hash) ON DELETE CASCADE,
+        settings_hash TEXT NOT NULL CHECK (length(settings_hash) = 64),
+        username TEXT NOT NULL,
+        refresh_token TEXT NOT NULL,
+        checked_at INTEGER NOT NULL
+    ) STRICT""",
+)
+# The statements that take a database from version N to N + 1.
+MIGRATIONS = {1: SCHEMA_V2, 2: SCHEMA_V3}
+
+
+def create_schema(connection, version=None):
+    """Create the schema of ``version`` (default: current) in an empty database, step by step.
+
+    A new database goes through the same steps as an upgraded one, so both
+    end with exactly the same stored SQL.
+    """
+    version = SCHEMA_VERSION if version is None else version
+    for statement in SCHEMA:
+        connection.execute(statement)
+    for step in range(1, version):
+        for statement in MIGRATIONS[step]:
+            connection.execute(statement)
+    connection.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(version),))
+
+
+def _objects_of(connection):
+    return {(row[0], row[1]): _normalise(row[2] or "") for row in connection.execute(
+        "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_autoindex_%'")}
+
+
+def _expected(version):
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute("PRAGMA foreign_keys = ON")
+        create_schema(connection, version)
+        return _objects_of(connection)
+    finally:
+        connection.close()
 
 
 # What sqlite_master must hold for each version, apart from SQLite's automatic indexes.
-EXPECTED_V1 = _expected(SCHEMA)
-EXPECTED_OBJECTS = _expected(SCHEMA + SCHEMA_V2)
+EXPECTED = {version: _expected(version) for version in range(1, SCHEMA_VERSION + 1)}
+EXPECTED_V1 = EXPECTED[1]
+EXPECTED_OBJECTS = EXPECTED[SCHEMA_VERSION]
 
 
 class AccountError(Exception):
@@ -392,12 +458,37 @@ class AccountStore:
         c = self.connection
         c.execute("PRAGMA busy_timeout = 10000")  # first, so that the others wait for a concurrent opener
         for pragma in ("foreign_keys = ON", "trusted_schema = OFF", "secure_delete = ON", "cell_size_check = ON",
-                       "journal_mode = WAL", "synchronous = FULL"):
+                       "synchronous = FULL"):
             c.execute("PRAGMA " + pragma)
+        self._wal()
+
+    def _wal(self):
+        """Switch to WAL once; it is stored in the file, so later opens only read it.
+
+        Switching needs an exclusive lock, and SQLite answers "database is
+        locked" at once (without its busy handler) when another connection is
+        opening at the same moment. So the switch is retried for up to the
+        busy timeout, the same time any other statement would wait.
+        """
+        c = self.connection
+        deadline = time.monotonic() + BUSY_SECONDS
+        delay = 0.005
+        while True:
+            if c.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal":
+                return
+            try:
+                if c.execute("PRAGMA journal_mode = WAL").fetchone()[0].lower() == "wal":
+                    return
+            except sqlite3.OperationalError as error:
+                if "locked" not in str(error) and "busy" not in str(error):
+                    raise
+            if time.monotonic() > deadline:
+                raise sqlite3.OperationalError("database is locked")
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
 
     def _objects(self):
-        return {(row[0], row[1]): _normalise(row[2] or "") for row in self.connection.execute(
-            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_autoindex_%'")}
+        return _objects_of(self.connection)
 
     def _migrate(self):
         c = self.connection
@@ -405,15 +496,16 @@ class AccountStore:
         with self.transaction():
             objects = self._objects()
             if not objects:
-                for statement in SCHEMA + SCHEMA_V2:
-                    c.execute(statement)
-                c.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+                create_schema(c)
                 return
-            if objects == EXPECTED_V1 and self._version() == "1":
-                # Stage 4 database: add the stage 5 tables in the same transaction.
-                for statement in SCHEMA_V2:
+            # An older database is upgraded one version at a time, all in this transaction,
+            # and only when its structure is exactly that of the version it claims.
+            version = self._version()
+            while version in {str(v) for v in MIGRATIONS} and objects == EXPECTED[int(version)]:
+                for statement in MIGRATIONS[int(version)]:
                     c.execute(statement)
-                c.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
+                version = str(int(version) + 1)
+                c.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (version,))
                 objects = self._objects()
         self._check_schema(objects)
 
@@ -428,8 +520,8 @@ class AccountStore:
         if ("table", "meta") not in objects:
             raise UnsafeStorage("the account database has an unknown layout")
         if self._version() != str(SCHEMA_VERSION):
-            raise UnsafeStorage("the account database has an unsupported schema version; a command that "
-                                "changes accounts updates a stage 4 database")
+            raise UnsafeStorage("the account database has an unsupported schema version; the viewer's start "
+                                "or a command that changes accounts updates an older database")
         if objects != EXPECTED_OBJECTS:
             raise UnsafeStorage("the account database structure differs from this version's schema")
         if self.connection.execute("SELECT count(*) FROM meta").fetchone()[0] != 1:
