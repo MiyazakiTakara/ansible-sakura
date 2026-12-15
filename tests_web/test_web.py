@@ -294,7 +294,9 @@ class AppTests(Published):
     def assert_headers(self, response, cache="no-store"):
         for name, value in EXPECTED_HEADERS.items():
             self.assertEqual(response.headers.get(name), value, name)
-        self.assertIn("permissions-policy", response.headers)
+        self.assertIn("camera=()", response.headers["permissions-policy"])
+        # Retired features make current browsers log an error on every page.
+        self.assertNotIn("interest-cohort", response.headers["permissions-policy"])
         self.assertEqual(response.headers.get("cache-control"), cache)
         self.assertNotIn("server", response.headers)
         self.assertNotIn("strict-transport-security", response.headers)
