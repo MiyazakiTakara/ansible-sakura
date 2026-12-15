@@ -1,0 +1,5 @@
+# Test-only additions for the viewer (TestClient). Never installed in production.
+# Lock: uv pip compile --generate-hashes --universal --python-version 3.12 \
+#         -c sakura_reports_web/requirements.lock \
+#         sakura_reports_web/requirements-test.in -o sakura_reports_web/requirements-test.lock
+httpx==0.29.0

@@ -1,0 +1,31 @@
+name: Reports web viewer
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python syntax
+        run: python -m compileall -q sakura_reports_web tests_web
+      - name: Own virtual environment from the hash-pinned lock
+        run: sakura_reports_web/setup-venv.sh "$RUNNER_TEMP/sakura-web" --with-tests
+      - name: Viewer tests
+        run: '"$RUNNER_TEMP/sakura-web/bin/python" -m unittest discover -s tests_web -t . -v'
+      - name: Known vulnerabilities (pip-audit, pinned)
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install --quiet pip-audit==2.10.1
+          "$RUNNER_TEMP/audit/bin/pip-audit" --strict --require-hashes --disable-pip -r sakura_reports_web/requirements.lock
+          "$RUNNER_TEMP/audit/bin/pip-audit" --strict --require-hashes --disable-pip -r sakura_reports_web/requirements-test.lock
+      - name: The controller suite runs without the viewer's dependencies
+        run: |
+          pip install ansible-core==2.20.1
+          python -m unittest tests.test_reports_web_isolation -v

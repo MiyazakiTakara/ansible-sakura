@@ -490,6 +490,65 @@ Review fixes (PR #47, tested in `tests/test_reporting_view_edges.py`):
   The view model of every fixture keeps its values, levels, states and findings
   after the contract and policy changes of `HistoricalMeaningTests`.
 
+## Stage 3 as built: web skeleton
+
+The package `sakura_reports_web/` is documented in its `README.md`. In short:
+
+- **Fail-closed start.** The viewer starts only with:
+  - a private TOML configuration;
+  - a loopback listen address;
+  - named allowed hosts;
+  - a publication directory that the viewer can read but not write;
+  - an implemented sign-in method.
+
+  No sign-in method exists before stages 4 to 6, so the viewer cannot start
+  yet. `create_app` refuses to build without an authenticator.
+- **No anonymous access.** Every report route asks the authenticator first, so
+  a signed-out visitor is redirected to sign-in and learns nothing about which
+  IDs exist.
+- **Reading reports.** Reports are read only from
+  `<publication_dir>/<id>.json`, after ID validation. Files are opened without
+  following links and checked again, including a re-projection that must give
+  identical data.
+- **Errors.** Missing or malformed IDs give 404, `<id>.removed` gives 410, and
+  a file that fails validation gives 500 "Report cannot be shown". All are
+  HTML.
+- **No JSON routes.** The OpenAPI schema and docs are switched off.
+- **Headers.** A strict CSP and the other security headers are sent on every
+  response, including errors and static files.
+- **Static assets.** IBM Plex and the reviewed ECharts bundle are served
+  locally, with their licences.
+- **Dependencies.** The viewer has its own venv, built from hash-pinned locks.
+  Licences are checked by tests and vulnerabilities by `pip-audit` in a
+  separate CI workflow. The controller suite checks that no controller module,
+  installer or playbook imports or installs the viewer.
+
+Review fixes before merge (PR #48):
+
+- **Censored reports.** Re-projection accepts publication's own
+  withheld-metrics markers in a `published=True` mode that only the viewer
+  uses. Reports with withheld events, metrics, notes, titles, recommendations,
+  policies and Before/After measurements read back unchanged.
+- **Withheld counts.** `withheld` must have exactly the keys of publication
+  format 1, with integer values, and may not count fewer values than the file
+  shows.
+- **Directory and files.** The directory and its files are checked at start
+  and on every read:
+  - the directory's owner (`publication_owner`), group (`publication_group`)
+    and mode, and its parents;
+  - the identity of the directory, so a replaced one is noticed;
+  - each file's owner, group and mode `0640`;
+  - that a file does not change while it is read.
+
+  The viewer must not run as root or as the publishing account, and it must
+  not be able to write the directory.
+- **Allowed hosts.** Wildcards anywhere and invalid host names are refused.
+- **Errors and logs.** A fixed 500 page with all headers is the answer to any
+  unhandled exception. Only the exception type is logged.
+- **Configuration types.** A value of any wrong TOML type is a refusal to
+  start, never a crash.
+- **Concurrency.** Reading waits for publication's brief second link.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.
@@ -506,8 +565,10 @@ Review fixes (PR #47, tested in `tests/test_reporting_view_edges.py`):
 
 ## New dependencies to approve before stage 3
 
-- **Runtime:** FastAPI, Uvicorn, Jinja2, argon2-cffi, and one OIDC/JWT
-  library (Authlib or PyJWT with cryptography). All are installed in the
+- **Runtime:** FastAPI, Uvicorn, Jinja2 (pinned in stage 3: FastAPI 0.168.1,
+  Uvicorn 0.57.0, Jinja2 3.1.6, see `sakura_reports_web/README.md`),
+  argon2-cffi (stage 4), and one OIDC/JWT library (Authlib or PyJWT with
+  cryptography, stage 6). All are installed in the
   module's own virtual environment, and none goes into the controller's
   runtime.
 - **Front end:** only the vendored ECharts bundle already checked in

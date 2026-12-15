@@ -207,11 +207,35 @@ def _hosts(value):
     return list(value)
 
 
+# Publication format 1: what ``withheld`` may count, and why a metric set was withheld.
+WITHHELD_KEYS = ("events", "metrics", "notes", "findings_metric", "titles", "recommendations", "policies")
+OPERATION_WITHHELD = frozenset(("unregistered", "contract", "invalid", "suspected_secret"))
+APPLICATION_WITHHELD = frozenset(("unregistered", "invalid"))
+MARKER_KEYS = frozenset(("type", "host", "status", "withheld"))
+
+
 class _Projection:
-    def __init__(self):
-        self.withheld = {"events": 0, "metrics": 0, "notes": 0, "findings_metric": 0,
-                         "titles": 0, "recommendations": 0, "policies": 0}
+    def __init__(self, published=False):
+        self.withheld = dict.fromkeys(WITHHELD_KEYS, 0)
         self.metric_keys = {}
+        # True only when the viewer checks an already published file: the
+        # markers this module writes for withheld metrics are then accepted as
+        # they are, since the values they replaced are gone by design.
+        self.published = published
+
+    def marker(self, filename, item, reasons, keys):
+        """A published withheld-metrics marker, or None when ``item`` is not one."""
+        if not self.published or "withheld" not in item:
+            return None
+        reason = item["withheld"]
+        if reason not in reasons or set(item) - keys:
+            raise Refused("malformed")
+        check = CHECKS.get(filename)
+        unregistered = check is None or check.adapter != "operations"
+        if (reason == "unregistered") != unregistered:
+            raise Refused("malformed")
+        self.withheld["metrics"] += 1
+        return reason
 
     def note(self, value):
         if value in ("", None):
@@ -245,6 +269,14 @@ class _Projection:
         if host is None:
             self.withheld["events"] += 1
             return {"type": "withheld"}
+        reason = self.marker(filename, event, OPERATION_WITHHELD, MARKER_KEYS)
+        if reason is not None:
+            out = {"type": "operations", "host": host, "withheld": reason}
+            if "status" in event:
+                if status is None:
+                    raise Refused("malformed")
+                out["status"] = status
+            return out
         if check is None or check.adapter != "operations":
             reason = "unregistered"
         elif version is not None and not _int(version, 1, registry.VERSION):
@@ -374,7 +406,13 @@ class _Projection:
         if version is not None:  # absent on records saved before stage 1a: version 1
             out["metric_contract_version"] = version
         metrics = item.get("metrics") or {}
-        if metrics:
+        reason = self.marker(name, item, APPLICATION_WITHHELD, frozenset((
+            "host", "playbook", "phase", "status", "note", "metrics", "metric_contract_version", "withheld")))
+        if reason is not None:
+            if metrics:
+                raise Refused("malformed")
+            out["withheld"] = reason
+        elif metrics:
             event = {"type": "operations", "host": item["host"], "status": item["status"], "metrics": metrics}
             # Validated under the record's own contract version (None: version 1).
             if validate_operation(name, event, version) and not any(
@@ -594,8 +632,13 @@ def _policies(items, projection):
     return out
 
 
-def project(report, report_id):
-    """Return the allow-listed projection of one saved report. Raises Refused."""
+def project(report, report_id, published=False):
+    """Return the allow-listed projection of one saved report. Raises Refused.
+
+    ``published=True`` is for the viewer only: it re-projects a file this
+    module wrote, accepting its own withheld-metrics markers (see
+    ``_Projection.marker``). Publication itself never passes it.
+    """
     if not isinstance(report_id, str) or not REPORT_ID.fullmatch(report_id):
         raise Refused("invalid_id")
     if not isinstance(report, dict) or not isinstance(report.get("runs"), list) or len(report["runs"]) > 5000:
@@ -612,7 +655,7 @@ def project(report, report_id):
     schema = report.get("schema_version")
     if schema is not None and not _int(schema, 1, 10**6):
         raise Refused("malformed")
-    projection = _Projection()
+    projection = _Projection(published)
     title = projection.title(report.get("title"))
     try:
         runs = [projection.run(index, run) for index, run in enumerate(report["runs"], 1)]

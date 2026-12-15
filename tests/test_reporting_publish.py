@@ -177,6 +177,43 @@ class IsolationTests(PublicationDirectory):
         self.assert_absent(SECRET, "<script>", "etc/passwd")
 
 
+class PublishedModeTests(PublicationDirectory):
+    """The viewer re-projects published files with ``published=True`` (stage 3 review)."""
+
+    def censored(self):
+        big = json.loads((FIXTURES / "20261214T054005-550c618a9261.json").read_text())
+        nginx = next(e for r_ in big["runs"] if r_["playbook"] == "nginx-diagnostyka.yml" for e in r_["events"]
+                     if e["type"] == "operations")["metrics"]
+        r = report(run("nginx-diagnostyka.yml", dict(nginx, **{"HTTP check": "Response received ghp_" + "a1" * 15})),
+                   run("nieznany-audyt.yml", {"Disk percent /": 99}),
+                   run("oom-audyt.yml", dict(OOM, extra=1)))
+        r["application_checks"] = [{"host": "node", "playbook": "nginx-diagnostyka.yml", "phase": "After",
+                                    "status": "OK", "note": "", "metrics": {"Unknown": 1}}]
+        return r
+
+    def test_every_marker_survives_re_projection(self):
+        r = self.censored()
+        out = publish.project(r, r["report_id"])
+        reasons = [e.get("withheld") for run_ in out["runs"] for e in run_["events"] if e["type"] == "operations"]
+        self.assertEqual(reasons, ["suspected_secret", "unregistered", "invalid"])
+        self.assertEqual(out["application_checks"][0]["withheld"], "invalid")
+        source = {k: v for k, v in out.items() if k not in ("publication_version", "report_id", "withheld")}
+        again = publish.project(json.loads(json.dumps(source)), r["report_id"], published=True)
+        self.assertEqual(again.pop("withheld")["metrics"], out.pop("withheld")["metrics"])
+        self.assertEqual(again, out)
+
+    def test_publication_itself_never_trusts_markers(self):
+        r = self.censored()
+        event = r["runs"][0]["events"][0]
+        event.pop("metrics")
+        event["withheld"] = "suspected_secret"
+        r["application_checks"][0].update(metrics={}, withheld="unregistered")
+        out = publish.project(r, r["report_id"])
+        self.assertEqual(out["runs"][0]["events"][0]["withheld"], "invalid")
+        self.assertNotIn("withheld", out["application_checks"][0])
+        self.assertEqual(set(out["withheld"]), set(publish.WITHHELD_KEYS))
+
+
 class RefusalTests(PublicationDirectory):
     def refused(self, code, *args, **kwargs):
         with self.assertRaises(publish.Refused) as ctx:
