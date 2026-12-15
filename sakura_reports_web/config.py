@@ -8,6 +8,7 @@ writable by nobody else. Example (stage 11 ships the packaged one):
     publication_group = "sakura-reports" # the group the viewer reads through
     data_dir = "/var/lib/sakura-reports" # the viewer's own data (accounts), mode 0700
     allowed_hosts = ["reports.example.edu"]
+    public_url = "https://reports.example.edu"  # the exact origin browsers use (scheme, host, port)
 
     [listen]
     host = "127.0.0.1"
@@ -49,7 +50,7 @@ DEFAULT_PATH = Path("/etc/sakura-reports/config.toml")
 MAX_CONFIG_BYTES = 64 * 1024
 AUTH_METHODS = frozenset(("local", "oidc"))
 _TOP = frozenset(("publication_dir", "publication_owner", "publication_group", "data_dir", "allowed_hosts",
-                  "listen", "auth", "security", "sessions", "proxy"))
+                  "public_url", "listen", "auth", "security", "sessions", "proxy"))
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 MAX_HOSTS = 16
@@ -79,6 +80,7 @@ class Config:
     max_hours: int = 12
     max_concurrent_hashes: int = 2
     trusted_proxies: tuple = ()
+    public_origin: str = ""  # "https://host" or "https://host:port", from public_url
 
 
 def _private_file(path):
@@ -177,6 +179,8 @@ def parse(data):
     if len(set(hosts)) != len(hosts):
         raise ConfigError("allowed_hosts lists a name twice")
 
+    public_origin = _public_origin(raw.get("public_url"), hosts)
+
     listen = raw.get("listen", {})
     host = listen.get("host", "127.0.0.1")
     port = listen.get("port", 8470)
@@ -219,7 +223,23 @@ def parse(data):
         raise ConfigError("proxy.trusted lists an address twice")
     return Config(Path(directory), tuple(hosts), raw["publication_owner"], raw["publication_group"],
                   Path(data_dir), host, port, tuple(methods), hsts, idle, longest, hashes,
-                  tuple(str(ipaddress.ip_address(a)) for a in trusted))
+                  tuple(str(ipaddress.ip_address(a)) for a in trusted), public_origin)
+
+
+PUBLIC_URL = re.compile(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?/?")
+
+
+def _public_origin(value, hosts):
+    """The exact origin of the viewer as browsers see it: https, an allowed host, an optional port."""
+    match = PUBLIC_URL.fullmatch(value) if isinstance(value, str) else None
+    if not match or match.group(1) not in hosts:
+        raise ConfigError("public_url must be https://<a host from allowed_hosts>[:port], without a path")
+    port = match.group(2)
+    if port is not None and (port.startswith("0") or not 1 <= int(port) <= 65535):
+        raise ConfigError("public_url has an invalid port")
+    if port == "443":
+        port = None
+    return "https://" + match.group(1) + (":" + port if port else "")
 
 
 def _address(value):

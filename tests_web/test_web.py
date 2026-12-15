@@ -39,6 +39,7 @@ publication_owner = "sakura"
 publication_group = "sakura-reports"
 data_dir = "/var/lib/sakura-reports"
 allowed_hosts = ["testserver"]
+public_url = "https://testserver"
 
 [auth]
 methods = ["local"]

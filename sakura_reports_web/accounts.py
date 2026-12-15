@@ -128,6 +128,14 @@ SCHEMA_V2 = (
         window_start INTEGER NOT NULL,
         locked_until INTEGER NOT NULL
     ) STRICT""",
+    """CREATE TABLE login_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL CHECK (length(key) = 64),
+        expires_at INTEGER NOT NULL
+    ) STRICT""",
+    """CREATE INDEX login_attempts_key ON login_attempts (key)""",
+    """CREATE INDEX sessions_expiry ON sessions (expires_at)""",
+    """CREATE INDEX login_events_at ON login_events (at)""",
 )
 
 

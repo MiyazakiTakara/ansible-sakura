@@ -6,14 +6,14 @@ route requires a signed-in principal, and the factory refuses to build an
 application without an authenticator.
 
 Sign-in and sign-out (stage 5) are form posts protected three ways: the
-``Origin`` (or ``Sec-Fetch-Site``) must be this site, the form must carry a
+``Sec-Fetch-Site`` and ``Origin`` headers must show this site, the form must carry a
 token bound to a ``__Host-`` cookie (sign-in) or to the session (sign-out), and
 the body is a small URL-encoded form parsed here, with a size limit and no
-repeated fields (see ``same_site`` for the headers). A successful sign-in always issues a new session cookie.
+repeated fields (see ``same_site`` for the headers). Malformed tokens are
+refused before any comparison. A successful sign-in always issues a new session cookie.
 """
-import hmac
+import contextlib
 import logging
-import re
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -30,7 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 import sakura_reports_view as view
 from . import __version__
 from .auth import LOGIN_COOKIE, SESSION_COOKIE, login_url, safe_next
-from .sessions import Unavailable, form_token, new_token, valid_token
+from .sessions import Unavailable, form_token, form_token_matches, new_token, valid_token
 from .security import SecurityHeaders, json_script
 from .store import INVALID, MISSING, OK, REMOVED, UNAVAILABLE, ReportStore, valid_id
 
@@ -105,8 +105,14 @@ def create_app(config, authenticator, store=None):
     if store is None:
         raise FailClosed("no report store")
     templates = _templates()
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        background = getattr(authenticator, "background", None)
+        with background() if callable(background) else contextlib.nullcontext():
+            yield
+
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, swagger_ui_oauth2_redirect_url=None,
-                  title="Sakura Reports", version=__version__)
+                  title="Sakura Reports", version=__version__, lifespan=lifespan)
     app.state.config = config
     app.state.store = store
 
@@ -119,7 +125,9 @@ def create_app(config, authenticator, store=None):
         return page(request, "error.html", status, title=title, text=text, code=status, principal=principal)
 
     signing = callable(getattr(authenticator, "sign_in", None))
-    hosts = frozenset(config.allowed_hosts)
+    trusted_origin = config.public_origin
+    if signing and not trusted_origin:
+        raise FailClosed("public_url is needed for sign-in forms")
 
     def principal_of(request):
         """The principal, or None. Raises Unavailable when sessions cannot be checked (fail-closed)."""
@@ -153,21 +161,25 @@ def create_app(config, authenticator, store=None):
         return render(principal)
 
     def same_site(request):
-        """A form post from a page of this site.
+        """A form post from a page of this site (the form token is checked as well, always).
 
-        Browsers send ``Sec-Fetch-Site``; it must say same-origin. ``Origin``
-        is ``null`` for these posts because of ``Referrer-Policy: no-referrer``;
-        any other value must name an allowed HTTPS host. Without
-        ``Sec-Fetch-Site`` the ``Origin`` decides, and ``null`` is refused. The
-        form token is checked as well, whatever these headers say.
+        - Neither ``Origin`` nor ``Sec-Fetch-Site``: refused.
+        - ``Sec-Fetch-Site``, when sent, must be ``same-origin``.
+        - ``Origin: null`` (sent with these forms because of
+          ``Referrer-Policy: no-referrer``) only together with
+          ``Sec-Fetch-Site: same-origin``.
+        - Any other ``Origin`` must equal the configured origin exactly:
+          scheme, host and port (``public_url``).
         """
         origin = request.headers.get("origin")
         fetch_site = request.headers.get("sec-fetch-site")
-        if origin is not None and origin != "null" and not same_origin(origin, hosts):
+        if origin is None and fetch_site is None:
             return False
-        if fetch_site is not None:
+        if fetch_site is not None and fetch_site != "same-origin":
+            return False
+        if origin is None or origin == "null":
             return fetch_site == "same-origin"
-        return origin != "null"
+        return origin == trusted_origin
 
     async def form(request, fields):
         """The posted form as {name: value}, or None when it is not a small, plain, well-formed form."""
@@ -228,7 +240,7 @@ def create_app(config, authenticator, store=None):
             return error_page(request, 400)
         next_path = safe_next(posted["next"])
         cookie = request.cookies.get(LOGIN_COOKIE)
-        if not valid_token(cookie) or not hmac.compare_digest(posted["csrf"], form_token(cookie, b"login form")):
+        if not valid_token(cookie) or not form_token_matches(posted["csrf"], form_token(cookie, b"login form")):
             return RedirectResponse(login_url(next_path, "form"), status_code=303)
         username = posted["username"].strip().lower()
         missing = tuple(name for name in ("username", "password") if not (username if name == "username"
@@ -262,7 +274,7 @@ def create_app(config, authenticator, store=None):
             return unavailable(request)
         if principal is None:
             return to_login(request, "/reports")
-        if posted is None or not hmac.compare_digest(posted["csrf"], principal.form_token):
+        if posted is None or not form_token_matches(posted["csrf"], principal.form_token):
             return error_page(request, 403, principal=principal)
         try:
             await run_in_threadpool(authenticator.sign_out, request)
@@ -317,15 +329,6 @@ def create_app(config, authenticator, store=None):
     # Outermost, so error responses and host rejections carry the headers too.
     app.add_middleware(SecurityHeaders, hsts=config.hsts)
     return app
-
-
-ORIGIN = re.compile(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?")
-
-
-def same_origin(origin, hosts):
-    """An HTTPS origin naming an allowed host (the proxy may use a port other than 443)."""
-    match = ORIGIN.fullmatch(origin)
-    return bool(match) and match.group(1) in hosts and (match.group(2) is None or 0 < int(match.group(2)) < 65536)
 
 
 def clear(response, name):

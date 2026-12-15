@@ -653,6 +653,32 @@ sessions (stage 5)".
   migration, the proxy rules and the configuration. It also has concurrency
   tests for parallel sign-ins and requests racing a password change.
 
+### Review fixes before merge (PR #50)
+
+1. **Parallel attempts.** Each attempt reserves a place in one write
+   transaction before any password is checked. The pause is checked again
+   after the Argon2id wait and before the session is created.
+2. **Pauses.** `locked_until` only grows. No parallel failure, success or
+   new window shortens or removes a pause.
+3. **Headers.** A form post with neither `Origin` nor `Sec-Fetch-Site` is
+   refused. `Origin: null` is accepted only with `Sec-Fetch-Site:
+   same-origin`, and the form token is always required.
+4. **Exact origin.** The new required setting `public_url` gives the scheme,
+   host and port. Any `Origin` other than `null` must equal it exactly.
+5. **Token format.** Form tokens are checked as 64 hex characters before the
+   comparison. Malformed values never cause a 500.
+6. **Cleanup.** Bounded batches of 500 rows run at start, in a background
+   thread every 60 seconds, and during requests at most once a minute. They
+   cover ended sessions, reservations, throttle rows and the 180-day log.
+7. **Previous session.** A successful sign-in deletes the session the
+   browser presented.
+8. **Expiry.** One rule for requests and cleanup: `now >= last_seen + idle`
+   or `now >= created_at + max`. Boundary tests cover both limits.
+9. **Tests.** Deterministic tests use a gated hasher (parallel attempts,
+   a pause set while waiting or hashing, crash and busy release, expiring
+   reservations), bounded and background cleanup, boundaries, previous
+   sessions, the exact origin and malformed tokens.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

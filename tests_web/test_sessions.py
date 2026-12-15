@@ -57,10 +57,12 @@ class Viewer(Published):
     def accounts(self):
         return acc.AccountStore.open(self.data)
 
-    def app_client(self, authenticator=None, **changes):
+    def app_client(self, authenticator=None, browser=True, **changes):
+        """A client that sends what a browser sends with these forms, unless browser=False."""
         config = self.config(allowed_hosts=("testserver",), data_dir=self.data, **changes)
         app = create_app(config, authenticator or self.authenticator, self.store)
-        return TestClient(app, base_url=HOST, follow_redirects=False)
+        headers = {"origin": "null", "sec-fetch-site": "same-origin"} if browser else {}
+        return TestClient(app, base_url=HOST, follow_redirects=False, headers=headers)
 
     def csrf(self, client, next_path="/reports"):
         page = client.get("/login", params={"next": next_path})
@@ -239,23 +241,63 @@ class CsrfTests(Viewer):
         self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
 
     def test_cross_site_posts_are_refused(self):
-        for headers in ({"origin": "https://evil.example"}, {"origin": "null"}, {"origin": "http://testserver"},
+        same = {"sec-fetch-site": "same-origin"}
+        for headers in ({}, {"origin": "https://evil.example"}, {"origin": "null"}, {"origin": "http://testserver"},
                         {"origin": "https://testserver.evil.example"}, {"origin": "https://testserver:99999"},
-                        {"origin": "https://testserver/"}, {"origin": "https://user@testserver"},
+                        {"origin": HOST + ":8443"}, {"origin": HOST + ":443"}, {"origin": HOST + "/"},
+                        {"origin": "HTTPS://TESTSERVER"}, {"origin": "https://user@testserver"}, {"origin": ""},
                         {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"},
-                        {"sec-fetch-site": "none"}, {"origin": "null", "sec-fetch-site": "cross-site"},
-                        {"origin": "https://evil.example", "sec-fetch-site": "same-origin"}):
+                        {"sec-fetch-site": "none"}, {"sec-fetch-site": ""}, {"origin": "null", "sec-fetch-site": "cross-site"},
+                        {"origin": "https://evil.example", **same}, {"origin": HOST + ":8443", **same},
+                        {"origin": HOST, "sec-fetch-site": "cross-site"}):
             with self.subTest(headers):
-                client = self.app_client()
+                client = self.app_client(browser=False)
                 response = self.sign_in(client, headers=headers)
                 self.assertEqual(response.status_code, 403)
                 self.assertNotIn(auth.SESSION_COOKIE, response.headers.get("set-cookie", ""))
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
         # What browsers send: Origin is null under Referrer-Policy: no-referrer.
-        for headers in ({"origin": "null", "sec-fetch-site": "same-origin"}, {"sec-fetch-site": "same-origin"},
-                        {"origin": HOST, "sec-fetch-site": "same-origin"}, {"origin": HOST + ":8443"}, {}):
+        for headers in ({"origin": "null", **same}, same, {"origin": HOST, **same}, {"origin": HOST}):
             with self.subTest(headers):
-                response = self.sign_in(self.app_client(), headers=headers)
+                response = self.sign_in(self.app_client(browser=False), headers=headers)
                 self.assertEqual(response.status_code, 303)
+
+    def test_the_exact_origin_includes_the_port(self):
+        config = cfg.parse(VALID_CONFIG.replace('"https://testserver"', '"https://testserver:8443"'))
+        self.assertEqual(config.public_origin, HOST + ":8443")
+        client = self.app_client(browser=False, public_origin=config.public_origin)
+        self.assertEqual(self.sign_in(client, headers={"origin": HOST}).status_code, 403)
+        client = self.app_client(browser=False, public_origin=config.public_origin)
+        self.assertEqual(self.sign_in(client, headers={"origin": HOST + ":8443"}).status_code, 303)
+
+    def test_public_url(self):
+        for url, origin in (("https://testserver", HOST), ("https://testserver/", HOST),
+                            ("https://testserver:443", HOST), ("https://testserver:8443", HOST + ":8443")):
+            with self.subTest(url):
+                self.assertEqual(cfg.parse(VALID_CONFIG.replace('"https://testserver"', f'"{url}"')).public_origin,
+                                 origin)
+        for url in ("http://testserver", "https://other.example", "https://testserver/reports", "https://testserver:0",
+                    "https://testserver:65536", "https://testserver:080", "https://TESTSERVER", "testserver",
+                    "https://user@testserver", "https://testserver?x", ""):
+            with self.subTest(url), self.assertRaises(cfg.ConfigError):
+                cfg.parse(VALID_CONFIG.replace('"https://testserver"', f'"{url}"'))
+        with self.assertRaises(cfg.ConfigError):
+            cfg.parse(VALID_CONFIG.replace('public_url = "https://testserver"\n', ""))
+
+    def test_malformed_form_tokens_never_cause_an_error(self):
+        client = self.signed_in()
+        for token in ("é" * 64, "\u0000" * 64, "g" * 64, "A" * 64, "0" * 63, "0" * 65, "x" * 5000, " " + "0" * 63):
+            with self.subTest(token=token[:8]):
+                fresh = self.app_client()
+                self.csrf(fresh)
+                response = fresh.post("/login", data={"username": "alice", "password": PASSWORD, "csrf": token,
+                                                      "next": "/reports"})
+                self.assertEqual((response.status_code, notice(response)), (303, "form"))
+                response = client.post("/logout", data={"csrf": token})
+                self.assertEqual(response.status_code, 403)
+        self.assertEqual(client.get("/reports").status_code, 200)
+        self.assertFalse(ses.form_token_matches(None, "0" * 64))
+        self.assertFalse(ses.form_token_matches(b"0" * 64, "0" * 64))
 
     def test_only_a_small_plain_form_is_accepted(self):
         client = self.app_client()
@@ -595,6 +637,292 @@ class ConcurrencyTests(Viewer):
             self.assertEqual(codes, sorted(codes), codes)
         for client in clients:
             self.assertEqual(client.get("/reports").status_code, 303)
+
+
+class GatedHasher:
+    """Wraps the real hasher; every verify waits at a gate, so tests decide when hashing ends."""
+
+    def __init__(self):
+        self.real = acc.HASHER
+        self.gate = threading.Event()
+        self.started = threading.Semaphore(0)
+        self.calls = 0
+        self.lock = threading.Lock()
+
+    def verify(self, stored, password):
+        with self.lock:
+            self.calls += 1
+        self.started.release()
+        if not self.gate.wait(30):
+            raise AssertionError("gate never opened")
+        return self.real.verify(stored, password)
+
+    def wait_started(self, n):
+        for _ in range(n):
+            if not self.started.acquire(timeout=30):
+                raise AssertionError("verification did not start")
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+class ParallelThrottleTests(Viewer):
+    """Review of PR #50, points 1 and 2."""
+
+    def manager_with(self, hashes=8):
+        return ses.SessionManager(self.data, 30, 12, hashes, clock=self.clock)
+
+    def account_key(self, name="alice"):
+        return ses.SessionManager._keys(name, "192.0.2.1")[0][0]
+
+    def throttle(self, key):
+        return self.rows("SELECT failures, window_start, locked_until FROM login_throttle WHERE key = ?", key)
+
+    def test_parallel_attempts_cannot_exceed_the_limit(self):
+        manager, hasher = self.manager_with(), GatedHasher()
+        with mock.patch.object(acc, "HASHER", hasher), ThreadPoolExecutor(10) as pool:
+            futures = [pool.submit(manager.sign_in, "alice", OTHER, f"192.0.2.{i}") for i in range(10)]
+            hasher.wait_started(ses.ACCOUNT_LIMIT)
+            for _ in range(3000):  # the other five are refused without waiting for the gate
+                if sum(f.done() for f in futures) == 10 - ses.ACCOUNT_LIMIT:
+                    break
+                threading.Event().wait(0.01)
+            refused = [f.result(timeout=30).outcome for f in futures if f.done()]
+            hasher.gate.set()
+            outcomes = sorted(f.result(timeout=30).outcome for f in futures)
+        self.assertEqual(sorted(refused), ["rate_limited"] * 5)
+        self.assertEqual(hasher.calls, ses.ACCOUNT_LIMIT)
+        self.assertEqual(outcomes, ["failed"] * 5 + ["rate_limited"] * 5)
+        self.assertEqual(self.rows("SELECT count(*) FROM login_attempts"), [(0,)])
+        (failures, _, locked_until), = self.throttle(self.account_key())
+        self.assertEqual((failures, locked_until), (0, int(self.clock.now) + ses.ACCOUNT_PAUSE))
+        self.assertEqual(manager.sign_in("alice", PASSWORD, "198.51.100.1").outcome, "rate_limited")
+
+    def test_the_pause_is_checked_again_after_waiting_for_argon2id(self):
+        manager = self.manager_with(hashes=1)
+        manager.hashing.acquire()  # someone else is hashing
+        with ThreadPoolExecutor(1) as pool, mock.patch.object(acc, "HASHER", mock.Mock(wraps=acc.HASHER)) as hasher:
+            future = pool.submit(manager.sign_in, "alice", PASSWORD, "192.0.2.1")
+            for _ in range(300):  # until the attempt holds its reservation
+                if self.rows("SELECT count(*) FROM login_attempts") == [(2,)]:
+                    break
+                threading.Event().wait(0.01)
+            with self.accounts() as store, store.transaction() as c:
+                c.execute("INSERT INTO login_throttle VALUES (?, 0, ?, ?)",
+                          (self.account_key(), int(self.clock.now), int(self.clock.now) + 300))
+            manager.hashing.release()
+            self.assertEqual(future.result(timeout=30).outcome, "rate_limited")
+            hasher.verify.assert_not_called()
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM login_attempts"), [(0,)])
+
+    def test_a_pause_set_during_hashing_stops_a_correct_password(self):
+        manager, hasher = self.manager_with(), GatedHasher()
+        with mock.patch.object(acc, "HASHER", hasher), ThreadPoolExecutor(1) as pool:
+            future = pool.submit(manager.sign_in, "alice", PASSWORD, "192.0.2.1")
+            hasher.wait_started(1)
+            until = int(self.clock.now) + 300
+            with self.accounts() as store, store.transaction() as c:
+                c.execute("INSERT INTO login_throttle VALUES (?, 0, ?, ?)", (self.account_key(), 0, until))
+            hasher.gate.set()
+            self.assertEqual(future.result(timeout=30).outcome, "rate_limited")
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+        self.assertEqual(self.throttle(self.account_key())[0][2], until)  # the pause is untouched
+
+    def test_no_attempt_shortens_or_removes_a_pause(self):
+        key, now = self.account_key(), int(self.clock.now)
+        far = now + 3600
+        with self.accounts() as store, store.transaction() as c:
+            c.execute("INSERT INTO login_throttle VALUES (?, 4, ?, ?)", (key, now, far))
+        with self.accounts() as store, store.transaction():
+            ses.SessionManager._failure(store, key, now, 5, 900, 300)  # would pause until now + 300
+        self.assertEqual(self.throttle(key)[0][2], far)
+        with self.accounts() as store, store.transaction():
+            ses.SessionManager._failure(store, key, now + 2000, 5, 900, 300)  # outside the window
+        self.assertEqual(self.throttle(key)[0][2], far)
+
+    def test_a_success_does_not_clear_another_keys_pause(self):
+        for i in range(5):
+            self.manager.sign_in("alice", OTHER, "192.0.2.1")
+        self.assertEqual(self.manager.sign_in("bob", PASSWORD, "198.51.100.1").outcome, "signed_in")
+        self.assertEqual(self.manager.sign_in("alice", PASSWORD, "198.51.100.1").outcome, "rate_limited")
+
+    def test_a_crash_during_hashing_releases_the_reservation(self):
+        with mock.patch.object(acc.AccountStore, "verify", side_effect=RuntimeError("worker died")):
+            with self.assertRaises(RuntimeError):
+                self.manager.sign_in("alice", PASSWORD, "192.0.2.1")
+        self.assertEqual(self.rows("SELECT count(*) FROM login_attempts"), [(0,)])
+
+    def test_a_reservation_left_behind_expires(self):
+        key = self.account_key()
+        with self.accounts() as store, store.transaction() as c:
+            c.executemany("INSERT INTO login_attempts (key, expires_at) VALUES (?, ?)",
+                          [(key, int(self.clock.now) + ses.RESERVATION)] * ses.ACCOUNT_LIMIT)
+        self.assertEqual(self.manager.sign_in("alice", PASSWORD, "192.0.2.1").outcome, "rate_limited")
+        self.clock.advance(ses.RESERVATION)
+        self.assertEqual(self.manager.sign_in("alice", PASSWORD, "192.0.2.1").outcome, "signed_in")
+
+    def test_busy_releases_the_reservation(self):
+        manager = self.manager_with(hashes=1)
+        manager.hashing.acquire()
+        self.addCleanup(manager.hashing.release)
+        with mock.patch.object(ses, "HASH_WAIT", 0.01):
+            for _ in range(ses.ACCOUNT_LIMIT + 2):
+                self.assertEqual(manager.sign_in("alice", PASSWORD, "192.0.2.1").outcome, "busy")
+        self.assertEqual(self.rows("SELECT count(*) FROM login_attempts"), [(0,)])
+
+
+class CleanupTests(Viewer):
+    """Review of PR #50, point 6."""
+
+    def fill(self, n):
+        now = int(self.clock.now)
+        with self.accounts() as store, store.transaction() as c:
+            c.executemany("INSERT INTO sessions VALUES (?, 'local', 1, 'alice', 0, ?, ?, ?)",
+                          [(f"{i:064x}", now - 99999, now - 99999, now - 1) for i in range(n)])
+            c.executemany("INSERT INTO login_events (at, method, account, outcome, client) VALUES "
+                          "('2001-01-01T00:00:00+00:00', 'local', 'alice', 'failed', '192.0.2.1')", [()] * n)
+            c.executemany("INSERT INTO login_attempts (key, expires_at) VALUES (?, ?)", [("a" * 64, now)] * n)
+            c.executemany("INSERT INTO login_throttle VALUES (?, 1, 0, 0)", [(f"{i:064x}",) for i in range(n)])
+
+    def counts(self):
+        return [self.rows(f"SELECT count(*) FROM {t}")[0][0]
+                for t in ("sessions", "login_events", "login_attempts", "login_throttle")]
+
+    def test_cleanup_is_bounded_and_regular(self):
+        self.fill(1200)
+        with self.accounts() as store:
+            self.assertTrue(self.manager.maintain(store, force=True))
+        self.assertEqual(self.counts(), [700] * 4)
+        with self.accounts() as store:
+            self.assertFalse(self.manager.maintain(store))  # not again within MAINTAIN_EVERY
+            self.clock.advance(ses.MAINTAIN_EVERY)
+            self.assertTrue(self.manager.maintain(store))
+            self.clock.advance(ses.MAINTAIN_EVERY)
+            self.assertTrue(self.manager.maintain(store))
+        self.assertEqual(self.counts(), [0] * 4)
+
+    def test_any_request_cleans_up_not_only_a_sign_in(self):
+        client = self.signed_in()
+        self.fill(10)
+        self.clock.advance(ses.MAINTAIN_EVERY)
+        self.assertEqual(client.get("/reports").status_code, 200)
+        self.assertEqual(self.counts()[0], 1)  # only the live session is left
+        self.assertEqual(self.counts()[1:], [1, 0, 0])  # the sign-in event is recent
+
+    def test_live_rows_are_kept(self):
+        client = self.signed_in()
+        for i in range(3):
+            self.manager.sign_in("bob", OTHER, "192.0.2.1")
+        with self.accounts() as store:
+            self.manager.maintain(store, force=True)
+        self.assertEqual(self.counts()[0], 1)
+        self.assertGreaterEqual(self.counts()[3], 1)
+        self.assertEqual(client.get("/reports").status_code, 200)
+
+    def test_cleanup_runs_in_the_background_without_traffic(self):
+        self.fill(5)
+        stop = threading.Event()
+        thread = threading.Thread(target=self.manager.maintenance_loop, args=(stop, 0.01))
+        thread.start()
+        try:
+            for _ in range(500):
+                if self.counts() == [0, 0, 0, 0]:
+                    break
+                threading.Event().wait(0.01)
+        finally:
+            stop.set()
+            thread.join(5)
+        self.assertEqual(self.counts(), [0, 0, 0, 0])
+
+    def test_the_application_runs_the_background_cleanup(self):
+        with mock.patch.object(ses, "MAINTAIN_EVERY", 0.01), \
+                mock.patch.object(ses.SessionManager, "maintenance_loop", autospec=True) as loop:
+            with self.app_client():
+                pass
+        loop.assert_called_once()
+
+
+class PreviousSessionTests(Viewer):
+    """Review of PR #50, point 7. A signed-in browser posts the form again (e.g. from an open tab)."""
+
+    def sign_in(self, client, username="alice", password=PASSWORD, next_path="/reports", headers=None):
+        cookie = ses.new_token()
+        client.cookies.set(auth.LOGIN_COOKIE, cookie)
+        return client.post("/login", data={"username": username, "password": password, "next": next_path,
+                                           "csrf": ses.form_token(cookie, b"login form")})
+
+    def test_signing_in_again_ends_the_session_this_browser_presented(self):
+        client = self.signed_in()
+        first = client.cookies.get(auth.SESSION_COOKIE)
+        self.assertEqual(self.sign_in(client).status_code, 303)
+        second = client.cookies.get(auth.SESSION_COOKIE)
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.rows("SELECT id_hash FROM sessions"), [(ses.digest(second),)])
+        replay = self.app_client()
+        replay.cookies.set(auth.SESSION_COOKIE, first)
+        self.assertEqual(replay.get("/reports").status_code, 303)
+        self.assertEqual(client.get("/reports").status_code, 200)
+
+    def test_also_when_another_account_signs_in(self):
+        client = self.signed_in("alice")
+        self.assertEqual(self.sign_in(client, "bob").status_code, 303)
+        self.assertEqual([r[0] for r in self.rows("SELECT subject FROM sessions")], ["bob"])
+
+    def test_a_failed_sign_in_keeps_the_current_session(self):
+        client = self.signed_in()
+        self.sign_in(client, "alice", OTHER)
+        self.assertEqual(client.get("/reports").status_code, 200)
+
+    def test_other_browsers_keep_their_sessions(self):
+        first, second = self.signed_in(), self.signed_in()
+        self.sign_in(first)
+        self.assertEqual(second.get("/reports").status_code, 200)
+
+
+class BoundaryTests(Viewer):
+    """Review of PR #50, point 8: one rule, now >= limit means ended, for requests and cleanup alike."""
+
+    def session_at(self, created):
+        self.clock.now = created
+        return self.manager.sign_in("alice", PASSWORD, "192.0.2.1").token
+
+    def test_idle_limit_boundary(self):
+        start = 1_800_000_000
+        token = self.session_at(start)
+        self.clock.now = start + 30 * 60 - 1
+        self.assertIsNotNone(self.manager.resume(token, "x")[0])  # also records activity
+        token = self.session_at(start + 10_000)
+        self.clock.now = start + 10_000 + 30 * 60
+        self.assertEqual(self.manager.resume(token, "x"), (None, "expired"))
+
+    def test_absolute_limit_boundary(self):
+        start = 1_800_000_000
+        token = self.session_at(start)
+        for at in range(start + 25 * 60, start + 12 * 3600, 25 * 60):
+            self.clock.now = at
+            self.assertIsNotNone(self.manager.resume(token, "x")[0])
+        self.clock.now = start + 12 * 3600 - 1
+        self.assertIsNotNone(self.manager.resume(token, "x")[0])
+        self.clock.now = start + 12 * 3600
+        self.assertEqual(self.manager.resume(token, "x"), (None, "expired"))
+
+    def test_cleanup_and_requests_agree(self):
+        idle = self.manager.idle
+        connection = sqlite3.connect(":memory:")
+        for last_seen, expires_at, now in ((0, 10**6, idle - 1), (0, 10**6, idle), (0, 10**6, idle + 1),
+                                           (0, 100, 99), (0, 100, 100), (0, 100, 101), (50, 100, 100)):
+            with self.subTest(last_seen=last_seen, expires_at=expires_at, now=now):
+                in_sql = connection.execute(
+                    "SELECT " + ses.ENDED_SQL.replace("expires_at", "?").replace("last_seen", "?"),
+                    (expires_at, now, last_seen, idle, now)).fetchone()[0]
+                self.assertEqual(bool(in_sql), self.manager.ended(last_seen, expires_at, now))
+
+    def test_the_lifetime_starts_at_sign_in(self):
+        start = 1_800_000_000
+        self.session_at(start)
+        (created, last_seen, expires_at), = self.rows("SELECT created_at, last_seen, expires_at FROM sessions")
+        self.assertEqual((created, last_seen, expires_at), (start, start, start + 12 * 3600))
 
 
 class MigrationTests(unittest.TestCase):

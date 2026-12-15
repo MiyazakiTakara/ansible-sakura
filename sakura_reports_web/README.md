@@ -21,6 +21,8 @@ of these holds:
   range;
 - `listen.host` is not a loopback address. Only the HTTPS proxy (stage 11)
   publishes the viewer;
+- `public_url` is not `https://` plus a host from `allowed_hosts` and an
+  optional port, without a path;
 - `allowed_hosts` is empty, holds a wildcard anywhere, or holds anything but
   lower-case DNS names and IPv4 addresses (no ports, IPv6, trailing dots or
   duplicates);
@@ -42,6 +44,7 @@ publication_owner = "sakura"            # the account that publishes (controller
 publication_group = "sakura-reports"    # the group the viewer reads through
 data_dir = "/var/lib/sakura-reports"     # the viewer's own data (accounts), mode 0700
 allowed_hosts = ["reports.example.edu"]
+public_url = "https://reports.example.edu"  # exact origin: scheme, host, port
 
 [listen]
 host = "127.0.0.1"
@@ -257,7 +260,9 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
 - **Session IDs.** 32 random bytes from `secrets` (43 URL-safe characters),
   new at every sign-in. Only the SHA-256 digest is stored, in the `sessions`
   table. An ID the server did not issue is never adopted, so a planted cookie
-  cannot fix a session.
+  cannot fix a session. A successful sign-in also deletes the session whose
+  cookie the browser sent with the form (for example from a tab that was
+  already signed in, or as another account). Other browsers keep theirs.
 - **Cookies.**
   - `__Host-sakura_session=<id>; Path=/; Secure; HttpOnly; SameSite=Lax`,
     with no `Domain` and no `Max-Age`, so the browser drops it when it
@@ -266,9 +271,13 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
     cleared after sign-in.
   - The cookies are always `Secure`. The viewer is reached only through the
     HTTPS proxy.
-- **Lifetime.** A session ends after `sessions.idle_minutes` without a
-  request (default 30) and at the latest `sessions.max_hours` after sign-in
-  (default 12). Activity is recorded at most every 30 seconds.
+- **Lifetime.** One rule, used by requests and by cleanup alike: a session
+  has ended when `now >= last_seen + idle_minutes` or
+  `now >= created_at + max_hours` (defaults 30 minutes and 12 hours). One
+  second before either limit it is still valid; at the limit it is not.
+  Activity (`last_seen`) is recorded at most every 30 seconds, so a session
+  can end up to 30 seconds before a full idle period from the last request.
+  A well-formed cookie with no session counts as an ended session.
 - **Every protected request** reads the session and its account again. The
   account must still exist with the same ID and name, be enabled, and have
   the `session_epoch` recorded at sign-in. So `user passwd`, `user disable`
@@ -279,9 +288,16 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
   - Sign-in and sign-out are POST forms. The sign-in form carries an HMAC of
     the `__Host-sakura_login` cookie, and the sign-out form an HMAC of the
     session ID.
-  - `Sec-Fetch-Site` must be `same-origin`. Browsers send `Origin: null`
-    here because of `Referrer-Policy: no-referrer`; any other `Origin` must
-    be `https://` plus an allowed host, with an optional port.
+  - A post with neither `Origin` nor `Sec-Fetch-Site` is refused (403).
+  - `Sec-Fetch-Site`, when sent, must be `same-origin`.
+  - `Origin: null` (what browsers send here, because of
+    `Referrer-Policy: no-referrer`) is accepted only with
+    `Sec-Fetch-Site: same-origin`.
+  - Any other `Origin` must equal the viewer's origin from `public_url`
+    exactly: scheme, host and port (`:443` is written without the port).
+  - The form token must be 64 lower-case hex characters before it is
+    compared, in constant time. Anything else is an expired form (sign-in)
+    or 403 (sign-out), never an error.
   - The body must be `application/x-www-form-urlencoded`, at most 8 KiB,
     UTF-8, with no repeated or unknown fields.
 - **Brute force.**
@@ -290,14 +306,33 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
     address for 15 minutes.
   - While paused, no password is checked. Names and addresses are stored
     only as digests in `login_throttle`.
+  - Parallel attempts are counted before any password is checked. Each
+    attempt reserves a place (`login_attempts`) in one write transaction,
+    and is refused when the failures in the window plus the attempts in
+    progress reach the limit. So 10 simultaneous guesses for one name check
+    at most 5 passwords.
+  - The pause is checked again after waiting for an Argon2id slot and before
+    the session is created, so a pause set by a parallel failure also stops
+    a correct password.
+  - A pause is only ever extended (`max(locked_until, now + pause)`). No
+    failure, success or new window shortens or removes it. A success clears
+    the name's failure count, not its pause.
+  - A reservation left by a crashed worker expires after 120 seconds.
   - At most `auth.max_concurrent_hashes` (default 2, range 1 to 8) Argon2id
     verifications run at once. A sign-in that waits more than 10 seconds is
     answered "busy".
 - **Sign-in log.** `login_events` holds the time, the method, the account
   name (or "(unknown account)") and the client address for signed in,
   failed, rate limited, busy, signed out, expired and revoked. It never holds
-  a password, session ID, digest or attempted unknown name. Entries older
-  than 180 days are removed.
+  a password, session ID, digest or attempted unknown name.
+- **Cleanup.**
+  - It removes ended sessions, expired reservations, idle throttle rows, and
+    sign-in log entries older than 180 days.
+  - It runs at start, then every 60 seconds in a background thread while the
+    viewer runs, and also during requests (at most once a minute), whether
+    or not anyone signs in.
+  - Each run removes at most 500 rows of each kind, so one run never blocks
+    for long.
 - **Reverse proxy.**
   - The client address is the TCP peer.
   - `X-Forwarded-For` is used only when the peer is listed in
@@ -309,8 +344,8 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
   the schema differs, or SQLite raises an error, every page answers 503
   "Sign-in unavailable", sign-in is refused and nothing is served. At start,
   the same problems stop the viewer.
-- **Schema version 2.** It adds `sessions`, `login_events` and
-  `login_throttle`. A stage 4 database gains them in one transaction the
+- **Schema version 2.** It adds `sessions`, `login_events`,
+  `login_throttle` and `login_attempts`. A stage 4 database gains them in one transaction the
   first time it is opened for writing: when the viewer starts, or by any
   `sakura-reports user` command that changes accounts. Until then, the
   read-only `user list` and `user audit` refuse it.

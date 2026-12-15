@@ -14,6 +14,7 @@ is trusted for identity or scheme: cookies are always ``Secure``.
 """
 from dataclasses import dataclass
 import ipaddress
+import threading
 from typing import Protocol
 from urllib.parse import quote
 
@@ -58,6 +59,10 @@ class SessionAuthenticator:
         self.manager = manager
         self.trusted = frozenset(trusted_proxies)
 
+    def background(self):
+        """A context manager for the application's lifetime: periodic session cleanup."""
+        return _Maintenance(self.manager)
+
     def client(self, request):
         return client_address(request, self.trusted)
 
@@ -70,12 +75,28 @@ class SessionAuthenticator:
         return Principal(session.name, session.method, session.form_token())
 
     def sign_in(self, request, username, password):
-        return self.manager.sign_in(username, password, self.client(request))
+        # The session cookie this browser sent, if any, ends when the new one starts.
+        return self.manager.sign_in(username, password, self.client(request), request.cookies.get(SESSION_COOKIE))
 
     def sign_out(self, request):
         session = getattr(request.state, "session", None)
         if session is not None:
             self.manager.sign_out(session, self.client(request))
+
+
+class _Maintenance:
+    def __init__(self, manager):
+        self.manager, self.stop = manager, threading.Event()
+        self.thread = threading.Thread(target=manager.maintenance_loop, args=(self.stop,),
+                                       name="sakura-reports-cleanup", daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.thread.join(timeout=5)
 
 
 def _ip(text):

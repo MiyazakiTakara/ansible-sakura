@@ -39,6 +39,7 @@ publication_owner = "sakura"
 publication_group = "sakura-reports"
 data_dir = "{self.data}"
 allowed_hosts = ["reports.example.edu"]
+public_url = "https://reports.example.edu"
 
 [auth]
 methods = ["local"]

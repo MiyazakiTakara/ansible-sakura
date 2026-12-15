@@ -6,32 +6,54 @@ Sessions
     database, so a copy of the database cannot be used to take over a session.
     Every protected request looks the session up again and checks:
 
-    - the idle limit (``sessions.idle_minutes``, default 30) and the absolute
-      limit (``sessions.max_hours``, default 12, counted from sign-in);
-    - for a local account: the account still exists, is enabled and has the
-      ``session_epoch`` recorded at sign-in.
+    - the time limits. A session has ended when ``now >= last_seen + idle``
+      or ``now >= created_at + max``, where idle is ``sessions.idle_minutes``
+      (default 30) and max is ``sessions.max_hours`` (default 12). The same
+      rule is used for requests and for cleanup (``ended`` and ``ENDED_SQL``).
+      ``last_seen`` is written at most every 30 seconds;
+    - for a local account: the account still exists with the same ID and name,
+      is enabled and has the ``session_epoch`` recorded at sign-in.
 
-    A password change, disable or delete also deletes the account's sessions
-    in the same transaction, so they end at once. A new ID is issued at every
-    sign-in, and an ID the server did not issue is never adopted (no session
-    fixation). Signing out deletes the row.
+    A password change, disable or delete therefore ends the account's
+    sessions at their next request. A new ID is issued at every sign-in, the
+    session the browser presented before is deleted, and an ID the server did
+    not issue is never adopted (no session fixation). Signing out deletes the
+    row.
 
 Sign-in throttling
-    Failed attempts are counted per account name and per client address
-    (stored as SHA-256 digests, so attempted names are not kept). 5 failures
-    for one name within 15 minutes pause that name for 5 minutes; 20 failures
-    from one address within 15 minutes pause that address for 15 minutes.
-    While paused, no password is checked. At most
-    ``auth.max_concurrent_hashes`` Argon2id verifications run at once (64 MiB
-    each); a sign-in that cannot start one within 10 seconds is answered
-    "busy" without checking the password.
+    Attempts are limited per account name and per client address (both
+    stored as SHA-256 digests, so attempted names are not kept): 5 for one
+    name within 15 minutes, then that name is paused for 5 minutes; 20 from
+    one address within 15 minutes, then that address is paused for 15 minutes.
+
+    Every attempt first reserves a place, in one write transaction: it is
+    refused when a key is paused or when its failures in the window plus the
+    attempts still in progress reach the limit. Parallel attempts therefore
+    cannot run more password checks than the limit allows. The pause is
+    checked again after waiting for an Argon2id slot and once more before the
+    session is created. A failure adds to the count; reaching the limit sets
+    ``locked_until`` to ``max(locked_until, now + pause)``, so no attempt
+    ever shortens or removes an active pause. A success clears the name's
+    failure count, never its pause. A reservation left by a crashed worker
+    expires after ``RESERVATION`` seconds.
+
+    At most ``auth.max_concurrent_hashes`` Argon2id verifications run at once
+    (64 MiB each); a sign-in that cannot start one within 10 seconds is
+    answered "busy" without checking the password.
 
 Sign-in log
     ``login_events`` records signed in, failed, rate limited, busy, signed
     out, expired and revoked, with the time, the method, the account name only
     when the account exists (else "(unknown account)") and the client address.
-    Never a password, session ID or digest. Entries older than 180 days are
-    removed.
+    Never a password, session ID or digest.
+
+Cleanup
+    At most every ``MAINTAIN_EVERY`` seconds, any request (not only a
+    successful sign-in) removes ended sessions, expired reservations, idle
+    throttle rows and sign-in log entries older than 180 days, at most
+    ``MAINTAIN_BATCH`` rows of each per run. The viewer's start runs it, and a
+    background thread runs it every ``MAINTAIN_EVERY`` seconds while the
+    viewer is up, so it does not depend on traffic.
 
 Fail-closed
     Any problem with the database (unsafe files, wrong schema, SQLite error)
@@ -41,6 +63,7 @@ from dataclasses import dataclass
 import datetime as dt
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import sqlite3
@@ -50,12 +73,19 @@ import time
 from . import accounts as acc
 
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+FORM_TOKEN = re.compile(r"[0-9a-f]{64}")
 ACCOUNT_LIMIT, ACCOUNT_WINDOW, ACCOUNT_PAUSE = 5, 15 * 60, 5 * 60
 CLIENT_LIMIT, CLIENT_WINDOW, CLIENT_PAUSE = 20, 15 * 60, 15 * 60
 HASH_WAIT = 10.0
+RESERVATION = 120         # seconds a reservation outlives a crashed worker
 TOUCH_EVERY = 30          # seconds between last_seen updates of one session
 EVENT_DAYS = 180
+MAINTAIN_EVERY = 60
+MAINTAIN_BATCH = 500
 UNKNOWN = "(unknown account)"
+LOG = logging.getLogger("sakura.reports.web")
+# A session has ended when either limit is reached (parameters: now, idle seconds, now).
+ENDED_SQL = "(expires_at <= ? OR last_seen + ? <= ?)"
 
 
 class Unavailable(Exception):
@@ -88,6 +118,12 @@ def form_token(secret, purpose):
     return hmac.new(secret.encode("ascii"), b"sakura-reports " + purpose, hashlib.sha256).hexdigest()
 
 
+def form_token_matches(posted, expected):
+    """Constant-time comparison of a posted form token, after checking its format (never raises)."""
+    return isinstance(posted, str) and FORM_TOKEN.fullmatch(posted) is not None \
+        and hmac.compare_digest(posted, expected)
+
+
 def new_token():
     return secrets.token_urlsafe(32)
 
@@ -103,6 +139,8 @@ class SessionManager:
         self.longest = max_hours * 3600
         self.clock = clock
         self.hashing = threading.BoundedSemaphore(max_concurrent_hashes)
+        self._maintained = None
+        self._maintaining = threading.Lock()
 
     def open(self):
         """The account store; raises Unavailable instead of any storage error."""
@@ -112,8 +150,8 @@ class SessionManager:
             raise Unavailable(type(error).__name__) from None
 
     def check(self):
-        """Used at start: the database must open and match the schema."""
-        self.open().close()
+        """Used at start: the database must open and match the schema. Also cleans up."""
+        self._run(lambda store: self.maintain(store, force=True))
 
     def _run(self, work):
         try:
@@ -122,34 +160,151 @@ class SessionManager:
         except sqlite3.Error as error:
             raise Unavailable(type(error).__name__) from None
 
+    def ended(self, last_seen, expires_at, now):
+        """The one expiry rule (ENDED_SQL is the same rule for cleanup)."""
+        return now >= expires_at or now >= last_seen + self.idle
+
+    # Cleanup -----------------------------------------------------------
+
+    def maintain(self, store, force=False):
+        """Bounded cleanup, at most every MAINTAIN_EVERY seconds per process."""
+        now = int(self.clock())
+        with self._maintaining:
+            if not force and self._maintained is not None and now - self._maintained < MAINTAIN_EVERY:
+                return False
+            self._maintained = now
+        cutoff = (dt.datetime.fromtimestamp(now, dt.timezone.utc) - dt.timedelta(days=EVENT_DAYS)).isoformat()
+        window = max(ACCOUNT_WINDOW, CLIENT_WINDOW)
+        with store.transaction() as c:
+            for table, condition, args in (
+                    ("sessions", ENDED_SQL, (now, self.idle, now)),
+                    ("login_attempts", "expires_at <= ?", (now,)),
+                    ("login_throttle", "locked_until <= ? AND window_start <= ?", (now, now - window)),
+                    ("login_events", "at < ?", (cutoff,))):
+                c.execute(f"DELETE FROM {table} WHERE rowid IN "
+                          f"(SELECT rowid FROM {table} WHERE {condition} LIMIT {MAINTAIN_BATCH})", args)
+        return True
+
+    def maintenance_loop(self, stop, interval=MAINTAIN_EVERY):
+        """Run cleanup until ``stop`` (a threading.Event) is set, so it does not depend on traffic."""
+        while not stop.wait(interval):
+            try:
+                self._run(lambda store: self.maintain(store, force=True))
+            except Exception as error:  # noqa: BLE001 - requests fail closed on their own; keep trying
+                LOG.warning("Session cleanup failed: %s", type(error).__name__)
+
     # Sign-in -----------------------------------------------------------
 
-    def sign_in(self, username, password, client):
-        return self._run(lambda store: self._sign_in(store, username, password, client))
+    def sign_in(self, username, password, client, previous=None):
+        """Check a local password and create a session. ``previous`` is the session cookie the browser sent."""
+        return self._run(lambda store: self._sign_in(store, username, password, client, previous))
 
-    def _sign_in(self, store, username, password, client):
-        now = int(self.clock())
+    @staticmethod
+    def _keys(username, client):
+        return ((digest("account:" + (username or "")[:256]), ACCOUNT_LIMIT, ACCOUNT_WINDOW, ACCOUNT_PAUSE),
+                (digest("client:" + client), CLIENT_LIMIT, CLIENT_WINDOW, CLIENT_PAUSE))
+
+    def _sign_in(self, store, username, password, client, previous):
+        self.maintain(store)
         name = username if acc.valid_username(username) else None
-        account_key = digest("account:" + (username or "")[:256])
-        client_key = digest("client:" + client)
-        if self._paused(store, account_key, now) or self._paused(store, client_key, now):
+        keys = self._keys(username, client)
+        reserved = self._reserve(store, keys)
+        if reserved is None:
             self._event(store, "rate_limited", name, client)
             return SignIn("rate_limited")
-        if not self.hashing.acquire(timeout=HASH_WAIT):
-            self._event(store, "busy", name, client)
-            return SignIn("busy")
         try:
-            verified = store.verify(name or "", password)
-        finally:
-            self.hashing.release()
-        if verified is None:
-            with store.transaction():
-                self._failure(store, account_key, now, ACCOUNT_LIMIT, ACCOUNT_WINDOW, ACCOUNT_PAUSE)
-                self._failure(store, client_key, now, CLIENT_LIMIT, CLIENT_WINDOW, CLIENT_PAUSE)
-                self._event(store, "failed", name, client, transaction=False)
-            return SignIn("failed")
+            if not self.hashing.acquire(timeout=HASH_WAIT):
+                with store.transaction():
+                    self._release(store, reserved)
+                    self._event(store, "busy", name, client, transaction=False)
+                return SignIn("busy")
+            try:
+                if self._any_paused(store, keys, int(self.clock())):  # paused while this attempt waited
+                    with store.transaction():
+                        self._release(store, reserved)
+                        self._event(store, "rate_limited", name, client, transaction=False)
+                    return SignIn("rate_limited")
+                verified = store.verify(name or "", password)
+            finally:
+                self.hashing.release()
+            now = int(self.clock())
+            if verified is None:
+                with store.transaction():
+                    self._release(store, reserved)
+                    for key, limit, window, pause in keys:
+                        self._failure(store, key, now, limit, window, pause)
+                    self._event(store, "failed", name, client, transaction=False)
+                return SignIn("failed")
+            return self._create(store, verified, keys, reserved, client, previous, now)
+        except BaseException:
+            try:
+                with store.transaction():
+                    self._release(store, reserved)
+            except Exception:  # noqa: BLE001 - the reservation expires on its own
+                pass
+            raise
+
+    def _reserve(self, store, keys):
+        """Reservation IDs, or None when a key is paused or its budget is in use. One write transaction."""
+        now = int(self.clock())
+        c = store.connection
+        with store.transaction():
+            c.execute("DELETE FROM login_attempts WHERE expires_at <= ?", (now,))
+            for key, limit, window, _ in keys:
+                row = c.execute("SELECT failures, window_start, locked_until FROM login_throttle WHERE key = ?",
+                                (key,)).fetchone()
+                failures = 0
+                if row is not None:
+                    if row[2] > now:
+                        return None
+                    failures = row[0] if now - row[1] < window else 0
+                pending = c.execute("SELECT count(*) FROM login_attempts WHERE key = ?", (key,)).fetchone()[0]
+                if failures + pending >= limit:
+                    return None
+            return [c.execute("INSERT INTO login_attempts (key, expires_at) VALUES (?, ?)",
+                              (key, now + RESERVATION)).lastrowid for key, *_ in keys]
+
+    @staticmethod
+    def _release(store, reserved):
+        store.connection.executemany("DELETE FROM login_attempts WHERE id = ?", [(i,) for i in reserved])
+
+    @staticmethod
+    def _any_paused(store, keys, now):
+        c = store.connection
+        for key, *_ in keys:
+            row = c.execute("SELECT locked_until FROM login_throttle WHERE key = ?", (key,)).fetchone()
+            if row is not None and row[0] > now:
+                return True
+        return False
+
+    @staticmethod
+    def _failure(store, key, now, limit, window, pause):
+        c = store.connection
+        row = c.execute("SELECT failures, window_start, locked_until FROM login_throttle WHERE key = ?",
+                        (key,)).fetchone()
+        locked_until = row[2] if row else 0
+        if row is None or now - row[1] >= window:
+            failures, start = 1, now
+        else:
+            failures, start = row[0] + 1, row[1]
+        if failures >= limit:
+            failures, start = 0, now
+            locked_until = max(locked_until, now + pause)  # never shortened by a later attempt
+        c.execute("INSERT INTO login_throttle (key, failures, window_start, locked_until) VALUES (?, ?, ?, ?) "
+                  "ON CONFLICT (key) DO UPDATE SET failures = excluded.failures, "
+                  "window_start = excluded.window_start, "
+                  "locked_until = max(login_throttle.locked_until, excluded.locked_until)",
+                  (key, failures, start, locked_until))
+
+    def _create(self, store, verified, keys, reserved, client, previous, now):
         token = new_token()
+        account_key = keys[0][0]
         with store.transaction() as c:
+            self._release(store, reserved)
+            if self._any_paused(store, keys, now):
+                # A parallel failure paused this name or address while the password was checked.
+                self._event(store, "rate_limited", verified.username, client, transaction=False)
+                return SignIn("rate_limited")
             # Created only if the account is still exactly the one verified.
             created = c.execute(
                 "INSERT INTO sessions (id_hash, method, user_id, subject, session_epoch, created_at, last_seen, "
@@ -158,44 +313,20 @@ class SessionManager:
                 (digest(token), now, now, now + self.longest, verified.id, verified.username,
                  verified.session_epoch)).rowcount
             if created:
-                c.execute("DELETE FROM login_throttle WHERE key = ?", (account_key,))
-                self._prune(c, now)
+                c.execute("UPDATE login_throttle SET failures = 0 WHERE key = ?", (account_key,))
+                if valid_token(previous):
+                    c.execute("DELETE FROM sessions WHERE id_hash = ?", (digest(previous),))
             self._event(store, "signed_in" if created else "failed", verified.username, client, transaction=False)
         return SignIn("signed_in", token) if created else SignIn("failed")
 
-    @staticmethod
-    def _paused(store, key, now):
-        row = store.connection.execute("SELECT locked_until FROM login_throttle WHERE key = ?", (key,)).fetchone()
-        return row is not None and row[0] > now
-
-    @staticmethod
-    def _failure(store, key, now, limit, window, pause):
-        c = store.connection
-        row = c.execute("SELECT failures, window_start FROM login_throttle WHERE key = ?", (key,)).fetchone()
-        failures, start = (1, now) if row is None or now - row[1] >= window else (row[0] + 1, row[1])
-        locked_until = 0
-        if failures >= limit:
-            failures, start, locked_until = 0, now, now + pause
-        c.execute("INSERT INTO login_throttle (key, failures, window_start, locked_until) VALUES (?, ?, ?, ?) "
-                  "ON CONFLICT (key) DO UPDATE SET failures = excluded.failures, "
-                  "window_start = excluded.window_start, locked_until = excluded.locked_until",
-                  (key, failures, start, locked_until))
-
-    def _prune(self, c, now):
-        c.execute("DELETE FROM sessions WHERE expires_at <= ? OR last_seen <= ?", (now, now - self.idle))
-        c.execute("DELETE FROM login_throttle WHERE locked_until <= ? AND window_start <= ?",
-                  (now, now - max(ACCOUNT_WINDOW, CLIENT_WINDOW)))
-        cutoff = (dt.datetime.fromtimestamp(now, dt.timezone.utc) - dt.timedelta(days=EVENT_DAYS)).isoformat()
-        c.execute("DELETE FROM login_events WHERE at < ?", (cutoff,))
-
-    def _event(self, store, outcome, name, client, transaction=True):
-        if name is not None and store.account(name) is None:
+    def _event(self, store, outcome, name, client, transaction=True, method="local"):
+        if name is not None and method == "local" and store.account(name) is None:
             name = None
 
         def write():
             store.connection.execute(
-                "INSERT INTO login_events (at, method, account, outcome, client) VALUES (?, 'local', ?, ?, ?)",
-                (acc.now(), name or UNKNOWN, outcome, client))
+                "INSERT INTO login_events (at, method, account, outcome, client) VALUES (?, ?, ?, ?, ?)",
+                (acc.now(), method, name or UNKNOWN, outcome, client))
         if transaction:
             with store.transaction():
                 write()
@@ -205,10 +336,20 @@ class SessionManager:
     # Every protected request -------------------------------------------
 
     def resume(self, token, client):
-        """(Session, None) for a valid session, else (None, reason): missing, expired or revoked."""
+        """(Session, None) for a valid session, else (None, reason): missing, expired or revoked.
+
+        "missing" means no session cookie. A well-formed ID with no session
+        (ended and cleaned up, or never issued) counts as expired.
+        """
         if not valid_token(token):
             return None, "missing"
-        return self._run(lambda store: self._resume(store, token, client))
+
+        def work(store):
+            try:
+                return self._resume(store, token, client)
+            finally:
+                self.maintain(store)  # after this request's own check, so its notice is kept
+        return self._run(work)
 
     def _resume(self, store, token, client):
         now = int(self.clock())
@@ -218,12 +359,12 @@ class SessionManager:
             "u.username, u.disabled, u.session_epoch FROM sessions s LEFT JOIN users u ON u.id = s.user_id "
             "WHERE s.id_hash = ?", (key,)).fetchone()
         if row is None:
-            return None, "missing"
+            return None, "expired"
         method, user_id, subject, epoch, last_seen, expires_at, username, disabled, current = row
         reason = None
         if method == "local" and (username is None or disabled or current != epoch or username != subject):
             reason = "revoked"
-        elif now - last_seen > self.idle or now >= expires_at:
+        elif self.ended(last_seen, expires_at, now):
             reason = "expired"
         elif method != "local":
             reason = "revoked"  # stage 6 adds OIDC sessions and their revalidation
