@@ -8,13 +8,22 @@ writable by nobody else. Example (stage 11 ships the packaged one):
     publication_group = "sakura-reports" # the group the viewer reads through
     data_dir = "/var/lib/sakura-reports" # the viewer's own data (accounts), mode 0700
     allowed_hosts = ["reports.example.edu"]
+    public_url = "https://reports.example.edu"  # the exact origin browsers use (scheme, host, port)
 
     [listen]
     host = "127.0.0.1"
     port = 8470
 
     [auth]
-    methods = ["local"]          # "local" (stage 4/5) and/or "oidc" (stage 6)
+    methods = ["local"]          # "local" (stage 5) and/or "oidc" (stage 6)
+    max_concurrent_hashes = 2    # Argon2id verifications at once (64 MiB each)
+
+    [sessions]
+    idle_minutes = 30            # sign out after this long without a request (5 to 240)
+    max_hours = 12               # and at the latest this long after sign-in (1 to 24)
+
+    [proxy]
+    trusted = ["127.0.0.1"]      # peers whose X-Forwarded-For is believed (default: none)
 
     [security]
     hsts = true                  # only when the proxy serves HTTPS
@@ -23,8 +32,9 @@ Every value is checked for its type as well as its meaning; a value of the
 wrong type is a refusal to start, never a crash or a default. Host names are
 lower-case DNS names or IPv4 addresses, without wildcards.
 
-No secret is read from this file. OIDC client secrets and session keys come
-with their own stages and their own protected files.
+No secret is read from this file. Sessions need no signing key: their IDs are
+random and stored only as digests. OIDC client secrets come with stage 6 and
+their own protected file.
 """
 from dataclasses import dataclass
 import grp
@@ -40,12 +50,14 @@ DEFAULT_PATH = Path("/etc/sakura-reports/config.toml")
 MAX_CONFIG_BYTES = 64 * 1024
 AUTH_METHODS = frozenset(("local", "oidc"))
 _TOP = frozenset(("publication_dir", "publication_owner", "publication_group", "data_dir", "allowed_hosts",
-                  "listen", "auth", "security"))
+                  "public_url", "listen", "auth", "security", "sessions", "proxy"))
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 MAX_HOSTS = 16
 _LISTEN = frozenset(("host", "port"))
-_AUTH = frozenset(("methods",))
+_AUTH = frozenset(("methods", "max_concurrent_hashes"))
+_SESSIONS = frozenset(("idle_minutes", "max_hours"))
+_PROXY = frozenset(("trusted",))
 _SECURITY = frozenset(("hsts",))
 
 
@@ -64,6 +76,11 @@ class Config:
     port: int = 8470
     auth_methods: tuple = ()
     hsts: bool = False
+    idle_minutes: int = 30
+    max_hours: int = 12
+    max_concurrent_hashes: int = 2
+    trusted_proxies: tuple = ()
+    public_origin: str = ""  # "https://host" or "https://host:port", from public_url
 
 
 def _private_file(path):
@@ -130,7 +147,8 @@ def parse(data):
     except Exception:
         raise ConfigError("configuration cannot be read") from None
     _unknown("configuration", raw, _TOP)
-    for section, allowed in (("listen", _LISTEN), ("auth", _AUTH), ("security", _SECURITY)):
+    for section, allowed in (("listen", _LISTEN), ("auth", _AUTH), ("security", _SECURITY),
+                             ("sessions", _SESSIONS), ("proxy", _PROXY)):
         if not isinstance(raw.get(section, {}), dict):
             raise ConfigError(f"[{section}] must be a table")
         _unknown(f"[{section}]", raw.get(section, {}), allowed)
@@ -161,6 +179,8 @@ def parse(data):
     if len(set(hosts)) != len(hosts):
         raise ConfigError("allowed_hosts lists a name twice")
 
+    public_origin = _public_origin(raw.get("public_url"), hosts)
+
     listen = raw.get("listen", {})
     host = listen.get("host", "127.0.0.1")
     port = listen.get("port", 8470)
@@ -178,11 +198,58 @@ def parse(data):
             or len(set(methods)) != len(methods) or not set(methods) <= AUTH_METHODS):
         raise ConfigError("auth.methods must name at least one of: local, oidc. Anonymous access is not supported")
 
+    hashes = raw.get("auth", {}).get("max_concurrent_hashes", 2)
+    if type(hashes) is not int or not 1 <= hashes <= 8:
+        raise ConfigError("auth.max_concurrent_hashes must be an integer from 1 to 8")
+
     hsts = raw.get("security", {}).get("hsts", False)
     if type(hsts) is not bool:
         raise ConfigError("security.hsts must be true or false")
+
+    sessions = raw.get("sessions", {})
+    idle = sessions.get("idle_minutes", 30)
+    longest = sessions.get("max_hours", 12)
+    if type(idle) is not int or not 5 <= idle <= 240:
+        raise ConfigError("sessions.idle_minutes must be an integer from 5 to 240")
+    if type(longest) is not int or not 1 <= longest <= 24:
+        raise ConfigError("sessions.max_hours must be an integer from 1 to 24")
+    if idle > longest * 60:
+        raise ConfigError("sessions.idle_minutes must not exceed sessions.max_hours")
+
+    trusted = raw.get("proxy", {}).get("trusted", [])
+    if not isinstance(trusted, list) or len(trusted) > 16 or not all(_address(a) for a in trusted):
+        raise ConfigError("proxy.trusted must list up to 16 IP addresses (no networks or names)")
+    if len(set(trusted)) != len(trusted):
+        raise ConfigError("proxy.trusted lists an address twice")
     return Config(Path(directory), tuple(hosts), raw["publication_owner"], raw["publication_group"],
-                  Path(data_dir), host, port, tuple(methods), hsts)
+                  Path(data_dir), host, port, tuple(methods), hsts, idle, longest, hashes,
+                  tuple(str(ipaddress.ip_address(a)) for a in trusted), public_origin)
+
+
+PUBLIC_URL = re.compile(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?/?")
+
+
+def _public_origin(value, hosts):
+    """The exact origin of the viewer as browsers see it: https, an allowed host, an optional port."""
+    match = PUBLIC_URL.fullmatch(value) if isinstance(value, str) else None
+    if not match or match.group(1) not in hosts:
+        raise ConfigError("public_url must be https://<a host from allowed_hosts>[:port], without a path")
+    port = match.group(2)
+    if port is not None and (port.startswith("0") or not 1 <= int(port) <= 65535):
+        raise ConfigError("public_url has an invalid port")
+    if port == "443":
+        port = None
+    return "https://" + match.group(1) + (":" + port if port else "")
+
+
+def _address(value):
+    if not isinstance(value, str) or "/" in value:
+        return False
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _inside(path, other):

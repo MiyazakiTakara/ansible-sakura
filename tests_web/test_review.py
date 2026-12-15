@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import tempfile
@@ -385,7 +386,10 @@ class AllowedHostsTests(unittest.TestCase):
     """Point 4."""
 
     def parse(self, hosts):
-        return cfg.parse(VALID_CONFIG.replace('["testserver"]', json.dumps(hosts)))
+        text = VALID_CONFIG.replace('["testserver"]', json.dumps(hosts))
+        if hosts and isinstance(hosts[0], str) and re.fullmatch(r"[a-z0-9.-]+", hosts[0]):
+            text = text.replace('"https://testserver"', json.dumps("https://" + hosts[0]))
+        return cfg.parse(text)
 
     def test_valid_names(self):
         hosts = ["reports.example.edu", "testserver", "127.0.0.1", "xn--bcher-kva.example", "a-b.c-d.example",
@@ -418,7 +422,7 @@ class ConfigTypeTests(unittest.TestCase):
 
     SETTINGS = (
         (None, "publication_dir"), (None, "publication_owner"), (None, "publication_group"), (None, "data_dir"),
-        (None, "allowed_hosts"), ("listen", "host"), ("listen", "port"), ("auth", "methods"),
+        (None, "allowed_hosts"), (None, "public_url"), ("listen", "host"), ("listen", "port"), ("auth", "methods"),
         ("security", "hsts"), (None, "listen"), (None, "auth"), (None, "security"),
     )
     VALID = {("security", "hsts"): {"true", "false"}, ("listen", "port"): {"8470"},
@@ -430,7 +434,7 @@ class ConfigTypeTests(unittest.TestCase):
     def text(section, key, literal):
         top = {"publication_dir": '"/srv/published"', "publication_owner": '"sakura"',
                "publication_group": '"sakura-reports"', "data_dir": '"/var/lib/sakura-reports"',
-               "allowed_hosts": '["testserver"]'}
+               "allowed_hosts": '["testserver", "local"]', "public_url": '"https://local"'}
         tables = {"listen": {"host": '"127.0.0.1"', "port": "8470"}, "auth": {"methods": '["local"]'},
                   "security": {"hsts": "false"}}
         if section is None and key in tables:

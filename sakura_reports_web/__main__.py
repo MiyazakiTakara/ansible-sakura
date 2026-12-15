@@ -14,7 +14,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     from .app import FailClosed, create_app
-    from .auth import NotAvailable, from_config
+    from .auth import NotAvailable, Unavailable, from_config
     from .config import ConfigError, account_ids, load
     from .store import ReportStore, UnsafeDirectory
 
@@ -26,11 +26,16 @@ def main(argv=None):
     except (ConfigError, NotAvailable, UnsafeDirectory, FailClosed) as error:
         print(f"sakura-reports-web: refusing to start: {error}", file=sys.stderr)
         return 2
+    except Unavailable as error:  # its text is an exception type only
+        print(f"sakura-reports-web: refusing to start: the account database is unavailable ({error})",
+              file=sys.stderr)
+        return 2
     except Exception as error:  # noqa: BLE001 - fail closed; its text is not shown
         print(f"sakura-reports-web: refusing to start: unexpected {type(error).__name__}", file=sys.stderr)
         return 2
 
-    import uvicorn  # pragma: no cover - reached only once a sign-in method exists
+    import uvicorn  # pragma: no cover - tests stop before the server runs
+    # proxy_headers stays off: client addresses come from auth.client_address and proxy.trusted only.
     uvicorn.run(app, host=config.host, port=config.port, server_header=False, date_header=False,
                 proxy_headers=False, access_log=False, log_level="warning")
     return 0  # pragma: no cover
