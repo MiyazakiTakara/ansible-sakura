@@ -16,7 +16,10 @@
       <summary class="btn">Search and filters{% if query.active %} ({{ query.active }} active){% endif %} {{ ui.icon("chev") }}</summary>
       <form class="toolbar" id="filters" method="get" action="/reports" role="search" data-filters-form>
         <div class="field field-search"><label for="q">Search</label>
-          <input class="input" id="q" name="q" type="search" value="{{ query.q }}" maxlength="120" placeholder="Title, report ID, host or check" autocomplete="off" spellcheck="false"></div>
+          <div class="search-row">
+            <input class="input" id="q" name="q" type="search" value="{{ query.q }}" maxlength="120" placeholder="Title, report ID, host or check" autocomplete="off" spellcheck="false">
+            <button class="btn" type="submit" data-apply>Search</button>
+          </div></div>
         <div class="field"><label for="f-status">Status</label>
           <select class="select" id="f-status" name="status">
             <option value="">Any status</option>
@@ -33,7 +36,6 @@
             {% for value in KINDS %}<option value="{{ value }}"{% if query.kind == value %} selected{% endif %}>{{ KIND_LABEL[value] }}</option>{% endfor %}
           </select></div>
         <div class="toolbar-actions">
-          <button class="btn" type="submit" data-apply>Apply filters</button>
           {% if query.active %}<a class="btn btn-quiet" href="/reports{% if query.order != 'newest' %}?order={{ query.order }}{% endif %}">Clear filters</a>{% endif %}
         </div>
       </form>
@@ -47,17 +49,24 @@
         </select></span>
     </div>
 
-    {% if unreadable %}
+    {% if unreadable and total_all %}
     <div class="notice notice-warn list-notice" role="status">{{ ui.icon("warn") }}
       <div><strong>{{ plural(unreadable, "published report") }} could not be read</strong>
       <p>{{ "It failed" if unreadable == 1 else "They failed" }} validation, so {{ "it is" if unreadable == 1 else "they are" }} not listed. Reports saved by Sakura Ansible are not affected. Administrator: the service log names each one.</p></div>
     </div>
     {% endif %}
 
-    {% if not total_all %}
+    {% if not total_all and unreadable %}
+    <div class="state" role="alert">
+      <h2>No published report could be read</h2>
+      <p>{{ plural(unreadable, "published report") }} {{ "was" if unreadable == 1 else "were" }} found, but {{ "it" if unreadable == 1 else "none" }} passed validation, so nothing is listed. Reports saved by Sakura Ansible on the controller are not affected.</p>
+      <p>Administrator: the viewer's log names each file and the check it failed.</p>
+    </div>
+    {% elif not total_all %}
     <div class="state" role="status">
       <h2>No reports published yet</h2>
-      <p>Reports appear here after Sakura Ansible saves a report and publishes it for the viewer. Run a check with <code>sakura reports run</code>, or wait for the next scheduled job.</p>
+      <p>Reports appear here after Sakura Ansible saves a report and publishes it for the viewer. Run a report profile, for example <code>sakura reports run health --target linux</code>, or wait for the next scheduled job.</p>
+      <p>Reports saved but not listed: publication for the viewer may not be turned on yet on the controller.</p>
     </div>
     {% elif not rows %}
     <div class="state" role="status">
@@ -109,7 +118,7 @@
     {% else %}
     <div class="state" role="alert"><h2>The report list could not be loaded</h2>
       <p>The publication directory could not be read or failed its checks, so no reports are shown. Reports already saved by Sakura Ansible are not affected.</p>
-      <p>Administrator: check <code>sakura-reports status</code> and the service log.</p>
+      <p>Administrator: the viewer's log names the check that failed. The directory is <code>publication_dir</code> in the viewer's configuration.</p>
       <a class="btn" href="{{ link() }}">Try again</a></div>
     {% endif %}
   </section>

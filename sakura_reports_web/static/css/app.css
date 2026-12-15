@@ -121,10 +121,10 @@ table.data tbody tr:last-child td { border-bottom: 0; }
   align-items: end; padding: var(--s4); border-bottom: 1px solid var(--line); }
 .toolbar .field label { font-size: var(--t-xs); color: var(--ink-2); font-weight: 500; }
 .toolbar-actions { display: flex; gap: var(--s2); align-items: center; }
-/* With JavaScript the selects apply at once and the search applies with Enter,
-   as in the prototype; the button stays reachable and shows when focused. */
-.js .toolbar [data-apply]:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden;
-  clip: rect(0 0 0 0); white-space: nowrap; }
+/* Search: the field and its button; the button also applies the selects without JavaScript. */
+.search-row { display: flex; gap: var(--s2); }
+.search-row .input { flex: 1; min-width: 0; }
+.search-row .btn { flex: none; }
 .list-meta { display: flex; justify-content: space-between; align-items: center; padding: var(--s3) var(--s4);
   font-size: var(--t-xs); color: var(--ink-2); border-bottom: 1px solid var(--line); gap: var(--s3); flex-wrap: wrap; }
 .list-notice { margin: var(--s3) var(--s4) 0; }
@@ -215,7 +215,7 @@ table.reports .r-title a:hover { text-decoration: underline; }
   .toolbar { grid-template-columns: 1fr; }
   .input, .select { min-height: 44px; font-size: 1rem; }
   .select-inline { min-height: 44px; }
-  .pager .btn { min-height: 44px; min-width: 44px; }
+  .pager .btn, .search-row .btn { min-height: 44px; min-width: 44px; }
   .filters-d > summary { display: inline-flex; gap: var(--s2); min-height: 44px; }
   .filters-d[open] > summary svg { transform: rotate(180deg); }
   .filters-d > summary svg { width: 14px; height: 14px; }

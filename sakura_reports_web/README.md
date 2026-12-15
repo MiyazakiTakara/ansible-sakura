@@ -176,11 +176,20 @@ The index:
   again only when its inode, size, modification or change time changed, so a
   refresh costs one `stat` per report. Requests do not wait for a refresh
   another request is running;
-- fails closed: when the directory fails its checks the page answers 503 with
-  the error state, never an older list. More than 100,000 report files are
+- fails closed: the directory checks run on every request, also when the
+  cached list is fresh, and when they fail the page answers 503 with the
+  error state, never an older list. The request that takes the refresh lock
+  holds it until the refresh ends (no gap between the check and the
+  refresh); other requests use the previous list meanwhile. More than 100,000 report files are
   refused the same way;
 - counts files that fail validation and says so above the list ("N published
-  reports could not be read"); the service log names each one. Files removed
+  reports could not be read"); the service log names each one. When every
+  file failed, the page says so ("No published report could be read")
+  instead of "No reports published yet".
+- types: the built-in profiles named by the view model (kept equal to the
+  controller's profile registry by a test), "Custom profile" for any other
+  profile, then single check, maintenance and legacy. The profile ID and
+  title are searchable. Files removed
   by retention (`.removed`) and any other file are not listed.
 
 Measured locally with 3000 reports: first build 2.5 s (in the background),
@@ -209,7 +218,7 @@ system); a test keeps the two blocks identical.
 JavaScript (`static/js/theme.js`, `static/js/app.js`, same origin, no inline
 code, no network calls) only adds: the theme toggle, applying a select at
 once, and opening a report by clicking anywhere on its row. Without it the
-theme follows the system, the toggle is hidden, "Apply filters" submits the
+theme follows the system, the toggle is hidden, "Search" submits the whole
 form and every row has a real link.
 
 Tests:

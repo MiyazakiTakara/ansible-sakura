@@ -173,7 +173,7 @@ class FixtureListTests(Published):
     def test_the_form_works_without_javascript(self):
         page = self.get()
         self.assertIn('<form class="toolbar" id="filters" method="get" action="/reports" role="search"', page)
-        self.assertIn('<button class="btn" type="submit" data-apply>Apply filters</button>', page)
+        self.assertIn('<button class="btn" type="submit" data-apply>Search</button>', page)
         self.assertIn('<select class="select select-inline" id="order" name="order" form="filters">', page)
         for name in ("q", "status", "severity", "type"):
             self.assertRegex(page, rf'<(input|select)[^>]+name="{name}"')
@@ -207,7 +207,8 @@ class StateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             page = self.client(directory(tmp)).get("/reports").text
             self.assertIn("No reports published yet", page)
-            self.assertIn("<code>sakura reports run</code>", page)
+            self.assertIn("<code>sakura reports run health --target linux</code>", page)
+            self.assertNotIn("could not be read", page)
             self.assertNotIn("<table", page)
             self.assertNotIn('class="pager"', page)
 
@@ -542,3 +543,172 @@ class ThemeTokenTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Fixes asked for before merging PR #52."""
+
+    def client(self, d, index=None):
+        return StateTests().client(d, index=index)
+
+    def test_an_unsafe_directory_is_refused_even_with_a_fresh_cached_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = directory(tmp)
+            publish.publish_file(FIXTURES[0], d)
+            index = listing.ReportIndex(store_for(d), refresh_seconds=3600)
+            http = self.client(d, index=index)
+            self.assertEqual(len(rows(http.get("/reports").text)), 1)
+            for break_it, fix_it in ((lambda: os.chmod(d, 0o755), lambda: os.chmod(d, 0o750)),
+                                     (lambda: os.chmod(d, 0o770), lambda: os.chmod(d, 0o750)),
+                                     (lambda: os.rename(d, d.with_name("moved")), lambda: os.rename(d.with_name("moved"), d))):
+                break_it()
+                try:
+                    with self.assertLogs("sakura.reports.web", "ERROR"):
+                        response = http.get("/reports")
+                finally:
+                    fix_it()
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(rows(response.text), [])
+                self.assertIn("The report list could not be loaded", response.text)
+                self.assertEqual(len(rows(http.get("/reports").text)), 1)  # the same cache, once safe again
+
+    def test_a_replaced_directory_is_refused_with_a_fresh_cached_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = directory(tmp)
+            publish.publish_file(FIXTURES[0], d)
+            index = listing.ReportIndex(store_for(d), refresh_seconds=3600)
+            index.refresh()
+            os.rename(d, d.with_name("old"))
+            directory(tmp)  # a new directory under the same name
+            with self.assertLogs("sakura.reports.web", "ERROR"), self.assertRaises(listing.Unavailable):
+                index.snapshot()
+
+    def test_the_lock_is_held_from_the_check_to_the_end_of_the_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = directory(tmp)
+            publish.publish_file(FIXTURES[0], d)
+            index = listing.ReportIndex(store_for(d))
+            events, real_lock, real_rebuild = [], index._lock, index._rebuild
+
+            class Recording:
+                def acquire(self, blocking=True):
+                    got = real_lock.acquire(blocking)
+                    events.append(("acquire", got))
+                    return got
+
+                def release(self):
+                    events.append(("release", None))
+                    real_lock.release()
+
+                def __enter__(self):
+                    self.acquire()
+                    return self
+
+                def __exit__(self, *exc):
+                    self.release()
+
+            def rebuild():
+                events.append(("rebuild", real_lock.locked()))
+                return real_rebuild()
+            index._lock, index._rebuild = Recording(), rebuild
+            index.snapshot()
+            self.assertEqual(events, [("acquire", True), ("rebuild", True), ("release", None)])
+
+    def test_parallel_stale_requests_rebuild_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = directory(tmp)
+            publish.publish_file(FIXTURES[0], d)
+            now = [0.0]
+            index = listing.ReportIndex(store_for(d), clock=lambda: now[0], refresh_seconds=5)
+            index.snapshot()
+            now[0] = 100
+            gate, entered, calls, real = threading.Event(), threading.Event(), [], index._rebuild
+
+            def slow():
+                calls.append(1)
+                entered.set()
+                gate.wait(10)
+                return real()
+            index._rebuild = slow
+            first = threading.Thread(target=index.snapshot)
+            first.start()
+            self.assertTrue(entered.wait(10))
+            results = [index.snapshot() for _ in range(5)]  # while the first one rebuilds
+            gate.set()
+            first.join(10)
+            self.assertEqual(len(calls), 1)
+            self.assertTrue(all(r is not None and len(r.entries) == 1 for r in results))
+
+    def test_all_reports_invalid_is_not_shown_as_no_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = directory(tmp)
+            for n, body in enumerate((b'{"schema_version": 2}', b"not json")):
+                path = d / f"20261201T120000-deadbeef000{n}.json"
+                path.write_bytes(body)
+                os.chmod(path, 0o640)
+            with self.assertLogs("sakura.reports.web", "WARNING"):
+                page = self.client(d).get("/reports").text
+            self.assertIn("No published report could be read", page)
+            self.assertIn("2 published reports were found, but none passed validation", page)
+            self.assertNotIn("No reports published yet", page)
+            self.assertNotIn('class="notice notice-warn list-notice"', page)  # said once, in the state
+            self.assertNotIn("deadbeef", page)
+
+    def test_custom_profiles_are_listed_and_filtered(self):
+        source = next(p for p in FIXTURES if json.loads(p.read_text()).get("profile", {}).get("id") == "health")
+        report = json.loads(source.read_text())
+        report["profile"]["id"] = "custom-web-tier"
+        report["profile"]["title"] = "Web tier checks"
+        report["title"] = "Web tier checks"
+        report["report_id"] = "20261210T101010-c0570a1e0001"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = directory(tmp)
+            publish.publish(report, d, "20261210T101010-c0570a1e0001")
+            publish.publish_file(source, d)
+            http = self.client(d)
+            page = http.get("/reports", params={"type": "custom"}).text
+            self.assertEqual(rows(page), ["20261210T101010-c0570a1e0001"])
+            self.assertIn("Custom profile, ID", page)
+            self.assertIn('<option value="custom" selected>Custom profile</option>', page)
+            self.assertEqual(rows(http.get("/reports", params={"type": "health"}).text), [source.stem])
+            self.assertEqual(rows(http.get("/reports", params={"q": "custom-web-tier"}).text),
+                             ["20261210T101010-c0570a1e0001"])
+            self.assertEqual(rows(http.get("/reports", params={"type": "check"}).text), [])
+
+    def test_every_built_in_profile_has_a_filter(self):
+        import sakura_report_profiles as profiles
+        self.assertEqual(set(profiles.PROFILES), set(listing.BUILT_IN_PROFILES))
+        self.assertLessEqual(set(profiles.PROFILES), set(listing.KINDS))
+        self.assertTrue(all(kind in listing.KIND_LABEL for kind in listing.KINDS))
+
+    def test_commands_in_messages_parse_with_the_real_command_lines(self):
+        import sakura_cli
+        from sakura_reports_web import cli as web_cli
+        sources = list((PACKAGE / "templates").glob("*.html")) + list(PACKAGE.glob("*.py"))
+        found = []
+        for path in sources:
+            for command in re.findall(r"<code>(sakura(?:-reports)? [^<{]+)</code>|'(sakura(?:-reports)? [a-z][^']+)'",
+                                      path.read_text()):
+                command = next(c for c in command if c)
+                found.append((path.name, command))
+                words = command.split()
+                parser = web_cli._parser() if words[0] == "sakura-reports" else sakura_cli.parser()
+                with self.subTest(command=command, file=path.name):
+                    if words[-1] in ("NAME", "add"):  # "user add" names the command; the account name follows
+                        words = words + (["someone"] if words[-1] == "add" else [])
+                        words = [w if w != "NAME" else "someone" for w in words]
+                    try:
+                        parser.parse_args(words[1:])
+                    except SystemExit:
+                        self.fail(f"{path.name}: {command!r} is not a valid command")
+        self.assertIn(("reports.html", "sakura reports run health --target linux"), found)
+        self.assertIn(("login.html", "sakura-reports user add"), found)
+
+    def test_search_has_a_visible_button(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = directory(tmp)
+            publish.publish_file(FIXTURES[0], d)
+            page = self.client(d).get("/reports").text
+            self.assertRegex(page, r'<input class="input" id="q"[^>]*>\s*<button class="btn" type="submit" data-apply>Search</button>')
+            css = (PACKAGE / "static" / "css" / "app.css").read_text()
+            self.assertNotIn("[data-apply]:not(:focus)", css)  # never hidden

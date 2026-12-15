@@ -52,3 +52,13 @@ class WebIsolationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProfileNamesTests(unittest.TestCase):
+    def test_the_view_names_every_built_in_profile(self):
+        # The report list offers a filter per built-in profile, taken from the view model's
+        # names; a profile added to the registry must be named there too.
+        import sakura_report_profiles as profiles
+        import sakura_reports_view as view
+        built_in = {k for k in view.PROFILE_KIND if k not in ("check", "maintenance", "legacy")}
+        self.assertEqual(set(profiles.PROFILES), built_in)

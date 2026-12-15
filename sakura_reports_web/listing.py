@@ -49,9 +49,14 @@ SEVERITY_FILTER = (*LEVELS, "none", "unassessed")
 SEVERITY_RANK = {level: i for i, level in enumerate(SEVERITY_FILTER)}
 STATUS_FILTER = (("OK", "OK"), ("WARNING", "Warning"), ("ERROR", "Error"))
 STATUS_LABEL = {"OK": "OK", "WARNING": "Warning", "ERROR": "Error", "UNKNOWN": "Unknown"}
-KINDS = ("comprehensive", "health", "security", "applications", "backup", "updates", "routine", "check",
+# Built-in profiles: those the view model names (tests/test_reports_web_isolation.py
+# keeps that list equal to the controller's profile registry). Any other profile ID
+# is one an administrator defined (custom-...), listed as "Custom profile".
+BUILT_IN_PROFILES = tuple(k for k in view.PROFILE_KIND if k not in ("check", "maintenance", "legacy"))
+KINDS = ("comprehensive", "health", "security", "applications", "backup", "updates", "routine", "custom", "check",
          "maintenance", "legacy")
-KIND_LABEL = {**view.PROFILE_KIND}
+assert set(BUILT_IN_PROFILES) <= set(KINDS), "a new built-in profile needs a list filter"
+KIND_LABEL = {**view.PROFILE_KIND, "custom": "Custom profile"}
 ORDERS = (("newest", "Newest first"), ("oldest", "Oldest first"), ("severity", "Highest finding first"))
 
 
@@ -78,7 +83,7 @@ class Entry:
 def _kind(m):
     profile = m["profile"]
     if profile:
-        return profile.get("id") if profile.get("id") in KINDS else "check"
+        return profile.get("id") if profile.get("id") in BUILT_IN_PROFILES else "custom"
     if m["legacy"]:
         return "legacy"
     if m["report"].get("application_checks"):
@@ -106,7 +111,8 @@ def summarise(report_id, report):
     partial = bool(troubled or not_run or (cov and (cov["counts"]["NOT_RUN"] or cov["counts"]["FAILED"])))
     checks = sorted(m["checks"])
     words = [report.get("title") or "", title, report_id, report.get("target") or "", *m["hosts"], *checks,
-             *(view.check_name(c) for c in checks), KIND_LABEL.get(kind, "")]
+             *(view.check_name(c) for c in checks), KIND_LABEL.get(kind, ""),
+             (m["profile"] or {}).get("id") or "", (m["profile"] or {}).get("title") or ""]
     return Entry(
         report_id=report_id, title=title, kind=kind, kind_label=view.report_kind(m), finished=_timestamp(
             report.get("finished")), when=view.when(report.get("finished")), target=report.get("target"),
@@ -174,14 +180,20 @@ class ReportIndex:
     def refresh(self):
         """Read the directory again and summarise new or changed files. Raises Unavailable."""
         with self._lock:
-            try:
-                snapshot = self._rebuild()
-            except Unavailable:
-                self._error = True
-                raise
-            self._snapshot = snapshot
-            self._error = False
-            return snapshot
+            return self._refresh_locked()
+
+    def _refresh_locked(self):
+        try:
+            snapshot = self._rebuild()
+        except Unavailable:
+            self._error = True
+            raise
+        except Exception:
+            self._error = True
+            raise
+        self._snapshot = snapshot
+        self._error = False
+        return snapshot
 
     def _rebuild(self):
         cache, entries, unreadable = {}, [], 0
@@ -233,38 +245,45 @@ class ReportIndex:
 
     # Reading -----------------------------------------------------------
 
+    def check_directory(self):
+        """The publication directory's checks, as for every report request. Raises Unavailable."""
+        try:
+            fd = self.store._open_dir()
+        except UnsafeDirectory as error:
+            LOG.error("Publication directory refused: %s", error)
+            self._error = True
+            raise Unavailable() from None
+        os.close(fd)
+
     def snapshot(self, wait=2.0):
         """The current snapshot, refreshed when older than ``refresh_seconds``.
 
+        - The directory is checked first, on every call: an unsafe or missing
+          directory raises Unavailable even when a fresh snapshot is cached,
+          so an older list is never shown for it.
         - None while the first build is still running after ``wait`` seconds
           (the page shows its loading state and reloads).
-        - Raises Unavailable when the directory cannot be listed. Fail-closed:
-          a refused directory never shows an older list.
-        - A refresh already running in another request is not waited for:
-          its previous snapshot is used meanwhile, unless the last attempt failed.
+        - The request that takes the lock refreshes while holding it (no gap
+          between the check and the refresh). Others do not wait: they use the
+          previous snapshot, unless the last attempt failed.
         """
+        self.check_directory()
         thread = self._thread
         if self._snapshot is None and thread is not None and thread.is_alive():
             thread.join(wait)
             if thread.is_alive():
                 return None
-        stale = self._snapshot is None or self._error or self.clock() - self._snapshot.built_at >= self.refresh_seconds
-        if not stale:
-            return self._snapshot
+        snapshot = self._snapshot
+        if snapshot is not None and not self._error and self.clock() - snapshot.built_at < self.refresh_seconds:
+            return snapshot
         if self._lock.acquire(blocking=False):
-            self._lock.release()
             try:
-                return self.refresh()
-            except Unavailable:
-                raise
-            except Exception:
-                self._error = True
-                raise
+                return self._refresh_locked()
+            finally:
+                self._lock.release()
         # Another request is refreshing.
         if self._error:
             raise Unavailable()
-        if self._snapshot is None:
-            return None
         return self._snapshot
 
 

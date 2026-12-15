@@ -791,6 +791,24 @@ index (`sakura_reports_web/listing.py`). Details: `sakura_reports_web/README.md`
   Everything except the toggle and the immediate filter works without
   JavaScript.
 
+### Review fixes before merge (PR #52)
+
+1. The publication directory is checked on every list request, before a
+   cached list is returned; unsafe, missing or replaced gives 503.
+2. The refresh lock is taken once and held through the refresh
+   (`_refresh_locked`); a recorded-lock test checks the order.
+3. "No published report could be read" when every file failed validation,
+   apart from "No reports published yet".
+4. Custom profiles get their own type ("Custom profile"), filter and search
+   terms; built-in types follow the profile registry (tested both ways).
+5. Commands in messages: `sakura reports run health --target linux`; the
+   non-existent `sakura-reports status` is gone. A test parses every command
+   shown in a template or module with the real `sakura` and
+   `sakura-reports` parsers.
+6. A visible "Search" button beside the search field; it also applies the
+   selects without JavaScript.
+7. Regression tests for each item (`ReviewFixTests`).
+
 ### Compared with the approved prototype
 
 Same layout, classes and tokens. The browser suite measures 17 components
@@ -802,7 +820,7 @@ themes, and requires equal computed styles. Deliberate differences:
 |---|---|---|
 | 15 reports per page | 25 | The stage 7 requirement. |
 | Theme toggle with two states (light, dark) | Three states: automatic, light, dark | Automatic (system) theme was required; it is also what applies without JavaScript. |
-| "Apply filters" hidden; filters apply as you type | Visible without JavaScript; with it, selects apply at once and the search applies with Enter | The list must work without JavaScript, and a page reload per keystroke would move the focus. |
+| No search button; filters apply as you type | A visible "Search" button beside the field (it also applies the selects without JavaScript); with JavaScript, selects apply at once | The list must work without JavaScript, a page reload per keystroke would move the focus, and the owner asked for a clear search button. |
 | No markers on rows | "Historical format" and "Partial" tags, with a legend | Required: clear marking of historical, partial and not assessed reports. |
 | Kind from the prototype's index ("Maintenance") | Kind from the view model ("Maintenance with application checks") | One source with the report page. |
 | Order select 30 px high on phones | 44 px | Minimum touch target. |

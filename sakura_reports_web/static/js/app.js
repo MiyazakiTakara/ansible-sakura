@@ -1,5 +1,5 @@
 /* Sakura Reports: small enhancements. Every feature also works without this file:
-   the theme follows the system, filters apply with the "Apply filters" button,
+   the theme follows the system, filters apply with the "Search" button,
    and each report row has a real link. */
 (function () {
   "use strict";
