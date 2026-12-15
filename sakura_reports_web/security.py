@@ -35,7 +35,7 @@ HEADERS = (
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"no-referrer"),
     (b"permissions-policy", b"accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), "
-                            b"microphone=(), payment=(), usb=(), interest-cohort=()"),
+                            b"microphone=(), payment=(), usb=()"),  # no interest-cohort: retired, browsers log an error
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
     (b"cross-origin-embedder-policy", b"require-corp"),

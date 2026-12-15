@@ -1283,7 +1283,8 @@ def visual_summary(m, ba):
 def report_kind(m):
     r = m["report"]
     if m["profile"]:
-        return PROFILE_KIND.get(m["profile"].get("id"), "Profile")
+        pid = m["profile"].get("id") or ""
+        return PROFILE_KIND.get(pid, "Custom profile" if pid.startswith("custom-") else "Profile")
     if m["legacy"]:
         return "Legacy report"
     if r.get("application_checks"):

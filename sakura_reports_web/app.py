@@ -15,7 +15,7 @@ refused before any comparison. A successful sign-in always issues a new session 
 import contextlib
 import logging
 from pathlib import Path
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs, quote, urlencode
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -29,6 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import sakura_reports_view as view
 from . import __version__
+from . import listing
 from .auth import LOGIN_COOKIE, OIDC_COOKIE, SESSION_COOKIE, SessionAuthenticator, login_url, safe_next
 from .sso import CALLBACK_PATH, REQUEST_LIFETIME, OidcError
 from .sessions import Unavailable, form_token, form_token_matches, new_token, valid_token
@@ -101,22 +102,39 @@ def _templates():
     env = templates.env
     env.undefined = StrictUndefined
     env.globals.update(version=__version__, json_script=json_script, LEVEL_LABEL=view.LEVEL_LABEL,
-                       STATUS={**view.STATUS, "UNKNOWN": "Unknown"})
+                       STATUS={**view.STATUS, "UNKNOWN": "Unknown"}, plural=plural, short_id=short_id,
+                       STATUS_FILTER=listing.STATUS_FILTER, SEVERITY_FILTER=listing.SEVERITY_FILTER,
+                       KINDS=listing.KINDS, KIND_LABEL=listing.KIND_LABEL, ORDERS=listing.ORDERS,
+                       ORDER_CAPTION={"newest": "newest first", "oldest": "oldest first",
+                                      "severity": "highest finding first, then newest"})
     if not env.autoescape:  # pragma: no cover - Jinja2Templates enables it for .html
         raise FailClosed("template autoescaping is off")
     return templates
 
 
-def create_app(config, authenticator, store=None):
+def plural(n, word):
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def short_id(report_id):
+    """The 8 characters after the date part of a report ID, as in the prototype."""
+    parts = report_id.split("-")
+    return (parts[1] if len(parts) > 1 else report_id)[:8]
+
+
+def create_app(config, authenticator, store=None, index=None):
     """Build the viewer. ``authenticator`` is required: there is no anonymous mode."""
     if authenticator is None or not callable(getattr(authenticator, "authenticate", None)):
         raise FailClosed("no authenticator configured; the viewer does not serve reports anonymously")
     if store is None:
         raise FailClosed("no report store")
     templates = _templates()
+    index = index if index is not None else listing.ReportIndex(store)
+
     @contextlib.asynccontextmanager
     async def lifespan(app):
         background = getattr(authenticator, "background", None)
+        index.build_in_background()
         with background() if callable(background) else contextlib.nullcontext():
             yield
 
@@ -124,6 +142,7 @@ def create_app(config, authenticator, store=None):
                   title="Sakura Reports", version=__version__, lifespan=lifespan)
     app.state.config = config
     app.state.store = store
+    app.state.index = index
 
     def page(request, template, status=200, **context):
         return templates.TemplateResponse(request, template, {"principal": context.pop("principal", None),
@@ -343,7 +362,37 @@ def create_app(config, authenticator, store=None):
 
     @app.get("/reports", response_class=HTMLResponse, include_in_schema=False)
     def reports(request: Request):
-        return protected(request, lambda principal: page(request, "reports.html", principal=principal))
+        return protected(request, lambda principal: report_list(request, principal))
+
+    def report_list(request, principal):
+        query = listing.parse_query(request.query_params)
+
+        def link(**changes):
+            params = query.params(**changes)
+            return "/reports" + ("?" + urlencode(params) if params else "")
+
+        context = {"principal": principal, "query": query, "link": link}
+        try:
+            snapshot = index.snapshot()
+        except listing.Unavailable:
+            return page(request, "reports.html", 503, state="error", **context)
+        except Exception as error:  # noqa: BLE001 - its text could quote report data
+            LOG.error("Report list failed: %s", type(error).__name__)
+            return page(request, "reports.html", 500, state="error", **context)
+        if snapshot is None:
+            return page(request, "reports.html", state="loading", **context)
+        rows, pages, page_no, shown = listing.select(snapshot.entries, query)
+        flags = []
+        if any(r.historical for r in shown):
+            flags.append(("Historical format", "saved before report format 2; shown as stored, without a "
+                                               "saved assessment"))
+        if any(r.partial for r in shown):
+            flags.append(("Partial", "a planned check did not run, or a host failed or was unreachable"))
+        first = (page_no - 1) * listing.PAGE_SIZE + 1
+        return page(request, "reports.html", state="ok", rows=shown, total=len(rows),
+                    total_all=len(snapshot.entries), unreadable=snapshot.unreadable, page=page_no, pages=pages,
+                    page_links=listing.page_links(page_no, pages), first=first, last=first + len(shown) - 1,
+                    flags=flags, **context)
 
     @app.get("/reports/{report_id}", response_class=HTMLResponse, include_in_schema=False)
     def report(request: Request, report_id: str):

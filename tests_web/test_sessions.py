@@ -213,7 +213,9 @@ class SignInTests(Viewer):
                      "There is no self-registration.", "<code>sakura-reports user add</code>"):
             self.assertIn(part, page.text)
         self.assertNotIn("Keycloak", page.text)  # stage 6
-        self.assertNotIn("<script", page.text)
+        # Only the two same-origin scripts (theme and enhancements); no inline script.
+        self.assertEqual(re.findall(r"<script[^>]*>", page.text),
+                         ['<script src="/static/js/theme.js">', '<script src="/static/js/app.js" defer>'])
         for error, title in (("invalid", "Sign-in failed"), ("rate_limited", "Too many sign-in attempts"),
                              ("expired", "Your session has ended"), ("signed_out", "You have signed out"),
                              ("revoked", "Your access has changed"), ("busy", "Sign-in is busy")):

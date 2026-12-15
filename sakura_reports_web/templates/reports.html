@@ -1,8 +1,126 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}Reports{% endblock %}
+{% block head %}{% if state == "loading" %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block crumbs %}<span aria-current="page">Reports</span>{% endblock %}
 {% block main %}
-<section class="panel state">
-  <h1>Reports</h1>
-  <p>The report list is not built yet. Open a report from the link in its e-mail.</p>
-</section>
+<div class="page">
+  <div class="page-head"><div>
+    <h1>Reports</h1>
+    <p>Every report saved and published by Sakura Ansible. Status is the stored run status; highest finding comes from the saved assessment.</p>
+  </div></div>
+
+  <section class="panel list" aria-label="Report list">
+    {% if state == "ok" %}
+    <details class="filters-d" data-filters {% if query.active or not total_all %}data-active{% endif %} open>
+      <summary class="btn">Search and filters{% if query.active %} ({{ query.active }} active){% endif %} {{ ui.icon("chev") }}</summary>
+      <form class="toolbar" id="filters" method="get" action="/reports" role="search" data-filters-form>
+        <div class="field field-search"><label for="q">Search</label>
+          <div class="search-row">
+            <input class="input" id="q" name="q" type="search" value="{{ query.q }}" maxlength="120" placeholder="Title, report ID, host or check" autocomplete="off" spellcheck="false">
+            <button class="btn" type="submit" data-apply>Search</button>
+          </div></div>
+        <div class="field"><label for="f-status">Status</label>
+          <select class="select" id="f-status" name="status">
+            <option value="">Any status</option>
+            {% for value, label in STATUS_FILTER %}<option value="{{ value }}"{% if query.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select></div>
+        <div class="field"><label for="f-sev">Highest finding</label>
+          <select class="select" id="f-sev" name="severity">
+            <option value="">Any</option>
+            {% for value in SEVERITY_FILTER %}<option value="{{ value }}"{% if query.severity == value %} selected{% endif %}>{{ LEVEL_LABEL[value] }}</option>{% endfor %}
+          </select></div>
+        <div class="field"><label for="f-type">Type</label>
+          <select class="select" id="f-type" name="type">
+            <option value="">Any type</option>
+            {% for value in KINDS %}<option value="{{ value }}"{% if query.kind == value %} selected{% endif %}>{{ KIND_LABEL[value] }}</option>{% endfor %}
+          </select></div>
+        <div class="toolbar-actions">
+          {% if query.active %}<a class="btn btn-quiet" href="/reports{% if query.order != 'newest' %}?order={{ query.order }}{% endif %}">Clear filters</a>{% endif %}
+        </div>
+      </form>
+    </details>
+
+    <div class="list-meta">
+      <span role="status">{% if rows %}Showing {{ first }} to {{ last }} of {{ plural(total, "report") }}{% if query.active %} ({{ total_all }} published){% endif %}{% endif %}</span>
+      <span class="nowrap"><label for="order">Order</label>
+        <select class="select select-inline" id="order" name="order" form="filters">
+          {% for value, label in ORDERS %}<option value="{{ value }}"{% if query.order == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></span>
+    </div>
+
+    {% if unreadable and total_all %}
+    <div class="notice notice-warn list-notice" role="status">{{ ui.icon("warn") }}
+      <div><strong>{{ plural(unreadable, "published report") }} could not be read</strong>
+      <p>{{ "It failed" if unreadable == 1 else "They failed" }} validation, so {{ "it is" if unreadable == 1 else "they are" }} not listed. Reports saved by Sakura Ansible are not affected. Administrator: the service log names each one.</p></div>
+    </div>
+    {% endif %}
+
+    {% if not total_all and unreadable %}
+    <div class="state" role="alert">
+      <h2>No published report could be read</h2>
+      <p>{{ plural(unreadable, "published report") }} {{ "was" if unreadable == 1 else "were" }} found, but {{ "it" if unreadable == 1 else "none" }} passed validation, so nothing is listed. Reports saved by Sakura Ansible on the controller are not affected.</p>
+      <p>Administrator: the viewer's log names each file and the check it failed.</p>
+    </div>
+    {% elif not total_all %}
+    <div class="state" role="status">
+      <h2>No reports published yet</h2>
+      <p>Reports appear here after Sakura Ansible saves a report and publishes it for the viewer. Run a report profile, for example <code>sakura reports run health --target linux</code>, or wait for the next scheduled job.</p>
+      <p>Reports saved but not listed: publication for the viewer may not be turned on yet on the controller.</p>
+    </div>
+    {% elif not rows %}
+    <div class="state" role="status">
+      <h2>No reports match these filters</h2>
+      <p>{{ plural(total_all, "report") }} {{ "is" if total_all == 1 else "are" }} published, but none match {% if query.q %}“{{ query.q }}” and {% endif %}the current filters. Check the spelling, search for a host or report ID, or clear the filters.</p>
+      <a class="btn" href="/reports">Clear filters</a>
+    </div>
+    {% else %}
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="reports-caption">
+      <table class="data reports">
+        <caption id="reports-caption" class="visually-hidden">Reports, {{ ORDER_CAPTION[query.order] }}, page {{ page }} of {{ pages }}</caption>
+        <thead><tr><th scope="col">Finished</th><th scope="col">Report</th><th scope="col">Scope</th><th scope="col">Status</th><th scope="col">Highest finding</th><th scope="col">Findings</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+        <tr data-href="/reports/{{ r.report_id }}">
+          <td class="r-when"><span class="day">{{ r.when.date }}</span><span class="muted">{{ r.when.weekday }} {{ r.when.time }}</span></td>
+          <td class="r-title"><a href="/reports/{{ r.report_id }}">{{ r.title }}</a>
+            <span class="r-sub">{{ r.kind_label }}, ID <span class="mono" title="{{ r.report_id }}">{{ short_id(r.report_id) }}</span></span>
+            {% if r.historical or r.partial %}<span class="r-flags">
+              {% if r.historical %}<span class="tag tag-na">{{ ui.icon("clock") }}Historical format</span>{% endif %}
+              {% if r.partial %}<span class="tag tag-notrun">{{ ui.icon("notrun") }}Partial</span>{% endif %}
+            </span>{% endif %}</td>
+          <td class="r-scope"><span class="mono">{{ r.target or "All hosts" }}</span><span class="r-sub">{{ plural(r.hosts, "host") }}, {{ plural(r.checks, "check") }}</span></td>
+          <td class="r-status">{{ ui.status_tag(r.status) }}</td>
+          <td class="r-sev">{{ ui.sev(r.highest) }}</td>
+          <td class="r-counts-cell">{% if r.unassessed %}<span class="muted">Not assessed</span>{% elif r.counts %}<span class="r-counts">{% for level, n in r.counts %}<span><b>{{ n }}</b> {{ level }}</span>{% endfor %}</span>{% else %}<span class="muted">None</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if flags %}
+    <p class="list-legend">{% for flag in flags %}<span><b>{{ flag[0] }}:</b> {{ flag[1] }}</span>{% endfor %}</p>
+    {% endif %}
+    <div class="pager"><span class="muted">Page {{ page }} of {{ pages }}</span>
+      <nav aria-label="Pagination">
+        {% if page > 1 %}<a class="btn" href="{{ link(page=page - 1) }}" rel="prev">Previous</a>{% else %}<span class="btn" aria-disabled="true">Previous</span>{% endif %}
+        {% for n in page_links %}{% if n is none %}<span class="gap" aria-hidden="true">…</span>{% else %}<a class="btn" href="{{ link(page=n) }}"{% if n == page %} aria-current="page"{% endif %} aria-label="Page {{ n }}">{{ n }}</a>{% endif %}{% endfor %}
+        {% if page < pages %}<a class="btn" href="{{ link(page=page + 1) }}" rel="next">Next</a>{% else %}<span class="btn" aria-disabled="true">Next</span>{% endif %}
+      </nav></div>
+    {% endif %}
+
+    {% elif state == "loading" %}
+    <div class="progress-line" role="progressbar" aria-label="Loading reports"></div>
+    <div class="state" role="status"><h2>Loading reports</h2>
+      <p>Reading the published reports for the first time since the viewer started. This page reloads by itself.</p>
+      <a class="btn" href="{{ link() }}">Reload now</a></div>
+
+    {% else %}
+    <div class="state" role="alert"><h2>The report list could not be loaded</h2>
+      <p>The publication directory could not be read or failed its checks, so no reports are shown. Reports already saved by Sakura Ansible are not affected.</p>
+      <p>Administrator: the viewer's log names the check that failed. The directory is <code>publication_dir</code> in the viewer's configuration.</p>
+      <a class="btn" href="{{ link() }}">Try again</a></div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

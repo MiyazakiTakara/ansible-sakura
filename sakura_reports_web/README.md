@@ -73,7 +73,7 @@ An authenticator that fails is treated as a signed-out visitor.
 | Path | Response |
 |---|---|
 | `/reports/<id>` | Signed out: 303 to `/login?next=...`. Signed in: the report summary. Malformed or unknown ID: 404. Removed by retention: 410. File failed validation: 500 "Report cannot be shown". Publication directory failed its checks: 503 "Reports unavailable". |
-| `/reports` | Signed out: 303 to sign-in. Signed in: placeholder until the list (stage 7). |
+| `/reports` | Signed out: 303 to sign-in. Signed in: the report list (stage 7): search `q`, `status`, `severity`, `type`, `order` (`newest`, `oldest`, `severity`) and `page`, 25 per page. Unknown or malformed values fall back to the defaults. Publication directory failed its checks: 503 with the list's error state. |
 | any page | Account database unusable: 503 "Sign-in unavailable", nothing else is served. |
 | `/login` | GET: the sign-in page (DESIGN.md section 6); a signed-in visitor goes straight to `next`. POST: local sign-in. `next` keeps only `/reports` or `/reports/<valid id>`. |
 | `/logout` | POST only, with the session's form token: ends the session on the server and clears the cookie. |
@@ -153,6 +153,91 @@ can write there itself.
 
 Retention (stage 11) will replace a removed report by an empty
 `<id>.removed` marker; the viewer answers 410 for it.
+
+## Report list (stage 7)
+
+`/reports` is rendered on the server by `templates/reports.html` from
+`listing.py`. It keeps the approved prototype's layout and classes
+(`design/sakura-reports/prototype`, screens 03, 04 and 13).
+
+The index:
+
+- is built in memory from the publication directory, through `ReportStore`
+  only: the directory checks of the previous section, then `ReportStore.get`
+  for each `<id>.json`, which re-validates the file. The list opens no file
+  itself and reads nothing else on the controller;
+- keeps per report only what the list shows and searches: title, kind,
+  finish time, target, the number of hosts and checks, the host and check
+  names (for search only), the stored run status and the saved assessment's
+  severity counts. No measurement value, output or path;
+- is built in a background thread at start. Until it is ready the page shows
+  "Loading reports" and reloads itself every 2 seconds;
+- is refreshed by a request when older than 5 seconds. A file is validated
+  again only when its inode, size, modification or change time changed, so a
+  refresh costs one `stat` per report. Requests do not wait for a refresh
+  another request is running;
+- fails closed: the directory checks run on every request, also when the
+  cached list is fresh, and when they fail the page answers 503 with the
+  error state, never an older list. The request that takes the refresh lock
+  holds it until the refresh ends (no gap between the check and the
+  refresh); other requests use the previous list meanwhile. More than 100,000 report files are
+  refused the same way;
+- counts files that fail validation and says so above the list ("N published
+  reports could not be read"); the service log names each one. When every
+  file failed, the page says so ("No published report could be read")
+  instead of "No reports published yet".
+- types: the built-in profiles named by the view model (kept equal to the
+  controller's profile registry by a test), "Custom profile" for any other
+  profile, then single check, maintenance and legacy. The profile ID and
+  title are searchable. Files removed
+  by retention (`.removed`) and any other file are not listed.
+
+Measured locally with 3000 reports: first build 2.5 s (in the background),
+refresh 7 ms, filter, sort and page 0.6 ms.
+
+The page:
+
+- newest first by default; also oldest first, and highest finding first
+  (newest first within a level);
+- status (the stored run status) and highest finding (the saved assessment)
+  are separate columns; a report never shows one in place of the other;
+- markers: "Historical format" for reports saved before report format 2
+  (they have no saved assessment, so the highest finding reads "Not
+  assessed"), and "Partial" when a planned check did not run or a host failed
+  or was unreachable. A legend under the table explains the markers shown;
+- times in Europe/Warsaw (`sakura_reports_view.when`);
+- empty list, no match, loading, damaged files and unreadable directory each
+  have their own message.
+
+Themes: light, dark and automatic. With no choice saved, `tokens.css`
+follows `prefers-color-scheme`. The toggle in the top bar cycles automatic,
+light and dark and keeps the choice in this browser's `localStorage` only
+(`sakura-theme`). The dark tokens appear twice in `tokens.css` (chosen, and
+system); a test keeps the two blocks identical.
+
+JavaScript (`static/js/theme.js`, `static/js/app.js`, same origin, no inline
+code, no network calls) only adds: the theme toggle, applying a select at
+once, and opening a report by clicking anywhere on its row. Without it the
+theme follows the system, the toggle is hidden, "Search" submits the whole
+form and every row has a real link.
+
+Tests:
+
+- `tests_web/test_listing.py`: order, paging, filters, search, Warsaw time,
+  markers, bad parameters, escaping of hostile titles and queries, the index
+  fields, the store as the only reader, cache reuse, concurrent requests,
+  loading, damaged, removed and unreadable states, theme tokens, and 3000
+  reports (page under 0.5 s).
+- `tests_web/browser/` (Node, Playwright 1.66.0, axe-core 4.14.1, pinned in
+  `package-lock.json`, test-only): axe-core (WCAG 2.2 AA and best practice)
+  in both themes at 1440, 768, 390 and 320 px with no horizontal overflow, the
+  theme toggle, use without JavaScript, keyboard order and focus, CSP and
+  headers, 3000 reports, and the computed styles of 17 components compared
+  with the approved prototype in both themes. Run with
+  `SAKURA_PYTHON=<viewer venv python> npm test` after `npm ci`; CI job
+  `browser`.
+- `python -m tests_web.preview` starts a development preview with test data
+  on 127.0.0.1 (see the module's help). It is not for a server.
 
 ## Local accounts (stage 4)
 

@@ -769,6 +769,66 @@ Details are in `sakura_reports_web/README.md`, section "Keycloak sign-in
     Reproduced locally (6 of 60 rounds of 8 parallel first opens, Python
     3.12, two cores), none after the fix in 180 rounds.
 
+## Stage 7 as built: report list
+
+`/reports` is the production list, rendered by Jinja2 from an in-memory
+index (`sakura_reports_web/listing.py`). Details: `sakura_reports_web/README.md`,
+"Report list (stage 7)".
+
+- Index: from `ReportStore` only (directory checks, then full re-validation
+  of each file). Cached per file by inode, size and times; built in the
+  background at start; refreshed by requests every 5 seconds; fail-closed on
+  an unsafe directory. Keeps no measurement value, output or path.
+- Query: search over title, ID, target, hosts, checks and their names;
+  filters for status, highest finding and type; order newest, oldest or
+  highest finding; 25 per page with a windowed pager. Malformed parameters
+  fall back to the defaults.
+- States: empty, no match, loading, damaged files counted, unreadable
+  directory (503).
+- Markers: "Historical format" (report format 1), "Partial" (a planned check
+  not run, or a host failed or unreachable), "Not assessed".
+- Themes: light, dark and automatic (system), with a three-state toggle.
+  Everything except the toggle and the immediate filter works without
+  JavaScript.
+
+### Review fixes before merge (PR #52)
+
+1. The publication directory is checked on every list request, before a
+   cached list is returned; unsafe, missing or replaced gives 503.
+2. The refresh lock is taken once and held through the refresh
+   (`_refresh_locked`); a recorded-lock test checks the order.
+3. "No published report could be read" when every file failed validation,
+   apart from "No reports published yet".
+4. Custom profiles get their own type ("Custom profile"), filter and search
+   terms; built-in types follow the profile registry (tested both ways).
+5. Commands in messages: `sakura reports run health --target linux`; the
+   non-existent `sakura-reports status` is gone. A test parses every command
+   shown in a template or module with the real `sakura` and
+   `sakura-reports` parsers.
+6. A visible "Search" button beside the search field; it also applies the
+   selects without JavaScript.
+7. Regression tests for each item (`ReviewFixTests`).
+
+### Compared with the approved prototype
+
+Same layout, classes and tokens. The browser suite measures 17 components
+(top bar, title, panel, toolbar, inputs, table head, row title and subline,
+status tags, severity, pager) in the prototype and the viewer, in both
+themes, and requires equal computed styles. Deliberate differences:
+
+| Prototype | Viewer | Why |
+|---|---|---|
+| 15 reports per page | 25 | The stage 7 requirement. |
+| Theme toggle with two states (light, dark) | Three states: automatic, light, dark | Automatic (system) theme was required; it is also what applies without JavaScript. |
+| No search button; filters apply as you type | A visible "Search" button beside the field (it also applies the selects without JavaScript); with JavaScript, selects apply at once | The list must work without JavaScript, a page reload per keystroke would move the focus, and the owner asked for a clear search button. |
+| No markers on rows | "Historical format" and "Partial" tags, with a legend | Required: clear marking of historical, partial and not assessed reports. |
+| Kind from the prototype's index ("Maintenance") | Kind from the view model ("Maintenance with application checks") | One source with the report page. |
+| Order select 30 px high on phones | 44 px | Minimum touch target. |
+| Error state keeps the filters | Error state hides the filters | Filters cannot work when nothing could be read. |
+
+Screenshots of both themes: CI job `browser`, artifact
+`report-list-screenshots`; also attached to the stage 7 pull request.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.
