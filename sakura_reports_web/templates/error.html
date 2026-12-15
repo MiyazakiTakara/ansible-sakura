@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
+{% block crumbs %}<a href="/reports">Reports</a>{% endblock %}
 {% block main %}
-<section class="panel state">
+<div class="page">
+<section class="panel state-page">
   <p class="code">Error {{ code }}</p>
   <h1>{{ title }}</h1>
   <p>{{ text }}</p>
-  <p><a href="/reports">Open the report list</a></p>
+  <div class="actions"><a class="btn" href="/reports">Open the report list</a></div>
 </section>
+</div>
 {% endblock %}

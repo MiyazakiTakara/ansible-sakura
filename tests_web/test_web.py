@@ -466,7 +466,10 @@ class AppTests(Published):
         for path in list((PACKAGE / "templates").glob("*.html")) + list((PACKAGE / "static" / "css").glob("*.css")):
             text = path.read_text()
             self.assertNotRegex(text, r"(?i)(https?:)?//[a-z0-9.-]+\.[a-z]{2,}/", path.name)
-            self.assertNotRegex(text, r"(?i)<script(?![^>]*application/json)", path.name)
+            # Scripts: only the same-origin files below, never inline code.
+            for tag in re.findall(r"(?i)<script(?![^>]*application/json)[^>]*>", text):
+                self.assertIn(tag, ('<script src="/static/js/theme.js">', '<script src="/static/js/app.js" defer>'),
+                              path.name)
             self.assertNotRegex(text, r"(?i)\sstyle=|\son[a-z]+=", path.name)
 
 

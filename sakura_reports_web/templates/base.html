@@ -1,31 +1,41 @@
-<!DOCTYPE html>
+{% import "_ui.html" as ui with context %}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:,">
 <title>{% block title %}Sakura Reports{% endblock %} - Sakura Reports</title>
+<script src="/static/js/theme.js"></script>
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/js/app.js" defer></script>
+{% block head %}{% endblock %}
 </head>
 <body>
 {% block body %}
 <a class="skip" href="#main">Skip to content</a>
-<header class="bar">
-  <a class="wordmark" href="/reports"><b>Sakura</b> Reports</a>
-  {% if principal %}
-  <form class="who" method="post" action="/logout">
-    <span>Signed in as <strong>{{ principal.name }}</strong>{% if principal.method == 'oidc' %} via Keycloak{% endif %}</span>
-    {% if principal.form_token %}<input type="hidden" name="csrf" value="{{ principal.form_token }}">
-    <button class="btn btn-quiet" type="submit">Sign out</button>{% endif %}
-  </form>
-  {% endif %}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="wordmark" href="/reports"><b>Sakura</b> Reports</a>
+    <nav class="crumbs" aria-label="Location">{% block crumbs %}<a href="/reports">Reports</a>{% endblock %}</nav>
+    <div class="topbar-tools">
+      {{ ui.theme_toggle() }}
+      {% if principal %}
+      <form class="account" method="post" action="/logout">
+        <span class="who">Signed in as <strong>{{ principal.name }}</strong>{% if principal.method == 'oidc' %} via Keycloak{% endif %}</span>
+        {% if principal.form_token %}<input type="hidden" name="csrf" value="{{ principal.form_token }}">
+        <button class="btn" type="submit">Sign out</button>{% endif %}
+      </form>
+      {% endif %}
+    </div>
+  </div>
 </header>
 <main id="main" tabindex="-1">
 {% block main %}{% endblock %}
 </main>
-<footer class="foot"><p>Sakura Reports {{ version }}. Read-only view of published reports.</p></footer>
+<footer class="foot"><div class="foot-inner"><p>Read-only view of reports saved by Sakura Ansible. Sakura Reports {{ version }}.</p><p>Times shown in Europe/Warsaw.</p></div></footer>
 {% endblock %}
 </body>
 </html>

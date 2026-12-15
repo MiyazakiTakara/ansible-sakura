@@ -44,3 +44,36 @@ jobs:
         run: docker pull quay.io/keycloak/keycloak:25.0.6
       - name: Sign-in, refresh, rotation and revocation against Keycloak
         run: tests_web/keycloak-live.sh "$RUNNER_TEMP/sakura-web/bin/python"
+  browser:
+    # Stage 7 in a real browser: Playwright's Chromium, axe-core, both themes,
+    # no-JavaScript use, security headers, the approved prototype and 3000 reports.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Own virtual environment from the hash-pinned lock
+        run: sakura_reports_web/setup-venv.sh "$RUNNER_TEMP/sakura-web" --with-tests
+      - name: Test tools from the lock file (Playwright 1.66.0, axe-core 4.14.1)
+        working-directory: tests_web/browser
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Browser tests of the report list
+        working-directory: tests_web/browser
+        env:
+          SAKURA_PYTHON: ${{ runner.temp }}/sakura-web/bin/python
+        run: npm test
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-list-screenshots
+          path: tests_web/browser/artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

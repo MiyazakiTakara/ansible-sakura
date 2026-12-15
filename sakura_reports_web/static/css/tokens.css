@@ -1,4 +1,7 @@
-/* Sakura Reports design tokens. See ../../DESIGN.md for the reasoning. */
+/* Sakura Reports design tokens (design/sakura-reports/DESIGN.md section 5).
+   Themes: light by default; dark when <html data-theme="dark">, or when the
+   system asks for dark and the person has not chosen light (data-theme="light").
+   The two dark blocks must stay identical; tests_web/test_listing_ui.py checks it. */
 
 @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
   src: url(../fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2");
@@ -144,4 +147,53 @@
   --viz-band-0: #262026; --viz-band-1: #3A2E17; --viz-band-2: #40202A;
 
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --page: #141114;
+  --surface: #1D191D;
+  --surface-2: #231E23;
+  --ink: #EEE7ED;
+  --ink-2: #B4A8B2;
+  --line: #352E34;
+  --line-strong: #4A4149;
+  --control: #85798A;
+
+  --accent: #E58FB3;
+  --accent-ink: #2A0F1B;
+  --accent-soft: #3A2230;
+  --focus: #E58FB3;
+
+  --ok: #7CD3A4;   --ok-bg: #15301F;
+  --warn: #F2C46B; --warn-bg: #33270F;
+  --err: #F39AAA;  --err-bg: #3A1820;
+  --unk: #AEB5F0;  --unk-bg: #22253C;
+  --na: #B4A8B2;   --na-bg: #2A252A;
+
+  --sev-critical: #FFB3C0;
+  --sev-high: #F39AAA;
+  --sev-medium: #F2C46B;
+  --sev-low: #AEB5F0;
+  --sev-info: #B4A8B2;
+  --sev-track: #3E363D;
+
+  --chart-bar: #B4A8B2;
+  --chart-track: #2A252A;
+  --chart-warn: #F2C46B;
+  --chart-err: #F39AAA;
+  --chart-rule: #EEE7ED;
+
+
+  --viz-1: #D06A97; --viz-2: #C28420; --viz-3: #1AA6C2; --viz-4: #7F74E0; --viz-5: #4AA548;
+  --viz-bar: #A99BA7;
+  --viz-ok: #3FA56F; --viz-warn: #C38F2A; --viz-err: #E0607A; --viz-unk: #8A92E0;
+  --viz-notrec: #85798A; --viz-na: #564B54; --viz-notrun: #CFC3CD;
+  --viz-sev-critical: #FF8FA6; --viz-sev-high: #E0607A; --viz-sev-medium: #C38F2A; --viz-sev-low: #8A92E0; --viz-sev-info: #85798A;
+  --viz-seq-0: #2E2229; --viz-seq-1: #9A4A6E; --viz-seq-1b: #B76E8E; --viz-seq-2: #F3B6CF; --viz-seq-ink: #1D191D;
+  --viz-band-0: #262026; --viz-band-1: #3A2E17; --viz-band-2: #40202A;
+
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 20px rgb(0 0 0 / 0.35);
+}
 }
