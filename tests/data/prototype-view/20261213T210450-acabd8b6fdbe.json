@@ -1,0 +1,1709 @@
+{
+ "id": "20261213T210450-acabd8b6fdbe",
+ "hosts": [
+  "app-01",
+  "app-02",
+  "app-03",
+  "app-04",
+  "app-05",
+  "app-06",
+  "app-07",
+  "app-08",
+  "app-09",
+  "app-10",
+  "db-01",
+  "db-02",
+  "db-03",
+  "db-04",
+  "db-05",
+  "db-06",
+  "file-01",
+  "file-02",
+  "file-03",
+  "file-04",
+  "mail-01",
+  "mail-02",
+  "mon-01",
+  "mon-02",
+  "ol-app-01",
+  "ol-app-02",
+  "ol-app-03",
+  "ol-app-04",
+  "web-01",
+  "web-02",
+  "web-03",
+  "web-04",
+  "web-05",
+  "web-06",
+  "web-07",
+  "web-08",
+  "web-09",
+  "web-10",
+  "web-11",
+  "web-12"
+ ],
+ "highest": "critical",
+ "coverage": {
+  "counts": {
+   "OK": 197,
+   "WARNING": 4,
+   "ERROR": 3,
+   "NOT_RECORDED": 0,
+   "NA": 24,
+   "UNKNOWN": 0,
+   "FAILED": 12,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 240,
+  "measured": 228
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Security profile",
+ "title": "Security audit",
+ "pairs": {
+  "ssh-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "FAILED",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "WARNING",
+   "db-01": "OK",
+   "db-02": "WARNING",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "FAILED",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "sudo-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "FAILED",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "FAILED",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "WARNING",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "porty-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "FAILED",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "FAILED",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "wazuh-agent-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "FAILED",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "FAILED",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "WARNING",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "certyfikaty-audyt.yml": {
+   "app-01": "NA",
+   "app-02": "NA",
+   "app-03": "NA",
+   "app-04": "NA",
+   "app-05": "NA",
+   "app-06": "NA",
+   "app-07": "FAILED",
+   "app-08": "NA",
+   "app-09": "NA",
+   "app-10": "NA",
+   "db-01": "NA",
+   "db-02": "NA",
+   "db-03": "NA",
+   "db-04": "NA",
+   "db-05": "NA",
+   "db-06": "NA",
+   "file-01": "NA",
+   "file-02": "NA",
+   "file-03": "FAILED",
+   "file-04": "NA",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "NA",
+   "mon-02": "NA",
+   "ol-app-01": "NA",
+   "ol-app-02": "NA",
+   "ol-app-03": "NA",
+   "ol-app-04": "NA",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "ERROR",
+   "web-05": "ERROR",
+   "web-06": "ERROR",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "konfiguracja-integralnosc.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "FAILED",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "FAILED",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  }
+ },
+ "findings": [
+  {
+   "level": "critical",
+   "title": "Certificate expired",
+   "where": "web-04 in TLS certificates",
+   "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-04",
+     "TLS certificates",
+     "web04.example.edu:443 days remaining: -3 days (thresholds 30 / 7)"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Host failed or was unreachable",
+   "where": "app-07, file-03 in 6 checks",
+   "recommendation": "Verify host reachability and Ansible execution; missing data is not a healthy result.",
+   "quiet": false,
+   "rows": [
+    [
+     "app-07",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Configuration integrity",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Configuration integrity",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Execution incomplete",
+   "where": "Whole run in 6 checks",
+   "recommendation": "Review execution failure, target coverage or timeout; repeat read-only checks when safe.",
+   "quiet": false,
+   "rows": [
+    [
+     "All",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "All",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "All",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "All",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "All",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "All",
+     "Configuration integrity",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Certificate expiring",
+   "where": "web-05, web-06 in TLS certificates",
+   "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-05",
+     "TLS certificates",
+     "web05.example.edu:443 days remaining: 5 days (thresholds 30 / 7)"
+    ],
+    [
+     "web-06",
+     "TLS certificates",
+     "web06.example.edu:443 days remaining: 5 days (thresholds 30 / 7)"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "SSH allows root login",
+   "where": "db-02 in SSH configuration",
+   "recommendation": "Review the effective SSH policy and validate alternate access before any change.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-02",
+     "SSH configuration",
+     "permitrootlogin: yes"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Wazuh agent not connected",
+   "where": "web-01 in Wazuh agent",
+   "recommendation": "Check agent connectivity, service and manager registration.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-01",
+     "Wazuh agent",
+     "Manager connection: disconnected"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Measurement missing or duplicated",
+   "where": "app-07, file-03 in 6 checks",
+   "recommendation": "Review missing or duplicate measurements; do not rely on this check.",
+   "quiet": false,
+   "rows": [
+    [
+     "app-07",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "SSH configuration",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Sudo policy",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Listening ports",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Wazuh agent",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "app-07",
+     "Configuration integrity",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Configuration integrity",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Check reported an error",
+   "where": "web-04, web-05, web-06 in TLS certificates",
+   "recommendation": "Review the failed diagnostic and its recorded evidence.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-04",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "web-05",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "web-06",
+     "TLS certificates",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Unresolved sudo policy checks",
+   "where": "ol-app-01 in Sudo policy",
+   "recommendation": "Review unresolved sudo policy checks.",
+   "quiet": false,
+   "rows": [
+    [
+     "ol-app-01",
+     "Sudo policy",
+     "Unresolved accounts: deploy"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Check reported a warning",
+   "where": "app-10 in SSH configuration",
+   "recommendation": "Review the recorded warning and its scope.",
+   "quiet": false,
+   "rows": [
+    [
+     "app-10",
+     "SSH configuration",
+     "No single value"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-ssh-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "7 findings",
+    "2 failed",
+    "2 Warning",
+    "36 OK"
+   ]
+  },
+  {
+   "id": "check-sudo-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "6 findings",
+    "2 failed",
+    "1 Warning",
+    "37 OK"
+   ]
+  },
+  {
+   "id": "check-wazuh-agent-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "6 findings",
+    "2 failed",
+    "1 Warning",
+    "37 OK"
+   ]
+  },
+  {
+   "id": "check-certyfikaty-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "11 findings",
+    "3 Error",
+    "2 failed",
+    "11 OK",
+    "24 Not applicable"
+   ]
+  },
+  {
+   "id": "check-konfiguracja-integralnosc-yml",
+   "open": false,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "5 findings",
+    "2 failed",
+    "38 OK"
+   ]
+  },
+  {
+   "id": "check-porty-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "network",
+   "tally": [
+    "5 findings",
+    "2 failed",
+    "38 OK"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "40",
+  "sevcounts": [
+   "1 critical",
+   "37 high",
+   "2 medium"
+  ],
+  "coverage": [
+   "197 OK",
+   "4 Warning",
+   "3 Error",
+   "24 Not applicable",
+   "12 Unknown or failed"
+  ],
+  "hosts": "2 hosts failed or did not respond: app-07, file-03"
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "results",
+   "open": false
+  },
+  {
+   "id": "security",
+   "open": true
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "How severe are the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Severity",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "Critical",
+     "1"
+    ],
+    [
+     "High",
+     "37"
+    ],
+    [
+     "Medium",
+     "2"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which areas do the findings come from?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Area",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "Security",
+     "35"
+    ],
+    [
+     "Network",
+     "5"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Critical",
+    "High",
+    "Medium",
+    "Total"
+   ],
+   "rows": [
+    [
+     "app-07",
+     "0",
+     "12",
+     "0",
+     "12"
+    ],
+    [
+     "app-10",
+     "0",
+     "0",
+     "1",
+     "1"
+    ],
+    [
+     "db-02",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "file-03",
+     "0",
+     "12",
+     "0",
+     "12"
+    ],
+    [
+     "ol-app-01",
+     "0",
+     "0",
+     "1",
+     "1"
+    ],
+    [
+     "web-01",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-04",
+     "1",
+     "1",
+     "0",
+     "2"
+    ],
+    [
+     "web-05",
+     "0",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "web-06",
+     "0",
+     "2",
+     "0",
+     "2"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each host return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "OK",
+    "Warning",
+    "Error",
+    "Host failed or unreachable",
+    "Not applicable",
+    "Pairs"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-02",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-03",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-04",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-05",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-06",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-07",
+     "0",
+     "0",
+     "0",
+     "6",
+     "0",
+     "6"
+    ],
+    [
+     "app-08",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-09",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "app-10",
+     "4",
+     "1",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "db-01",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "db-02",
+     "4",
+     "1",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "db-03",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "db-04",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "db-05",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "db-06",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "file-01",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "file-02",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "file-03",
+     "0",
+     "0",
+     "0",
+     "6",
+     "0",
+     "6"
+    ],
+    [
+     "file-04",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "mail-01",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "mail-02",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "mon-01",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "mon-02",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "ol-app-01",
+     "4",
+     "1",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "ol-app-02",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "ol-app-03",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "ol-app-04",
+     "5",
+     "0",
+     "0",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "web-01",
+     "5",
+     "1",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-02",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-03",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-04",
+     "5",
+     "0",
+     "1",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-05",
+     "5",
+     "0",
+     "1",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-06",
+     "5",
+     "0",
+     "1",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-07",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-08",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-09",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-10",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-11",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "web-12",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each check return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Check",
+    "OK",
+    "Warning",
+    "Error",
+    "Host failed or unreachable",
+    "Not applicable",
+    "Hosts"
+   ],
+   "rows": [
+    [
+     "SSH configuration",
+     "36",
+     "2",
+     "0",
+     "2",
+     "0",
+     "40"
+    ],
+    [
+     "Sudo policy",
+     "37",
+     "1",
+     "0",
+     "2",
+     "0",
+     "40"
+    ],
+    [
+     "Listening ports",
+     "38",
+     "0",
+     "0",
+     "2",
+     "0",
+     "40"
+    ],
+    [
+     "Wazuh agent",
+     "37",
+     "1",
+     "0",
+     "2",
+     "0",
+     "40"
+    ],
+    [
+     "TLS certificates",
+     "11",
+     "0",
+     "3",
+     "2",
+     "24",
+     "40"
+    ],
+    [
+     "Configuration integrity",
+     "38",
+     "0",
+     "0",
+     "2",
+     "0",
+     "40"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "How long until each certificate expires?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Endpoint",
+    "Host",
+    "Days remaining",
+    "Result"
+   ],
+   "rows": [
+    [
+     "web04.example.edu:443",
+     "web-04",
+     "Expired 3 d ago",
+     "Verified"
+    ],
+    [
+     "web05.example.edu:443",
+     "web-05",
+     "5",
+     "Verified"
+    ],
+    [
+     "web06.example.edu:443",
+     "web-06",
+     "5",
+     "Verified"
+    ],
+    [
+     "web02.example.edu:443",
+     "web-02",
+     "38",
+     "Verified"
+    ],
+    [
+     "web07.example.edu:443",
+     "web-07",
+     "38",
+     "Verified"
+    ],
+    [
+     "web08.example.edu:443",
+     "web-08",
+     "38",
+     "Verified"
+    ],
+    [
+     "mail02.example.edu:443",
+     "mail-02",
+     "54",
+     "Verified"
+    ],
+    [
+     "web09.example.edu:443",
+     "web-09",
+     "54",
+     "Verified"
+    ],
+    [
+     "web12.example.edu:443",
+     "web-12",
+     "54",
+     "Verified"
+    ],
+    [
+     "mail01.example.edu:443",
+     "mail-01",
+     "71",
+     "Verified"
+    ],
+    [
+     "web03.example.edu:443",
+     "web-03",
+     "71",
+     "Verified"
+    ],
+    [
+     "web11.example.edu:443",
+     "web-11",
+     "71",
+     "Verified"
+    ],
+    [
+     "web01.example.edu:443",
+     "web-01",
+     "160",
+     "Verified"
+    ],
+    [
+     "web10.example.edu:443",
+     "web-10",
+     "160",
+     "Verified"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "Where do the hosts listen?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "All interfaces",
+    "Local only",
+    "Total"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-02",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-03",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-04",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-05",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-06",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-08",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-09",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-10",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "db-01",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-02",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-03",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-04",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-05",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-06",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "file-01",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "file-02",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "file-04",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "mail-01",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "mail-02",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "mon-01",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "mon-02",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "ol-app-01",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "ol-app-02",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "ol-app-03",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "ol-app-04",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "web-01",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-02",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-03",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-04",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-05",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-06",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-07",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-08",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-09",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-10",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-11",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-12",
+     "3",
+     "0",
+     "3"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "Which hosts failed during execution?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Unreachable",
+    "Task failure"
+   ],
+   "rows": [
+    [
+     "app-07",
+     "6",
+     "0"
+    ],
+    [
+     "file-03",
+     "6",
+     "0"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 SSH configuration",
+     "22:00",
+     "22:01",
+     "1 min 30 s",
+     "2"
+    ],
+    [
+     "run-0002 Sudo policy",
+     "22:01",
+     "22:02",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0003 Listening ports",
+     "22:02",
+     "22:02",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0004 Wazuh agent",
+     "22:02",
+     "22:03",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0005 TLS certificates",
+     "22:03",
+     "22:04",
+     "40 s",
+     "2"
+    ],
+    [
+     "run-0006 Configuration integrity",
+     "22:04",
+     "22:04",
+     "40 s",
+     "2"
+    ]
+   ]
+  }
+ ]
+}

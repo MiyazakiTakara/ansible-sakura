@@ -1,0 +1,7358 @@
+{
+ "20261102T053210-a95d3fc31a98": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-yml",
+    true,
+    [
+     "5 Not assessed"
+    ],
+    {}
+   ],
+   [
+    "check-aktualizacje-audyt-szczegolowy-yml",
+    true,
+    [
+     "5 Not assessed"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "resources",
+    true,
+    "How full is the root filesystem?",
+    "bullet",
+    5,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [],
+  "verdict": {
+   "groups": 0,
+   "highest": "unassessed",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261114T053228-6ecc3bc380b5": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "69.7%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.0%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261115T053028-d25a9b108465": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    9,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "60.1%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "19.5%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261116T053228-fd1c6473659d": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    6,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "40",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "40",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "63.5%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "20.0%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261117T053128-1afbb41490b2": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "66.4%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.1%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261118T053228-a4e7a6daf34d": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    6,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "69.3%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "20.6%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261119T053328-5d4f3711f129": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "40",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "40",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "62.0%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "18.4%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261120T053228-458fae9f5a2c": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    6,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "62.4%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.1%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261121T053128-273044bff25d": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    8,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "68.1%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "17.4%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261122T053328-6a9e856c3413": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    8,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "14",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "14",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "63.7%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.7%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261123T053328-0c22284a6b35": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "67.8%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "16.5%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261124T053228-cf7103e13432": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    8,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "69.8%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "18.3%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261125T053028-1d51c50c9d03": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "21",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "21",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "64.8%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "20.0%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261126T053028-6a61b644cf90": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    8,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "57.1%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.2%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261127T053028-0182f0c47907": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    4,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "66.9%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "20.9%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261128T053028-721059959eca": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    6,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "8",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "8",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "60.1%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.0%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261129T053228-c85701e1b3df": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "68.3%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.7%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261130T053028-82d1b2179335": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "57.6%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.4%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261201T053028-679aa25c6512": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "37",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "37",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "68.6%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.1%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261202T053028-27f74e2c7a39": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "61.1%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "17.7%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261203T053128-e64ec0bcd123": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "66.7%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "20.0%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261204T053128-126315c3f95c": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    8,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "40",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "40",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "65.8%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "16.6%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261205T053228-86e50b55b8d3": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    6,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "64.8%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "19.6%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261206T053028-c288c1d7fb36": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "66.2%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "14.6%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261207T053228-424c26d98b37": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    true,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "memory.pressure",
+    "db-01 in Extended diagnostics",
+    1
+   ],
+   [
+    "high",
+    "memory.oom",
+    "db-01 in OOM kills",
+    1
+   ],
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "38",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "38",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "96.2%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "1 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "18.6%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "1",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 3,
+   "highest": "high",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 3,
+   "troubled_hosts": []
+  }
+ },
+ "20261208T053128-bd669946d722": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    7,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "59.5%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "17.3%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261208T232020-d6dcff72b36b": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-backup-weryfikacja-yml",
+    true,
+    [
+     "1 Error",
+     "1 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "backup",
+    true,
+    "How large is each archive?",
+    "bar",
+    2,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "check.error",
+    "mail-01 in Backup verification",
+    1
+   ],
+   [
+    "info",
+    "backup.restore_unverified",
+    "db-01, mail-01 in Backup verification",
+    2
+   ]
+  ],
+  "tiles": [
+   [
+    "Archive size",
+    "sum",
+    "45.7 MiB",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 2,
+   "highest": "high",
+   "skipped": 0,
+   "status": "ERROR",
+   "total": 3,
+   "troubled_hosts": []
+  }
+ },
+ "20261209T054615-c7fd02635545": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-yml",
+    false,
+    [
+     "1 failed",
+     "5 Not recorded"
+    ],
+    {}
+   ],
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "1 failed",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "4 failed",
+     "2 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    true,
+    [
+     "6 Unknown"
+    ],
+    {}
+   ],
+   [
+    "check-mount-audyt-yml",
+    true,
+    [
+     "6 Unknown"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "6 Unknown"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    1,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    4,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    5,
+    null,
+    [
+     85,
+     95
+    ],
+    1
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    5,
+    null,
+    [
+     75,
+     90
+    ],
+    1
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    5,
+    null,
+    null,
+    1
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    1,
+    null,
+    [
+     75,
+     90
+    ],
+    1
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    5,
+    null,
+    null,
+    1
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    2,
+    null,
+    null,
+    4
+   ],
+   [
+    "security",
+    false,
+    "Which hosts failed during execution?",
+    "stacked",
+    1,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "execution.host_failed",
+    "4 hosts in 3 checks",
+    6
+   ],
+   [
+    "high",
+    "execution.incomplete",
+    "Whole run in 3 checks",
+    3
+   ],
+   [
+    "high",
+    "execution.not_run",
+    "Whole run in 3 checks",
+    3
+   ],
+   [
+    "high",
+    "measurement.missing_or_ambiguous",
+    "4 hosts in 3 checks",
+    6
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "No data",
+    [
+     "db-01",
+     "mail-01",
+     "mon-01",
+     "ol-app-01",
+     "web-01",
+     "web-02"
+    ]
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "No data",
+    [
+     "db-01",
+     "mail-01",
+     "mon-01",
+     "ol-app-01",
+     "web-01",
+     "web-02"
+    ]
+   ],
+   [
+    "Memory used",
+    "max",
+    "48.0%",
+    [
+     "ol-app-01"
+    ]
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 5",
+    [
+     "ol-app-01"
+    ]
+   ],
+   [
+    "CPU busy",
+    "max",
+    "6.0%",
+    [
+     "ol-app-01"
+    ]
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    [
+     "mon-01",
+     "ol-app-01",
+     "web-01",
+     "web-02"
+    ]
+   ]
+  ],
+  "verdict": {
+   "groups": 4,
+   "highest": "high",
+   "skipped": 0,
+   "status": "ERROR",
+   "total": 18,
+   "troubled_hosts": [
+    "ol-app-01"
+   ]
+  }
+ },
+ "20261210T053328-afa6edd6cd0c": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    6,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "5",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "5",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "65.9%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "16.7%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261210T210650-e57b93f3cfc7": {
+  "before_after": [
+   [
+    "ba-web-02-nginx-diagnostyka-yml",
+    "OK",
+    "OK",
+    "Unchanged",
+    true,
+    1
+   ],
+   [
+    "ba-web-02-php-diagnostyka-yml",
+    "OK",
+    "WARNING",
+    "Worse after maintenance",
+    true,
+    0
+   ]
+  ],
+  "checks": [
+   [
+    "check-aktualizacje-pakiety-yml",
+    true,
+    [
+     "1 Not recorded"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "maintenance",
+    true,
+    "Did application checks change after maintenance?",
+    "dumbbell",
+    2,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "service.expected_inactive",
+    "web-02 in PHP-FPM",
+    1
+   ],
+   [
+    "medium",
+    "system.reboot_required",
+    "web-02 in Package update",
+    1
+   ]
+  ],
+  "tiles": [],
+  "verdict": {
+   "groups": 2,
+   "highest": "high",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 2,
+   "troubled_hosts": []
+  }
+ },
+ "20261211T053328-cea123892f62": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    6,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "wazuh.agent_connection",
+    "ol-app-01 in Wazuh agent",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "0",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "0",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "60.0%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "19.7%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "high",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 1,
+   "troubled_hosts": []
+  }
+ },
+ "20261211T054540-62b8e9f0fcf8": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-certyfikaty-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "2 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "security",
+    true,
+    "Which certificates expire soonest?",
+    "bar",
+    5,
+    null,
+    [
+     30,
+     7,
+     0
+    ],
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "medium",
+    "tls.expiry",
+    "mail-01, web-01 in TLS certificates",
+    2
+   ]
+  ],
+  "tiles": [
+   [
+    "Days remaining",
+    "min",
+    "12 d",
+    []
+   ],
+   [
+    "Days remaining",
+    "above",
+    "2 of 5",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 1,
+   "highest": "medium",
+   "skipped": 0,
+   "status": "WARNING",
+   "total": 2,
+   "troubled_hosts": []
+  }
+ },
+ "20261211T210840-68fdf42a2a15": {
+  "before_after": [
+   [
+    "ba-web-01-nginx-diagnostyka-yml",
+    "OK",
+    "OK",
+    "Unchanged",
+    true,
+    1
+   ],
+   [
+    "ba-web-01-moodle-diagnostyka-yml",
+    "OK",
+    "OK",
+    "Unchanged",
+    true,
+    3
+   ]
+  ],
+  "checks": [
+   [
+    "check-aktualizacje-security-kontrolowane-yml",
+    false,
+    [
+     "1 Not recorded"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "maintenance",
+    true,
+    "Did application checks change after maintenance?",
+    "dumbbell",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "maintenance",
+    true,
+    "Did the measured duration change across the maintenance?",
+    "dumbbell",
+    1,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [],
+  "tiles": [],
+  "verdict": {
+   "groups": 0,
+   "highest": "none",
+   "skipped": 0,
+   "status": "OK",
+   "total": 0,
+   "troubled_hosts": []
+  }
+ },
+ "20261212T060755-e6e92a8161e5": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-aktualizacje-audyt-szczegolowy-yml",
+    true,
+    [
+     "5 Not recorded",
+     "1 skipped"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "updates.security",
+    "db-01, mon-01, web-02 in Ubuntu update audit",
+    3
+   ],
+   [
+    "medium",
+    "profile.no_applicable_checks",
+    "ol-app-01",
+    1
+   ],
+   [
+    "medium",
+    "updates.available",
+    "4 hosts in Ubuntu update audit",
+    4
+   ],
+   [
+    "medium",
+    "system.reboot_required",
+    "db-01, mon-01 in Ubuntu update audit",
+    2
+   ],
+   [
+    "info",
+    "updates.held",
+    "mon-01 in Ubuntu update audit",
+    1
+   ]
+  ],
+  "tiles": [],
+  "verdict": {
+   "groups": 5,
+   "highest": "high",
+   "skipped": 1,
+   "status": "WARNING",
+   "total": 11,
+   "troubled_hosts": []
+  }
+ },
+ "20261213T053328-515b443d65ec": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    true,
+    [
+     "1 Error",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How full are the filesystems overall?",
+    "histogram",
+    8,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    true,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    true,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "service.failed_units",
+    "mon-01 in Systemd units",
+    1
+   ],
+   [
+    "high",
+    "wazuh.agent_connection",
+    "ol-app-01 in Wazuh agent",
+    1
+   ],
+   [
+    "high",
+    "check.error",
+    "mon-01 in Systemd units",
+    1
+   ],
+   [
+    "medium",
+    "logs.errors",
+    "web-01 in Journal errors",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "31",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "31",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "69.5%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "21.0%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "0",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 4,
+   "highest": "high",
+   "skipped": 0,
+   "status": "ERROR",
+   "total": 4,
+   "troubled_hosts": []
+  }
+ },
+ "20261213T190900-fe1b3b106980": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-ssh-audyt-yml",
+    true,
+    [
+     "1 failed",
+     "1 Warning",
+     "3 OK"
+    ],
+    {}
+   ],
+   [
+    "check-sudo-audyt-yml",
+    true,
+    [
+     "1 failed",
+     "1 Warning",
+     "3 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "1 failed",
+     "4 OK"
+    ],
+    {}
+   ],
+   [
+    "check-certyfikaty-audyt-yml",
+    true,
+    [
+     "1 Error",
+     "1 failed",
+     "1 OK",
+     "2 Not applicable"
+    ],
+    {}
+   ],
+   [
+    "check-konfiguracja-integralnosc-yml",
+    true,
+    [
+     "1 failed",
+     "1 Unknown",
+     "1 OK",
+     "2 Not applicable"
+    ],
+    {}
+   ],
+   [
+    "check-porty-audyt-yml",
+    false,
+    [
+     "1 failed",
+     "4 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    4,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "security",
+    true,
+    "Which certificates expire soonest?",
+    "bar",
+    3,
+    null,
+    [
+     30,
+     7,
+     0
+    ],
+    1
+   ],
+   [
+    "security",
+    true,
+    "Which hosts failed during execution?",
+    "stacked",
+    1,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "critical",
+    "tls.expiry",
+    "web-01 in TLS certificates",
+    1
+   ],
+   [
+    "high",
+    "execution.incomplete",
+    "Whole run in 6 checks",
+    6
+   ],
+   [
+    "high",
+    "execution.host_failed",
+    "mail-01 in 6 checks",
+    6
+   ],
+   [
+    "high",
+    "ssh.permitrootlogin",
+    "db-01 in SSH configuration",
+    1
+   ],
+   [
+    "high",
+    "sudo.uid_zero",
+    "web-02 in Sudo policy",
+    1
+   ],
+   [
+    "high",
+    "measurement.missing_or_ambiguous",
+    "mail-01 in 6 checks",
+    6
+   ],
+   [
+    "high",
+    "check.error",
+    "web-01 in TLS certificates",
+    1
+   ],
+   [
+    "medium",
+    "sudo.unresolved",
+    "web-02 in Sudo policy",
+    1
+   ],
+   [
+    "medium",
+    "measurement.incomplete",
+    "db-01 in Configuration integrity",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Days remaining",
+    "min",
+    "−2 d",
+    [
+     "mail-01"
+    ]
+   ],
+   [
+    "Days remaining",
+    "above",
+    "1 of 3",
+    [
+     "mail-01"
+    ]
+   ]
+  ],
+  "verdict": {
+   "groups": 9,
+   "highest": "critical",
+   "skipped": 0,
+   "status": "ERROR",
+   "total": 24,
+   "troubled_hosts": [
+    "mail-01"
+   ]
+  }
+ },
+ "20261213T210450-acabd8b6fdbe": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-ssh-audyt-yml",
+    true,
+    [
+     "2 failed",
+     "2 Warning",
+     "36 OK"
+    ],
+    {}
+   ],
+   [
+    "check-sudo-audyt-yml",
+    false,
+    [
+     "2 failed",
+     "1 Warning",
+     "37 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    true,
+    [
+     "2 failed",
+     "1 Warning",
+     "37 OK"
+    ],
+    {}
+   ],
+   [
+    "check-certyfikaty-audyt-yml",
+    true,
+    [
+     "3 Error",
+     "2 failed",
+     "11 OK",
+     "24 Not applicable"
+    ],
+    {}
+   ],
+   [
+    "check-konfiguracja-integralnosc-yml",
+    false,
+    [
+     "2 failed",
+     "38 OK"
+    ],
+    {}
+   ],
+   [
+    "check-porty-audyt-yml",
+    false,
+    [
+     "2 failed",
+     "38 OK"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    2,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    9,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each host return?",
+    "stacked",
+    40,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    false,
+    "What did each check return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "security",
+    true,
+    "Which certificates expire soonest?",
+    "bar",
+    14,
+    null,
+    [
+     30,
+     7,
+     0
+    ],
+    2
+   ],
+   [
+    "security",
+    true,
+    "Which hosts failed during execution?",
+    "stacked",
+    2,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "critical",
+    "tls.expiry",
+    "web-04 in TLS certificates",
+    1
+   ],
+   [
+    "high",
+    "execution.host_failed",
+    "app-07, file-03 in 6 checks",
+    12
+   ],
+   [
+    "high",
+    "execution.incomplete",
+    "Whole run in 6 checks",
+    6
+   ],
+   [
+    "high",
+    "tls.expiry",
+    "web-05, web-06 in TLS certificates",
+    2
+   ],
+   [
+    "high",
+    "ssh.permitrootlogin",
+    "db-02 in SSH configuration",
+    1
+   ],
+   [
+    "high",
+    "wazuh.agent_connection",
+    "web-01 in Wazuh agent",
+    1
+   ],
+   [
+    "high",
+    "measurement.missing_or_ambiguous",
+    "app-07, file-03 in 6 checks",
+    12
+   ],
+   [
+    "high",
+    "check.error",
+    "web-04, web-05, web-06 in TLS certificates",
+    3
+   ],
+   [
+    "medium",
+    "sudo.unresolved",
+    "ol-app-01 in Sudo policy",
+    1
+   ],
+   [
+    "medium",
+    "check.warning",
+    "app-10 in SSH configuration",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Days remaining",
+    "min",
+    "−3 d",
+    [
+     "app-07",
+     "file-03"
+    ]
+   ],
+   [
+    "Days remaining",
+    "above",
+    "3 of 14",
+    [
+     "app-07",
+     "file-03"
+    ]
+   ]
+  ],
+  "verdict": {
+   "groups": 10,
+   "highest": "critical",
+   "skipped": 0,
+   "status": "ERROR",
+   "total": 40,
+   "troubled_hosts": [
+    "app-07",
+    "file-03"
+   ]
+  }
+ },
+ "20261214T041831-d8bf9711699c": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-yml",
+    false,
+    [
+     "40 Not recorded"
+    ],
+    {}
+   ],
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    true,
+    [
+     "40 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "39 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    true,
+    [
+     "2 Error",
+     "38 OK"
+    ],
+    {}
+   ],
+   [
+    "check-mount-audyt-yml",
+    false,
+    [
+     "40 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "3 Warning",
+     "37 OK"
+    ],
+    {}
+   ],
+   [
+    "check-ssh-audyt-yml",
+    false,
+    [
+     "1 Warning",
+     "39 OK"
+    ],
+    {}
+   ],
+   [
+    "check-sudo-audyt-yml",
+    false,
+    [
+     "40 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    false,
+    [
+     "40 OK"
+    ],
+    {}
+   ],
+   [
+    "check-certyfikaty-audyt-yml",
+    true,
+    [
+     "1 Error",
+     "6 Warning",
+     "7 OK",
+     "26 Not applicable"
+    ],
+    {}
+   ],
+   [
+    "check-konfiguracja-integralnosc-yml",
+    false,
+    [
+     "40 OK"
+    ],
+    {}
+   ],
+   [
+    "check-porty-audyt-yml",
+    false,
+    [
+     "40 OK"
+    ],
+    {}
+   ],
+   [
+    "check-nginx-diagnostyka-yml",
+    false,
+    [
+     "12 OK",
+     "28 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-mysql-diagnostyka-yml",
+    false,
+    [
+     "6 OK",
+     "34 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-docker-diagnostyka-yml",
+    false,
+    [
+     "4 OK",
+     "36 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-backup-weryfikacja-yml",
+    false,
+    [
+     "1 OK",
+     "39 skipped"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    4,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    19,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    true,
+    "What did each host return?",
+    "stacked",
+    40,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    true,
+    "What did each check return?",
+    "stacked",
+    16,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    true,
+    "Which hosts logged the most errors?",
+    "bar",
+    40,
+    20,
+    null,
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which hosts use the most memory?",
+    "bullet",
+    40,
+    20,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which filesystems are fullest?",
+    "bullet",
+    80,
+    20,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    40,
+    20,
+    null,
+    0
+   ],
+   [
+    "resources",
+    false,
+    "How full are the filesystems overall?",
+    "histogram",
+    13,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    false,
+    "How long since each host restarted?",
+    "bar",
+    40,
+    20,
+    null,
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    40,
+    20,
+    null,
+    0
+   ],
+   [
+    "security",
+    false,
+    "Which certificates expire soonest?",
+    "bar",
+    14,
+    null,
+    [
+     30,
+     7,
+     0
+    ],
+    0
+   ],
+   [
+    "backup",
+    false,
+    "How large is each archive?",
+    "bar",
+    1,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "service.failed_units",
+    "file-01, file-03 in Systemd units",
+    2
+   ],
+   [
+    "high",
+    "disk.capacity",
+    "file-03 in Extended diagnostics",
+    1
+   ],
+   [
+    "high",
+    "memory.oom",
+    "web-06 in OOM kills",
+    1
+   ],
+   [
+    "high",
+    "tls.expiry",
+    "web-05 in TLS certificates",
+    1
+   ],
+   [
+    "high",
+    "check.error",
+    "file-01, file-03, web-05 in Systemd units, TLS certificates",
+    3
+   ],
+   [
+    "medium",
+    "disk.capacity",
+    "10 hosts in Base diagnostics, Extended diagnostics",
+    13
+   ],
+   [
+    "medium",
+    "tls.expiry",
+    "6 hosts in TLS certificates",
+    6
+   ],
+   [
+    "medium",
+    "logs.errors",
+    "db-02, file-01, web-03 in Journal errors",
+    3
+   ],
+   [
+    "medium",
+    "ssh.passwordauthentication",
+    "web-03 in SSH configuration",
+    1
+   ],
+   [
+    "info",
+    "backup.restore_unverified",
+    "file-01 in Backup verification",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "352",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "238",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "79.9%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "0 of 40",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "44.7%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "1",
+    []
+   ],
+   [
+    "Days remaining",
+    "min",
+    "5 d",
+    []
+   ],
+   [
+    "Days remaining",
+    "above",
+    "7 of 14",
+    []
+   ],
+   [
+    "Archive size",
+    "sum",
+    "870 MiB",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 10,
+   "highest": "high",
+   "skipped": 577,
+   "status": "ERROR",
+   "total": 32,
+   "troubled_hosts": []
+  }
+ },
+ "20261214T054005-550c618a9261": {
+  "before_after": [],
+  "checks": [
+   [
+    "check-diagnostyka-yml",
+    false,
+    [
+     "6 Not recorded"
+    ],
+    {}
+   ],
+   [
+    "check-diagnostyka-rozszerzona-yml",
+    true,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-oom-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-systemd-audyt-yml",
+    true,
+    [
+     "1 Error",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-mount-audyt-yml",
+    true,
+    [
+     "1 Error",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-journal-audyt-yml",
+    false,
+    [
+     "2 Warning",
+     "4 OK"
+    ],
+    {}
+   ],
+   [
+    "check-ssh-audyt-yml",
+    false,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-sudo-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-agent-audyt-yml",
+    true,
+    [
+     "1 Warning",
+     "5 OK"
+    ],
+    {}
+   ],
+   [
+    "check-certyfikaty-audyt-yml",
+    true,
+    [
+     "1 Error",
+     "1 Warning",
+     "2 OK",
+     "2 Not applicable"
+    ],
+    {}
+   ],
+   [
+    "check-konfiguracja-integralnosc-yml",
+    true,
+    [
+     "1 Warning",
+     "1 OK",
+     "4 Not applicable"
+    ],
+    {}
+   ],
+   [
+    "check-porty-audyt-yml",
+    false,
+    [
+     "6 OK"
+    ],
+    {}
+   ],
+   [
+    "check-nginx-diagnostyka-yml",
+    false,
+    [
+     "2 OK",
+     "4 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-mysql-diagnostyka-yml",
+    false,
+    [
+     "1 OK",
+     "5 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-wazuh-diagnostyka-yml",
+    false,
+    [
+     "1 OK",
+     "5 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-moodle-diagnostyka-yml",
+    true,
+    [
+     "1 Warning",
+     "5 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-librenms-diagnostyka-yml",
+    false,
+    [
+     "1 OK",
+     "5 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-stalwart-diagnostyka-yml",
+    false,
+    [
+     "1 OK",
+     "5 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-docker-diagnostyka-yml",
+    true,
+    [
+     "1 Error",
+     "5 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-php-diagnostyka-yml",
+    false,
+    [
+     "2 OK",
+     "4 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-cron-audyt-yml",
+    false,
+    [
+     "1 OK",
+     "5 skipped"
+    ],
+    {}
+   ],
+   [
+    "check-backup-weryfikacja-yml",
+    false,
+    [
+     "1 OK",
+     "5 skipped"
+    ],
+    {}
+   ]
+  ],
+  "figures": [
+   [
+    "findings",
+    true,
+    "How severe are the findings?",
+    "donut",
+    3,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which areas do the findings come from?",
+    "pie",
+    5,
+    null,
+    null,
+    0
+   ],
+   [
+    "findings",
+    true,
+    "Which hosts carry the findings?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    true,
+    "What did each host return?",
+    "stacked",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    true,
+    "What did each check return?",
+    "stacked",
+    22,
+    null,
+    null,
+    0
+   ],
+   [
+    "results",
+    true,
+    "Which hosts logged the most errors?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which hosts use the most memory?",
+    "bullet",
+    6,
+    null,
+    [
+     85,
+     95
+    ],
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which filesystems are fullest?",
+    "bullet",
+    12,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which hosts were busiest at measurement time?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    false,
+    "How full are the filesystems overall?",
+    "histogram",
+    10,
+    null,
+    [
+     75,
+     90
+    ],
+    0
+   ],
+   [
+    "resources",
+    false,
+    "How long since each host restarted?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "resources",
+    false,
+    "Which hosts had processes killed for memory?",
+    "bar",
+    6,
+    null,
+    null,
+    0
+   ],
+   [
+    "security",
+    false,
+    "Which certificates expire soonest?",
+    "bar",
+    5,
+    null,
+    [
+     30,
+     7,
+     0
+    ],
+    0
+   ],
+   [
+    "backup",
+    false,
+    "How large is each archive?",
+    "bar",
+    1,
+    null,
+    null,
+    0
+   ]
+  ],
+  "findings": [
+   [
+    "high",
+    "disk.capacity",
+    "mon-01 in Extended diagnostics",
+    1
+   ],
+   [
+    "high",
+    "memory.oom",
+    "db-01 in OOM kills",
+    1
+   ],
+   [
+    "high",
+    "service.failed_units",
+    "mon-01 in Systemd units",
+    1
+   ],
+   [
+    "high",
+    "wazuh.agent_connection",
+    "ol-app-01 in Wazuh agent",
+    1
+   ],
+   [
+    "high",
+    "tls.probe_failed",
+    "mail-01 in TLS certificates",
+    1
+   ],
+   [
+    "high",
+    "integrity.changed",
+    "web-01 in Configuration integrity",
+    1
+   ],
+   [
+    "high",
+    "application.stale_heartbeat",
+    "web-01 in Moodle",
+    1
+   ],
+   [
+    "high",
+    "docker.container_unhealthy",
+    "ol-app-01 in Docker",
+    1
+   ],
+   [
+    "high",
+    "check.error",
+    "4 hosts in 4 checks",
+    4
+   ],
+   [
+    "medium",
+    "logs.errors",
+    "mon-01, web-01 in Journal errors",
+    2
+   ],
+   [
+    "medium",
+    "tls.expiry",
+    "mail-01, web-01 in TLS certificates",
+    2
+   ],
+   [
+    "medium",
+    "disk.capacity",
+    "db-01 in Extended diagnostics",
+    1
+   ],
+   [
+    "medium",
+    "memory.pressure",
+    "db-01 in Extended diagnostics",
+    1
+   ],
+   [
+    "medium",
+    "disk.inodes",
+    "mon-01 in Extended diagnostics",
+    1
+   ],
+   [
+    "medium",
+    "ssh.passwordauthentication",
+    "ol-app-01 in SSH configuration",
+    1
+   ],
+   [
+    "info",
+    "backup.restore_unverified",
+    "db-01 in Backup verification",
+    1
+   ]
+  ],
+  "tiles": [
+   [
+    "Error records, last 24 h",
+    "sum",
+    "249",
+    []
+   ],
+   [
+    "Error records, last 24 h",
+    "max",
+    "212",
+    []
+   ],
+   [
+    "Memory used",
+    "max",
+    "88.6%",
+    []
+   ],
+   [
+    "Memory used",
+    "above",
+    "1 of 6",
+    []
+   ],
+   [
+    "CPU busy",
+    "max",
+    "26.3%",
+    []
+   ],
+   [
+    "OOM kills, last 24 h",
+    "sum",
+    "2",
+    []
+   ],
+   [
+    "Days remaining",
+    "min",
+    "9 d",
+    []
+   ],
+   [
+    "Days remaining",
+    "above",
+    "2 of 5",
+    []
+   ],
+   [
+    "Archive size",
+    "sum",
+    "46.0 MiB",
+    []
+   ]
+  ],
+  "verdict": {
+   "groups": 16,
+   "highest": "high",
+   "skipped": 78,
+   "status": "ERROR",
+   "total": 21,
+   "troubled_hosts": []
+  }
+ }
+}

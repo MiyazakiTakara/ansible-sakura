@@ -1,0 +1,4607 @@
+{
+ "id": "20261214T041831-d8bf9711699c",
+ "hosts": [
+  "app-01",
+  "app-02",
+  "app-03",
+  "app-04",
+  "app-05",
+  "app-06",
+  "app-07",
+  "app-08",
+  "app-09",
+  "app-10",
+  "db-01",
+  "db-02",
+  "db-03",
+  "db-04",
+  "db-05",
+  "db-06",
+  "file-01",
+  "file-02",
+  "file-03",
+  "file-04",
+  "mail-01",
+  "mail-02",
+  "mon-01",
+  "mon-02",
+  "ol-app-01",
+  "ol-app-02",
+  "ol-app-03",
+  "ol-app-04",
+  "web-01",
+  "web-02",
+  "web-03",
+  "web-04",
+  "web-05",
+  "web-06",
+  "web-07",
+  "web-08",
+  "web-09",
+  "web-10",
+  "web-11",
+  "web-12"
+ ],
+ "highest": "high",
+ "coverage": {
+  "counts": {
+   "OK": 423,
+   "WARNING": 11,
+   "ERROR": 3,
+   "NOT_RECORDED": 40,
+   "NA": 26,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 577
+  },
+  "planned": 503,
+  "measured": 503
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Comprehensive profile",
+ "title": "Comprehensive infrastructure report",
+ "pairs": {
+  "diagnostyka.yml": {
+   "app-01": "NOT_RECORDED",
+   "app-02": "NOT_RECORDED",
+   "app-03": "NOT_RECORDED",
+   "app-04": "NOT_RECORDED",
+   "app-05": "NOT_RECORDED",
+   "app-06": "NOT_RECORDED",
+   "app-07": "NOT_RECORDED",
+   "app-08": "NOT_RECORDED",
+   "app-09": "NOT_RECORDED",
+   "app-10": "NOT_RECORDED",
+   "db-01": "NOT_RECORDED",
+   "db-02": "NOT_RECORDED",
+   "db-03": "NOT_RECORDED",
+   "db-04": "NOT_RECORDED",
+   "db-05": "NOT_RECORDED",
+   "db-06": "NOT_RECORDED",
+   "file-01": "NOT_RECORDED",
+   "file-02": "NOT_RECORDED",
+   "file-03": "NOT_RECORDED",
+   "file-04": "NOT_RECORDED",
+   "mail-01": "NOT_RECORDED",
+   "mail-02": "NOT_RECORDED",
+   "mon-01": "NOT_RECORDED",
+   "mon-02": "NOT_RECORDED",
+   "ol-app-01": "NOT_RECORDED",
+   "ol-app-02": "NOT_RECORDED",
+   "ol-app-03": "NOT_RECORDED",
+   "ol-app-04": "NOT_RECORDED",
+   "web-01": "NOT_RECORDED",
+   "web-02": "NOT_RECORDED",
+   "web-03": "NOT_RECORDED",
+   "web-04": "NOT_RECORDED",
+   "web-05": "NOT_RECORDED",
+   "web-06": "NOT_RECORDED",
+   "web-07": "NOT_RECORDED",
+   "web-08": "NOT_RECORDED",
+   "web-09": "NOT_RECORDED",
+   "web-10": "NOT_RECORDED",
+   "web-11": "NOT_RECORDED",
+   "web-12": "NOT_RECORDED"
+  },
+  "diagnostyka-rozszerzona.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "oom-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "WARNING",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "systemd-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "ERROR",
+   "file-02": "OK",
+   "file-03": "ERROR",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "journal-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "WARNING",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "WARNING",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "WARNING",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "mount-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "ssh-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "WARNING",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "sudo-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "porty-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "wazuh-agent-audyt.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "certyfikaty-audyt.yml": {
+   "app-01": "NA",
+   "app-02": "NA",
+   "app-03": "NA",
+   "app-04": "NA",
+   "app-05": "NA",
+   "app-06": "NA",
+   "app-07": "NA",
+   "app-08": "NA",
+   "app-09": "NA",
+   "app-10": "NA",
+   "db-01": "NA",
+   "db-02": "NA",
+   "db-03": "NA",
+   "db-04": "NA",
+   "db-05": "NA",
+   "db-06": "NA",
+   "file-01": "NA",
+   "file-02": "NA",
+   "file-03": "NA",
+   "file-04": "NA",
+   "mail-01": "WARNING",
+   "mail-02": "WARNING",
+   "mon-01": "NA",
+   "mon-02": "NA",
+   "ol-app-01": "NA",
+   "ol-app-02": "NA",
+   "ol-app-03": "NA",
+   "ol-app-04": "NA",
+   "web-01": "WARNING",
+   "web-02": "WARNING",
+   "web-03": "WARNING",
+   "web-04": "WARNING",
+   "web-05": "ERROR",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "konfiguracja-integralnosc.yml": {
+   "app-01": "OK",
+   "app-02": "OK",
+   "app-03": "OK",
+   "app-04": "OK",
+   "app-05": "OK",
+   "app-06": "OK",
+   "app-07": "OK",
+   "app-08": "OK",
+   "app-09": "OK",
+   "app-10": "OK",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "OK",
+   "file-02": "OK",
+   "file-03": "OK",
+   "file-04": "OK",
+   "mail-01": "OK",
+   "mail-02": "OK",
+   "mon-01": "OK",
+   "mon-02": "OK",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "nginx-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "OK",
+   "web-02": "OK",
+   "web-03": "OK",
+   "web-04": "OK",
+   "web-05": "OK",
+   "web-06": "OK",
+   "web-07": "OK",
+   "web-08": "OK",
+   "web-09": "OK",
+   "web-10": "OK",
+   "web-11": "OK",
+   "web-12": "OK"
+  },
+  "mysql-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "OK",
+   "db-02": "OK",
+   "db-03": "OK",
+   "db-04": "OK",
+   "db-05": "OK",
+   "db-06": "OK",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "docker-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "OK",
+   "ol-app-02": "OK",
+   "ol-app-03": "OK",
+   "ol-app-04": "OK",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "backup-weryfikacja.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "OK",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "apache-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "postgresql-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "wazuh-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "moodle-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "keycloak-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "librenms-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "glpi-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "stalwart-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "semaphore-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "php-diagnostyka.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  },
+  "cron-audyt.yml": {
+   "app-01": "SKIPPED",
+   "app-02": "SKIPPED",
+   "app-03": "SKIPPED",
+   "app-04": "SKIPPED",
+   "app-05": "SKIPPED",
+   "app-06": "SKIPPED",
+   "app-07": "SKIPPED",
+   "app-08": "SKIPPED",
+   "app-09": "SKIPPED",
+   "app-10": "SKIPPED",
+   "db-01": "SKIPPED",
+   "db-02": "SKIPPED",
+   "db-03": "SKIPPED",
+   "db-04": "SKIPPED",
+   "db-05": "SKIPPED",
+   "db-06": "SKIPPED",
+   "file-01": "SKIPPED",
+   "file-02": "SKIPPED",
+   "file-03": "SKIPPED",
+   "file-04": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mail-02": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "mon-02": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "ol-app-02": "SKIPPED",
+   "ol-app-03": "SKIPPED",
+   "ol-app-04": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED",
+   "web-03": "SKIPPED",
+   "web-04": "SKIPPED",
+   "web-05": "SKIPPED",
+   "web-06": "SKIPPED",
+   "web-07": "SKIPPED",
+   "web-08": "SKIPPED",
+   "web-09": "SKIPPED",
+   "web-10": "SKIPPED",
+   "web-11": "SKIPPED",
+   "web-12": "SKIPPED"
+  }
+ },
+ "findings": [
+  {
+   "level": "high",
+   "title": "Failed systemd units",
+   "where": "file-01, file-03 in Systemd units",
+   "recommendation": "Identify failed units and assess their impact before restarting anything.",
+   "quiet": false,
+   "rows": [
+    [
+     "file-01",
+     "Systemd units",
+     "Failed services: backup-sync.service"
+    ],
+    [
+     "file-03",
+     "Systemd units",
+     "Failed services: backup-sync.service"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Filesystem nearly full",
+   "where": "file-03 in Extended diagnostics",
+   "recommendation": "Review filesystem usage and growth; plan capacity or safe cleanup.",
+   "quiet": false,
+   "rows": [
+    [
+     "file-03",
+     "Extended diagnostics",
+     "Disk percent /: 90% (thresholds 75% / 90%)"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Processes killed by the OOM killer",
+   "where": "web-06 in OOM kills",
+   "recommendation": "Review OOM victims, kernel logs and memory limits.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-06",
+     "OOM kills",
+     "OOM kills last 24h: 1"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Certificate expiring",
+   "where": "web-05 in TLS certificates",
+   "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-05",
+     "TLS certificates",
+     "web05.example.edu:443 days remaining: 5 days (thresholds 30 / 7)"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Check reported an error",
+   "where": "file-01, file-03, web-05 in Systemd units, TLS certificates",
+   "recommendation": "Review the failed diagnostic and its recorded evidence.",
+   "quiet": false,
+   "rows": [
+    [
+     "file-01",
+     "Systemd units",
+     "No single value"
+    ],
+    [
+     "file-03",
+     "Systemd units",
+     "No single value"
+    ],
+    [
+     "web-05",
+     "TLS certificates",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Filesystem nearly full",
+   "where": "10 hosts in Base diagnostics, Extended diagnostics",
+   "recommendation": "Review filesystem usage and growth; plan capacity or safe cleanup.",
+   "quiet": false,
+   "rows": [
+    [
+     "app-05",
+     "Base diagnostics",
+     "root: 75 (thresholds 75% / 90%)"
+    ],
+    [
+     "db-02",
+     "Base diagnostics",
+     "root: 84 (thresholds 75% / 90%)"
+    ],
+    [
+     "db-05",
+     "Base diagnostics",
+     "root: 85 (thresholds 75% / 90%)"
+    ],
+    [
+     "file-02",
+     "Base diagnostics",
+     "root: 86 (thresholds 75% / 90%)"
+    ],
+    [
+     "web-06",
+     "Base diagnostics",
+     "root: 86 (thresholds 75% / 90%)"
+    ],
+    [
+     "web-07",
+     "Base diagnostics",
+     "root: 80 (thresholds 75% / 90%)"
+    ],
+    [
+     "app-06",
+     "Extended diagnostics",
+     "Disk percent /var: 84% (thresholds 75% / 90%)"
+    ],
+    [
+     "app-07",
+     "Extended diagnostics",
+     "Disk percent /var: 80% (thresholds 75% / 90%)"
+    ],
+    [
+     "db-01",
+     "Extended diagnostics",
+     "Disk percent /var: 77% (thresholds 75% / 90%)"
+    ],
+    [
+     "file-02",
+     "Extended diagnostics",
+     "Disk percent /var: 80% (thresholds 75% / 90%)"
+    ],
+    [
+     "web-06",
+     "Extended diagnostics",
+     "Disk percent /var: 76% (thresholds 75% / 90%)"
+    ],
+    [
+     "web-07",
+     "Extended diagnostics",
+     "Disk percent /: 76% (thresholds 75% / 90%)"
+    ],
+    [
+     "web-12",
+     "Extended diagnostics",
+     "Disk percent /: 77% (thresholds 75% / 90%)"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Certificate expiring",
+   "where": "6 hosts in TLS certificates",
+   "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+   "quiet": false,
+   "rows": [
+    [
+     "mail-01",
+     "TLS certificates",
+     "mail01.example.edu:443 days remaining: 21 days (thresholds 30 / 7)"
+    ],
+    [
+     "mail-02",
+     "TLS certificates",
+     "mail02.example.edu:443 days remaining: 21 days (thresholds 30 / 7)"
+    ],
+    [
+     "web-01",
+     "TLS certificates",
+     "web01.example.edu:443 days remaining: 12 days (thresholds 30 / 7)"
+    ],
+    [
+     "web-02",
+     "TLS certificates",
+     "web02.example.edu:443 days remaining: 12 days (thresholds 30 / 7)"
+    ],
+    [
+     "web-03",
+     "TLS certificates",
+     "web03.example.edu:443 days remaining: 21 days (thresholds 30 / 7)"
+    ],
+    [
+     "web-04",
+     "TLS certificates",
+     "web04.example.edu:443 days remaining: 21 days (thresholds 30 / 7)"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Errors in the system journal",
+   "where": "db-02, file-01, web-03 in Journal errors",
+   "recommendation": "Review affected units and recurring journal errors.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-02",
+     "Journal errors",
+     "Error records last 24h: 82"
+    ],
+    [
+     "file-01",
+     "Journal errors",
+     "Error records last 24h: 238"
+    ],
+    [
+     "web-03",
+     "Journal errors",
+     "Error records last 24h: 32"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "SSH allows password authentication",
+   "where": "web-03 in SSH configuration",
+   "recommendation": "Review the effective SSH policy and validate alternate access before any change.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-03",
+     "SSH configuration",
+     "passwordauthentication: yes"
+    ]
+   ]
+  },
+  {
+   "level": "info",
+   "title": "Restore has not been tested",
+   "where": "file-01 in Backup verification",
+   "recommendation": "Arrange an isolated restore test; checksum verification alone does not prove recoverability.",
+   "quiet": true,
+   "rows": [
+    [
+     "file-01",
+     "Backup verification",
+     "Restore test: Not performed"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-diagnostyka-yml",
+   "open": false,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "6 findings",
+    "40 Not recorded"
+   ]
+  },
+  {
+   "id": "check-diagnostyka-rozszerzona-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "8 findings",
+    "40 OK"
+   ]
+  },
+  {
+   "id": "check-oom-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "39 OK"
+   ]
+  },
+  {
+   "id": "check-systemd-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "4 findings",
+    "2 Error",
+    "38 OK"
+   ]
+  },
+  {
+   "id": "check-mount-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "health",
+   "tally": [
+    "40 OK"
+   ]
+  },
+  {
+   "id": "check-journal-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "logs",
+   "tally": [
+    "3 findings",
+    "3 Warning",
+    "37 OK"
+   ]
+  },
+  {
+   "id": "check-ssh-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "39 OK"
+   ]
+  },
+  {
+   "id": "check-sudo-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "security",
+   "tally": [
+    "40 OK"
+   ]
+  },
+  {
+   "id": "check-wazuh-agent-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "security",
+   "tally": [
+    "40 OK"
+   ]
+  },
+  {
+   "id": "check-certyfikaty-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "8 findings",
+    "1 Error",
+    "6 Warning",
+    "7 OK",
+    "26 Not applicable"
+   ]
+  },
+  {
+   "id": "check-konfiguracja-integralnosc-yml",
+   "open": false,
+   "problem": false,
+   "category": "security",
+   "tally": [
+    "40 OK"
+   ]
+  },
+  {
+   "id": "check-porty-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "network",
+   "tally": [
+    "40 OK"
+   ]
+  },
+  {
+   "id": "check-nginx-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "12 OK",
+    "28 skipped"
+   ]
+  },
+  {
+   "id": "check-mysql-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "6 OK",
+    "34 skipped"
+   ]
+  },
+  {
+   "id": "check-docker-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "4 OK",
+    "36 skipped"
+   ]
+  },
+  {
+   "id": "check-backup-weryfikacja-yml",
+   "open": false,
+   "problem": true,
+   "category": "backup",
+   "tally": [
+    "1 finding",
+    "1 OK",
+    "39 skipped"
+   ]
+  }
+ ],
+ "not_configured": "Planned but not configured on any selected host, so not run: Apache, PostgreSQL, Wazuh server, Moodle, Keycloak, LibreNMS, GLPI, Stalwart Mail, Semaphore, PHP-FPM, Cron. Details under Coverage.",
+ "verdict": {
+  "total": "32",
+  "sevcounts": [
+   "8 high",
+   "23 medium",
+   "1 info"
+  ],
+  "coverage": [
+   "423 OK",
+   "11 Warning",
+   "3 Error",
+   "40 Recorded, no producer status",
+   "26 Not applicable",
+   "577 skipped by plan"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "results",
+   "open": true
+  },
+  {
+   "id": "resources",
+   "open": false
+  },
+  {
+   "id": "security",
+   "open": false
+  },
+  {
+   "id": "backup",
+   "open": false
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "How severe are the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Severity",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "High",
+     "8"
+    ],
+    [
+     "Medium",
+     "23"
+    ],
+    [
+     "Info",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which areas do the findings come from?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Area",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "System health",
+     "19"
+    ],
+    [
+     "Security",
+     "9"
+    ],
+    [
+     "Logs",
+     "3"
+    ],
+    [
+     "Backup",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "High",
+    "Medium",
+    "Info",
+    "Total"
+   ],
+   "rows": [
+    [
+     "app-05",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "app-06",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "app-07",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "db-01",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "db-02",
+     "0",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "db-05",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "file-01",
+     "2",
+     "1",
+     "1",
+     "4"
+    ],
+    [
+     "file-02",
+     "0",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "file-03",
+     "3",
+     "0",
+     "0",
+     "3"
+    ],
+    [
+     "mail-01",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "mail-02",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-01",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-02",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-03",
+     "0",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-04",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-05",
+     "2",
+     "0",
+     "0",
+     "2"
+    ],
+    [
+     "web-06",
+     "1",
+     "2",
+     "0",
+     "3"
+    ],
+    [
+     "web-07",
+     "0",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "web-12",
+     "0",
+     "1",
+     "0",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each host return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "OK",
+    "Warning",
+    "Error",
+    "Not recorded",
+    "Not applicable",
+    "Pairs"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-02",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-03",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-04",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-05",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-06",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-07",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-08",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-09",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "app-10",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "db-01",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "db-02",
+     "10",
+     "1",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "db-03",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "db-04",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "db-05",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "db-06",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "file-01",
+     "9",
+     "1",
+     "1",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "file-02",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "file-03",
+     "9",
+     "0",
+     "1",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "file-04",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "mail-01",
+     "10",
+     "1",
+     "0",
+     "1",
+     "0",
+     "12"
+    ],
+    [
+     "mail-02",
+     "10",
+     "1",
+     "0",
+     "1",
+     "0",
+     "12"
+    ],
+    [
+     "mon-01",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "mon-02",
+     "10",
+     "0",
+     "0",
+     "1",
+     "1",
+     "12"
+    ],
+    [
+     "ol-app-01",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "ol-app-02",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "ol-app-03",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "ol-app-04",
+     "11",
+     "0",
+     "0",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "web-01",
+     "11",
+     "1",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-02",
+     "11",
+     "1",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-03",
+     "9",
+     "3",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-04",
+     "11",
+     "1",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-05",
+     "11",
+     "0",
+     "1",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-06",
+     "11",
+     "1",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-07",
+     "12",
+     "0",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-08",
+     "12",
+     "0",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-09",
+     "12",
+     "0",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-10",
+     "12",
+     "0",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-11",
+     "12",
+     "0",
+     "0",
+     "1",
+     "0",
+     "13"
+    ],
+    [
+     "web-12",
+     "12",
+     "0",
+     "0",
+     "1",
+     "0",
+     "13"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each check return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Check",
+    "OK",
+    "Warning",
+    "Error",
+    "Not recorded",
+    "Not applicable",
+    "Hosts"
+   ],
+   "rows": [
+    [
+     "Base diagnostics",
+     "0",
+     "0",
+     "0",
+     "40",
+     "0",
+     "40"
+    ],
+    [
+     "Extended diagnostics",
+     "40",
+     "0",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "OOM kills",
+     "39",
+     "1",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "Systemd units",
+     "38",
+     "0",
+     "2",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "Journal errors",
+     "37",
+     "3",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "Mounts",
+     "40",
+     "0",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "SSH configuration",
+     "39",
+     "1",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "Sudo policy",
+     "40",
+     "0",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "Listening ports",
+     "40",
+     "0",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "Wazuh agent",
+     "40",
+     "0",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "TLS certificates",
+     "7",
+     "6",
+     "1",
+     "0",
+     "26",
+     "40"
+    ],
+    [
+     "Configuration integrity",
+     "40",
+     "0",
+     "0",
+     "0",
+     "0",
+     "40"
+    ],
+    [
+     "Nginx",
+     "12",
+     "0",
+     "0",
+     "0",
+     "0",
+     "12"
+    ],
+    [
+     "MySQL",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Docker",
+     "4",
+     "0",
+     "0",
+     "0",
+     "0",
+     "4"
+    ],
+    [
+     "Backup verification",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How loaded is each host?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "CPU busy",
+    "Memory",
+    "Swap",
+    "Highest disk",
+    "Highest inode"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "20.2%",
+     "73.7%",
+     "4.7%",
+     "70% /var",
+     "9% /"
+    ],
+    [
+     "app-02",
+     "21.4%",
+     "62.5%",
+     "4.7%",
+     "68% /",
+     "9% /"
+    ],
+    [
+     "app-03",
+     "40.9%",
+     "63.5%",
+     "4.7%",
+     "57% /",
+     "9% /"
+    ],
+    [
+     "app-04",
+     "7.3%",
+     "76.4%",
+     "4.7%",
+     "57% /",
+     "9% /"
+    ],
+    [
+     "app-05",
+     "28.6%",
+     "65.5%",
+     "4.7%",
+     "62% /var",
+     "9% /"
+    ],
+    [
+     "app-06",
+     "17.3%",
+     "36.3%",
+     "4.7%",
+     "84% /var",
+     "9% /"
+    ],
+    [
+     "app-07",
+     "22.7%",
+     "61.6%",
+     "4.7%",
+     "80% /var",
+     "9% /"
+    ],
+    [
+     "app-08",
+     "26%",
+     "52.7%",
+     "4.7%",
+     "29% /var",
+     "9% /"
+    ],
+    [
+     "app-09",
+     "28.8%",
+     "39.5%",
+     "4.7%",
+     "72% /var",
+     "9% /"
+    ],
+    [
+     "app-10",
+     "10.3%",
+     "73.6%",
+     "4.7%",
+     "48% /var",
+     "9% /"
+    ],
+    [
+     "db-01",
+     "33.6%",
+     "68.6%",
+     "4.7%",
+     "77% /var",
+     "9% /"
+    ],
+    [
+     "db-02",
+     "43.1%",
+     "73.9%",
+     "4.7%",
+     "74% /var",
+     "9% /"
+    ],
+    [
+     "db-03",
+     "42.2%",
+     "71%",
+     "4.7%",
+     "26% /",
+     "9% /"
+    ],
+    [
+     "db-04",
+     "40.9%",
+     "41.3%",
+     "4.7%",
+     "42% /var",
+     "9% /"
+    ],
+    [
+     "db-05",
+     "37.1%",
+     "73.9%",
+     "4.7%",
+     "64% /",
+     "9% /"
+    ],
+    [
+     "db-06",
+     "7.6%",
+     "33.3%",
+     "4.7%",
+     "37% /",
+     "9% /"
+    ],
+    [
+     "file-01",
+     "4.8%",
+     "46.7%",
+     "4.7%",
+     "35% /var",
+     "9% /"
+    ],
+    [
+     "file-02",
+     "37.4%",
+     "44.8%",
+     "4.7%",
+     "80% /var",
+     "9% /"
+    ],
+    [
+     "file-03",
+     "33.3%",
+     "47.3%",
+     "4.7%",
+     "90% /",
+     "9% /"
+    ],
+    [
+     "file-04",
+     "9.3%",
+     "46.8%",
+     "4.7%",
+     "74% /var",
+     "9% /"
+    ],
+    [
+     "mail-01",
+     "16.7%",
+     "70.7%",
+     "4.7%",
+     "72% /",
+     "9% /"
+    ],
+    [
+     "mail-02",
+     "24%",
+     "43.4%",
+     "4.7%",
+     "41% /var",
+     "9% /"
+    ],
+    [
+     "mon-01",
+     "39.5%",
+     "41.3%",
+     "4.7%",
+     "69% /",
+     "9% /"
+    ],
+    [
+     "mon-02",
+     "31.9%",
+     "32.4%",
+     "4.7%",
+     "43% /",
+     "9% /"
+    ],
+    [
+     "ol-app-01",
+     "40%",
+     "79%",
+     "4.7%",
+     "67% /",
+     "9% /"
+    ],
+    [
+     "ol-app-02",
+     "9.4%",
+     "57.7%",
+     "4.7%",
+     "44% /",
+     "9% /"
+    ],
+    [
+     "ol-app-03",
+     "11.2%",
+     "67.1%",
+     "4.7%",
+     "58% /",
+     "9% /"
+    ],
+    [
+     "ol-app-04",
+     "5.5%",
+     "69.2%",
+     "4.7%",
+     "74% /",
+     "9% /"
+    ],
+    [
+     "web-01",
+     "24.2%",
+     "33.4%",
+     "4.7%",
+     "38% /",
+     "9% /"
+    ],
+    [
+     "web-02",
+     "34.1%",
+     "63.1%",
+     "4.7%",
+     "58% /var",
+     "9% /"
+    ],
+    [
+     "web-03",
+     "8.4%",
+     "72%",
+     "4.7%",
+     "67% /var",
+     "9% /"
+    ],
+    [
+     "web-04",
+     "26.7%",
+     "79.9%",
+     "4.7%",
+     "71% /",
+     "9% /"
+    ],
+    [
+     "web-05",
+     "44.7%",
+     "78.8%",
+     "4.7%",
+     "44% /",
+     "9% /"
+    ],
+    [
+     "web-06",
+     "2.8%",
+     "75.6%",
+     "4.7%",
+     "76% /var",
+     "9% /"
+    ],
+    [
+     "web-07",
+     "30.3%",
+     "60.1%",
+     "4.7%",
+     "76% /",
+     "9% /"
+    ],
+    [
+     "web-08",
+     "3.6%",
+     "74.3%",
+     "4.7%",
+     "74% /var",
+     "9% /"
+    ],
+    [
+     "web-09",
+     "42.5%",
+     "59.8%",
+     "4.7%",
+     "57% /var",
+     "9% /"
+    ],
+    [
+     "web-10",
+     "20.3%",
+     "55.2%",
+     "4.7%",
+     "68% /var",
+     "9% /"
+    ],
+    [
+     "web-11",
+     "7.2%",
+     "32%",
+     "4.7%",
+     "47% /",
+     "9% /"
+    ],
+    [
+     "web-12",
+     "16.7%",
+     "39.3%",
+     "4.7%",
+     "77% /",
+     "9% /"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Is memory use within the rule thresholds?",
+   "hidden": false,
+   "cap": "Showing the 20 highest of 40 hosts. The data table lists all 40.",
+   "head": [
+    "Host",
+    "Memory used",
+    "Against thresholds"
+   ],
+   "rows": [
+    [
+     "web-04",
+     "79.9%",
+     "Below thresholds"
+    ],
+    [
+     "ol-app-01",
+     "79%",
+     "Below thresholds"
+    ],
+    [
+     "web-05",
+     "78.8%",
+     "Below thresholds"
+    ],
+    [
+     "app-04",
+     "76.4%",
+     "Below thresholds"
+    ],
+    [
+     "web-06",
+     "75.6%",
+     "Below thresholds"
+    ],
+    [
+     "web-08",
+     "74.3%",
+     "Below thresholds"
+    ],
+    [
+     "db-02",
+     "73.9%",
+     "Below thresholds"
+    ],
+    [
+     "db-05",
+     "73.9%",
+     "Below thresholds"
+    ],
+    [
+     "app-01",
+     "73.7%",
+     "Below thresholds"
+    ],
+    [
+     "app-10",
+     "73.6%",
+     "Below thresholds"
+    ],
+    [
+     "web-03",
+     "72%",
+     "Below thresholds"
+    ],
+    [
+     "db-03",
+     "71%",
+     "Below thresholds"
+    ],
+    [
+     "mail-01",
+     "70.7%",
+     "Below thresholds"
+    ],
+    [
+     "ol-app-04",
+     "69.2%",
+     "Below thresholds"
+    ],
+    [
+     "db-01",
+     "68.6%",
+     "Below thresholds"
+    ],
+    [
+     "ol-app-03",
+     "67.1%",
+     "Below thresholds"
+    ],
+    [
+     "app-05",
+     "65.5%",
+     "Below thresholds"
+    ],
+    [
+     "app-03",
+     "63.5%",
+     "Below thresholds"
+    ],
+    [
+     "web-02",
+     "63.1%",
+     "Below thresholds"
+    ],
+    [
+     "app-02",
+     "62.5%",
+     "Below thresholds"
+    ],
+    [
+     "app-07",
+     "61.6%",
+     "Below thresholds"
+    ],
+    [
+     "web-07",
+     "60.1%",
+     "Below thresholds"
+    ],
+    [
+     "web-09",
+     "59.8%",
+     "Below thresholds"
+    ],
+    [
+     "ol-app-02",
+     "57.7%",
+     "Below thresholds"
+    ],
+    [
+     "web-10",
+     "55.2%",
+     "Below thresholds"
+    ],
+    [
+     "app-08",
+     "52.7%",
+     "Below thresholds"
+    ],
+    [
+     "file-03",
+     "47.3%",
+     "Below thresholds"
+    ],
+    [
+     "file-04",
+     "46.8%",
+     "Below thresholds"
+    ],
+    [
+     "file-01",
+     "46.7%",
+     "Below thresholds"
+    ],
+    [
+     "file-02",
+     "44.8%",
+     "Below thresholds"
+    ],
+    [
+     "mail-02",
+     "43.4%",
+     "Below thresholds"
+    ],
+    [
+     "db-04",
+     "41.3%",
+     "Below thresholds"
+    ],
+    [
+     "mon-01",
+     "41.3%",
+     "Below thresholds"
+    ],
+    [
+     "app-09",
+     "39.5%",
+     "Below thresholds"
+    ],
+    [
+     "web-12",
+     "39.3%",
+     "Below thresholds"
+    ],
+    [
+     "app-06",
+     "36.3%",
+     "Below thresholds"
+    ],
+    [
+     "web-01",
+     "33.4%",
+     "Below thresholds"
+    ],
+    [
+     "db-06",
+     "33.3%",
+     "Below thresholds"
+    ],
+    [
+     "mon-02",
+     "32.4%",
+     "Below thresholds"
+    ],
+    [
+     "web-11",
+     "32%",
+     "Below thresholds"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which filesystems are filling up?",
+   "hidden": false,
+   "cap": "Showing the 20 fullest of 80 mounts. The data table lists all 80.",
+   "head": [
+    "Host and mount",
+    "Used"
+   ],
+   "rows": [
+    [
+     "file-03 /",
+     "90%"
+    ],
+    [
+     "app-06 /var",
+     "84%"
+    ],
+    [
+     "app-07 /var",
+     "80%"
+    ],
+    [
+     "file-02 /var",
+     "80%"
+    ],
+    [
+     "db-01 /var",
+     "77%"
+    ],
+    [
+     "web-12 /",
+     "77%"
+    ],
+    [
+     "web-06 /var",
+     "76%"
+    ],
+    [
+     "web-07 /",
+     "76%"
+    ],
+    [
+     "db-02 /var",
+     "74%"
+    ],
+    [
+     "file-04 /var",
+     "74%"
+    ],
+    [
+     "ol-app-04 /",
+     "74%"
+    ],
+    [
+     "web-08 /var",
+     "74%"
+    ],
+    [
+     "app-09 /var",
+     "72%"
+    ],
+    [
+     "mail-01 /",
+     "72%"
+    ],
+    [
+     "file-03 /var",
+     "71%"
+    ],
+    [
+     "web-04 /",
+     "71%"
+    ],
+    [
+     "app-01 /var",
+     "70%"
+    ],
+    [
+     "mon-01 /",
+     "69%"
+    ],
+    [
+     "app-02 /",
+     "68%"
+    ],
+    [
+     "mail-01 /var",
+     "68%"
+    ],
+    [
+     "web-10 /var",
+     "68%"
+    ],
+    [
+     "app-02 /var",
+     "67%"
+    ],
+    [
+     "ol-app-01 /",
+     "67%"
+    ],
+    [
+     "web-03 /var",
+     "67%"
+    ],
+    [
+     "file-04 /",
+     "66%"
+    ],
+    [
+     "db-05 /",
+     "64%"
+    ],
+    [
+     "web-03 /",
+     "64%"
+    ],
+    [
+     "app-06 /",
+     "63%"
+    ],
+    [
+     "db-02 /",
+     "63%"
+    ],
+    [
+     "app-05 /var",
+     "62%"
+    ],
+    [
+     "web-10 /",
+     "60%"
+    ],
+    [
+     "ol-app-03 /",
+     "58%"
+    ],
+    [
+     "web-02 /var",
+     "58%"
+    ],
+    [
+     "app-03 /",
+     "57%"
+    ],
+    [
+     "app-04 /",
+     "57%"
+    ],
+    [
+     "app-07 /",
+     "57%"
+    ],
+    [
+     "web-09 /var",
+     "57%"
+    ],
+    [
+     "ol-app-01 /var",
+     "55%"
+    ],
+    [
+     "app-01 /",
+     "54%"
+    ],
+    [
+     "db-01 /",
+     "53%"
+    ],
+    [
+     "app-09 /",
+     "52%"
+    ],
+    [
+     "db-05 /var",
+     "52%"
+    ],
+    [
+     "web-07 /var",
+     "50%"
+    ],
+    [
+     "app-10 /var",
+     "48%"
+    ],
+    [
+     "ol-app-04 /var",
+     "48%"
+    ],
+    [
+     "app-03 /var",
+     "47%"
+    ],
+    [
+     "mon-01 /var",
+     "47%"
+    ],
+    [
+     "ol-app-03 /var",
+     "47%"
+    ],
+    [
+     "web-11 /",
+     "47%"
+    ],
+    [
+     "app-04 /var",
+     "44%"
+    ],
+    [
+     "ol-app-02 /",
+     "44%"
+    ],
+    [
+     "web-05 /",
+     "44%"
+    ],
+    [
+     "app-05 /",
+     "43%"
+    ],
+    [
+     "mon-02 /",
+     "43%"
+    ],
+    [
+     "db-04 /var",
+     "42%"
+    ],
+    [
+     "web-04 /var",
+     "42%"
+    ],
+    [
+     "mail-02 /var",
+     "41%"
+    ],
+    [
+     "app-10 /",
+     "38%"
+    ],
+    [
+     "db-04 /",
+     "38%"
+    ],
+    [
+     "mail-02 /",
+     "38%"
+    ],
+    [
+     "web-01 /",
+     "38%"
+    ],
+    [
+     "db-06 /",
+     "37%"
+    ],
+    [
+     "ol-app-02 /var",
+     "36%"
+    ],
+    [
+     "file-01 /var",
+     "35%"
+    ],
+    [
+     "db-06 /var",
+     "33%"
+    ],
+    [
+     "web-08 /",
+     "33%"
+    ],
+    [
+     "web-09 /",
+     "32%"
+    ],
+    [
+     "web-01 /var",
+     "30%"
+    ],
+    [
+     "web-05 /var",
+     "30%"
+    ],
+    [
+     "web-12 /var",
+     "30%"
+    ],
+    [
+     "app-08 /var",
+     "29%"
+    ],
+    [
+     "file-02 /",
+     "29%"
+    ],
+    [
+     "web-11 /var",
+     "29%"
+    ],
+    [
+     "web-02 /",
+     "28%"
+    ],
+    [
+     "file-01 /",
+     "27%"
+    ],
+    [
+     "app-08 /",
+     "26%"
+    ],
+    [
+     "db-03 /",
+     "26%"
+    ],
+    [
+     "db-03 /var",
+     "26%"
+    ],
+    [
+     "mon-02 /var",
+     "26%"
+    ],
+    [
+     "web-06 /",
+     "26%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which hosts stand out on memory and disk?",
+   "hidden": false,
+   "cap": "With many hosts only the points beyond a threshold are named. Hover, use the arrow keys or open the data table for the others.",
+   "head": [
+    "Host",
+    "Memory used",
+    "Fullest disk",
+    "Mount"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "73.7%",
+     "70%",
+     "/var"
+    ],
+    [
+     "app-02",
+     "62.5%",
+     "68%",
+     "/"
+    ],
+    [
+     "app-03",
+     "63.5%",
+     "57%",
+     "/"
+    ],
+    [
+     "app-04",
+     "76.4%",
+     "57%",
+     "/"
+    ],
+    [
+     "app-05",
+     "65.5%",
+     "62%",
+     "/var"
+    ],
+    [
+     "app-06",
+     "36.3%",
+     "84%",
+     "/var"
+    ],
+    [
+     "app-07",
+     "61.6%",
+     "80%",
+     "/var"
+    ],
+    [
+     "app-08",
+     "52.7%",
+     "29%",
+     "/var"
+    ],
+    [
+     "app-09",
+     "39.5%",
+     "72%",
+     "/var"
+    ],
+    [
+     "app-10",
+     "73.6%",
+     "48%",
+     "/var"
+    ],
+    [
+     "db-01",
+     "68.6%",
+     "77%",
+     "/var"
+    ],
+    [
+     "db-02",
+     "73.9%",
+     "74%",
+     "/var"
+    ],
+    [
+     "db-03",
+     "71%",
+     "26%",
+     "/"
+    ],
+    [
+     "db-04",
+     "41.3%",
+     "42%",
+     "/var"
+    ],
+    [
+     "db-05",
+     "73.9%",
+     "64%",
+     "/"
+    ],
+    [
+     "db-06",
+     "33.3%",
+     "37%",
+     "/"
+    ],
+    [
+     "file-01",
+     "46.7%",
+     "35%",
+     "/var"
+    ],
+    [
+     "file-02",
+     "44.8%",
+     "80%",
+     "/var"
+    ],
+    [
+     "file-03",
+     "47.3%",
+     "90%",
+     "/"
+    ],
+    [
+     "file-04",
+     "46.8%",
+     "74%",
+     "/var"
+    ],
+    [
+     "mail-01",
+     "70.7%",
+     "72%",
+     "/"
+    ],
+    [
+     "mail-02",
+     "43.4%",
+     "41%",
+     "/var"
+    ],
+    [
+     "mon-01",
+     "41.3%",
+     "69%",
+     "/"
+    ],
+    [
+     "mon-02",
+     "32.4%",
+     "43%",
+     "/"
+    ],
+    [
+     "ol-app-01",
+     "79%",
+     "67%",
+     "/"
+    ],
+    [
+     "ol-app-02",
+     "57.7%",
+     "44%",
+     "/"
+    ],
+    [
+     "ol-app-03",
+     "67.1%",
+     "58%",
+     "/"
+    ],
+    [
+     "ol-app-04",
+     "69.2%",
+     "74%",
+     "/"
+    ],
+    [
+     "web-01",
+     "33.4%",
+     "38%",
+     "/"
+    ],
+    [
+     "web-02",
+     "63.1%",
+     "58%",
+     "/var"
+    ],
+    [
+     "web-03",
+     "72%",
+     "67%",
+     "/var"
+    ],
+    [
+     "web-04",
+     "79.9%",
+     "71%",
+     "/"
+    ],
+    [
+     "web-05",
+     "78.8%",
+     "44%",
+     "/"
+    ],
+    [
+     "web-06",
+     "75.6%",
+     "76%",
+     "/var"
+    ],
+    [
+     "web-07",
+     "60.1%",
+     "76%",
+     "/"
+    ],
+    [
+     "web-08",
+     "74.3%",
+     "74%",
+     "/var"
+    ],
+    [
+     "web-09",
+     "59.8%",
+     "57%",
+     "/var"
+    ],
+    [
+     "web-10",
+     "55.2%",
+     "68%",
+     "/var"
+    ],
+    [
+     "web-11",
+     "32%",
+     "47%",
+     "/"
+    ],
+    [
+     "web-12",
+     "39.3%",
+     "77%",
+     "/"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How full are the filesystems overall?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Usage",
+    "Mounts",
+    "Which"
+   ],
+   "rows": [
+    [
+     "25–30%",
+     "10",
+     "app-08 /, app-08 /var, db-03 /, db-03 /var, file-01 /, file-02 /, mon-02 /var, web-02 /, web-06 /, web-11 /var"
+    ],
+    [
+     "30–35%",
+     "6",
+     "db-06 /var, web-01 /var, web-05 /var, web-08 /, web-09 /, web-12 /var"
+    ],
+    [
+     "35–40%",
+     "7",
+     "app-10 /, db-04 /, db-06 /, file-01 /var, mail-02 /, ol-app-02 /var, web-01 /"
+    ],
+    [
+     "40–45%",
+     "8",
+     "app-04 /var, app-05 /, db-04 /var, mail-02 /var, mon-02 /, ol-app-02 /, web-04 /var, web-05 /"
+    ],
+    [
+     "45–50%",
+     "6",
+     "app-03 /var, app-10 /var, mon-01 /var, ol-app-03 /var, ol-app-04 /var, web-11 /"
+    ],
+    [
+     "50–55%",
+     "5",
+     "app-01 /, app-09 /, db-01 /, db-05 /var, web-07 /var"
+    ],
+    [
+     "55–60%",
+     "7",
+     "app-03 /, app-04 /, app-07 /, ol-app-01 /var, ol-app-03 /, web-02 /var, web-09 /var"
+    ],
+    [
+     "60–65%",
+     "6",
+     "app-05 /var, app-06 /, db-02 /, db-05 /, web-03 /, web-10 /"
+    ],
+    [
+     "65–70%",
+     "8",
+     "app-02 /, app-02 /var, file-04 /, mail-01 /var, mon-01 /, ol-app-01 /, web-03 /var, web-10 /var"
+    ],
+    [
+     "70–75%",
+     "9",
+     "app-01 /var, app-09 /var, db-02 /var, file-03 /var, file-04 /var, mail-01 /, ol-app-04 /, web-04 /, web-08 /var"
+    ],
+    [
+     "75–80%",
+     "4",
+     "db-01 /var, web-06 /var, web-07 /, web-12 /"
+    ],
+    [
+     "80–85%",
+     "3",
+     "app-06 /var, app-07 /var, file-02 /var"
+    ],
+    [
+     "90–95%",
+     "1",
+     "file-03 /"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How busy was the CPU during the check?",
+   "hidden": false,
+   "cap": "Showing the 20 busiest of 40 hosts. The data table lists all 40.",
+   "head": [
+    "Host",
+    "CPU busy"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "20.2%"
+    ],
+    [
+     "app-02",
+     "21.4%"
+    ],
+    [
+     "app-03",
+     "40.9%"
+    ],
+    [
+     "app-04",
+     "7.3%"
+    ],
+    [
+     "app-05",
+     "28.6%"
+    ],
+    [
+     "app-06",
+     "17.3%"
+    ],
+    [
+     "app-07",
+     "22.7%"
+    ],
+    [
+     "app-08",
+     "26%"
+    ],
+    [
+     "app-09",
+     "28.8%"
+    ],
+    [
+     "app-10",
+     "10.3%"
+    ],
+    [
+     "db-01",
+     "33.6%"
+    ],
+    [
+     "db-02",
+     "43.1%"
+    ],
+    [
+     "db-03",
+     "42.2%"
+    ],
+    [
+     "db-04",
+     "40.9%"
+    ],
+    [
+     "db-05",
+     "37.1%"
+    ],
+    [
+     "db-06",
+     "7.6%"
+    ],
+    [
+     "file-01",
+     "4.8%"
+    ],
+    [
+     "file-02",
+     "37.4%"
+    ],
+    [
+     "file-03",
+     "33.3%"
+    ],
+    [
+     "file-04",
+     "9.3%"
+    ],
+    [
+     "mail-01",
+     "16.7%"
+    ],
+    [
+     "mail-02",
+     "24%"
+    ],
+    [
+     "mon-01",
+     "39.5%"
+    ],
+    [
+     "mon-02",
+     "31.9%"
+    ],
+    [
+     "ol-app-01",
+     "40%"
+    ],
+    [
+     "ol-app-02",
+     "9.4%"
+    ],
+    [
+     "ol-app-03",
+     "11.2%"
+    ],
+    [
+     "ol-app-04",
+     "5.5%"
+    ],
+    [
+     "web-01",
+     "24.2%"
+    ],
+    [
+     "web-02",
+     "34.1%"
+    ],
+    [
+     "web-03",
+     "8.4%"
+    ],
+    [
+     "web-04",
+     "26.7%"
+    ],
+    [
+     "web-05",
+     "44.7%"
+    ],
+    [
+     "web-06",
+     "2.8%"
+    ],
+    [
+     "web-07",
+     "30.3%"
+    ],
+    [
+     "web-08",
+     "3.6%"
+    ],
+    [
+     "web-09",
+     "42.5%"
+    ],
+    [
+     "web-10",
+     "20.3%"
+    ],
+    [
+     "web-11",
+     "7.2%"
+    ],
+    [
+     "web-12",
+     "16.7%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How long since each host restarted?",
+   "hidden": false,
+   "cap": "Showing the 20 longest running of 40 hosts. The data table lists all 40.",
+   "head": [
+    "Host",
+    "Uptime"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "28 d 0 h"
+    ],
+    [
+     "app-02",
+     "28 d 0 h"
+    ],
+    [
+     "app-03",
+     "28 d 0 h"
+    ],
+    [
+     "app-04",
+     "28 d 0 h"
+    ],
+    [
+     "app-05",
+     "28 d 0 h"
+    ],
+    [
+     "app-06",
+     "28 d 0 h"
+    ],
+    [
+     "app-07",
+     "28 d 0 h"
+    ],
+    [
+     "app-08",
+     "28 d 0 h"
+    ],
+    [
+     "app-09",
+     "28 d 0 h"
+    ],
+    [
+     "app-10",
+     "28 d 0 h"
+    ],
+    [
+     "db-01",
+     "28 d 0 h"
+    ],
+    [
+     "db-02",
+     "28 d 0 h"
+    ],
+    [
+     "db-03",
+     "28 d 0 h"
+    ],
+    [
+     "db-04",
+     "28 d 0 h"
+    ],
+    [
+     "db-05",
+     "28 d 0 h"
+    ],
+    [
+     "db-06",
+     "28 d 0 h"
+    ],
+    [
+     "file-01",
+     "28 d 0 h"
+    ],
+    [
+     "file-02",
+     "28 d 0 h"
+    ],
+    [
+     "file-03",
+     "28 d 0 h"
+    ],
+    [
+     "file-04",
+     "28 d 0 h"
+    ],
+    [
+     "mail-01",
+     "28 d 0 h"
+    ],
+    [
+     "mail-02",
+     "28 d 0 h"
+    ],
+    [
+     "mon-01",
+     "28 d 0 h"
+    ],
+    [
+     "mon-02",
+     "28 d 0 h"
+    ],
+    [
+     "ol-app-01",
+     "28 d 0 h"
+    ],
+    [
+     "ol-app-02",
+     "28 d 0 h"
+    ],
+    [
+     "ol-app-03",
+     "28 d 0 h"
+    ],
+    [
+     "ol-app-04",
+     "28 d 0 h"
+    ],
+    [
+     "web-01",
+     "28 d 0 h"
+    ],
+    [
+     "web-02",
+     "28 d 0 h"
+    ],
+    [
+     "web-03",
+     "28 d 0 h"
+    ],
+    [
+     "web-04",
+     "28 d 0 h"
+    ],
+    [
+     "web-05",
+     "28 d 0 h"
+    ],
+    [
+     "web-06",
+     "28 d 0 h"
+    ],
+    [
+     "web-07",
+     "28 d 0 h"
+    ],
+    [
+     "web-08",
+     "28 d 0 h"
+    ],
+    [
+     "web-09",
+     "28 d 0 h"
+    ],
+    [
+     "web-10",
+     "28 d 0 h"
+    ],
+    [
+     "web-11",
+     "28 d 0 h"
+    ],
+    [
+     "web-12",
+     "28 d 0 h"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "How long until each certificate expires?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Endpoint",
+    "Host",
+    "Days remaining",
+    "Result"
+   ],
+   "rows": [
+    [
+     "web05.example.edu:443",
+     "web-05",
+     "5",
+     "Verified"
+    ],
+    [
+     "web01.example.edu:443",
+     "web-01",
+     "12",
+     "Verified"
+    ],
+    [
+     "web02.example.edu:443",
+     "web-02",
+     "12",
+     "Verified"
+    ],
+    [
+     "mail01.example.edu:443",
+     "mail-01",
+     "21",
+     "Verified"
+    ],
+    [
+     "mail02.example.edu:443",
+     "mail-02",
+     "21",
+     "Verified"
+    ],
+    [
+     "web03.example.edu:443",
+     "web-03",
+     "21",
+     "Verified"
+    ],
+    [
+     "web04.example.edu:443",
+     "web-04",
+     "21",
+     "Verified"
+    ],
+    [
+     "web12.example.edu:443",
+     "web-12",
+     "38",
+     "Verified"
+    ],
+    [
+     "web06.example.edu:443",
+     "web-06",
+     "71",
+     "Verified"
+    ],
+    [
+     "web08.example.edu:443",
+     "web-08",
+     "71",
+     "Verified"
+    ],
+    [
+     "web07.example.edu:443",
+     "web-07",
+     "88",
+     "Verified"
+    ],
+    [
+     "web09.example.edu:443",
+     "web-09",
+     "120",
+     "Verified"
+    ],
+    [
+     "web10.example.edu:443",
+     "web-10",
+     "120",
+     "Verified"
+    ],
+    [
+     "web11.example.edu:443",
+     "web-11",
+     "120",
+     "Verified"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "Where do the hosts listen?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "All interfaces",
+    "Local only",
+    "Total"
+   ],
+   "rows": [
+    [
+     "app-01",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-02",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-03",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-04",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-05",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-06",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-07",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-08",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-09",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "app-10",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "db-01",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-02",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-03",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-04",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-05",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "db-06",
+     "1",
+     "1",
+     "2"
+    ],
+    [
+     "file-01",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "file-02",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "file-03",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "file-04",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "mail-01",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "mail-02",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "mon-01",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "mon-02",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "ol-app-01",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "ol-app-02",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "ol-app-03",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "ol-app-04",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "web-01",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-02",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-03",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-04",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-05",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-06",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-07",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-08",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-09",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-10",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-11",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-12",
+     "3",
+     "0",
+     "3"
+    ]
+   ]
+  },
+  {
+   "group": "backup",
+   "title": "Did each archive pass verification?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "SHA256 verification",
+    "Archive structure",
+    "Restore test"
+   ],
+   "rows": [
+    [
+     "file-01",
+     "OK",
+     "Readable",
+     "Not performed"
+    ]
+   ]
+  },
+  {
+   "group": "backup",
+   "title": "How large is each archive?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Archive",
+    "Size"
+   ],
+   "rows": [
+    [
+     "file-01",
+     "config-20261213T2300.tar.gz",
+     "870.1 MiB"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Base diagnostics",
+     "05:00",
+     "05:00",
+     "35 s",
+     "0"
+    ],
+    [
+     "run-0002 Extended diagnostics",
+     "05:00",
+     "05:03",
+     "3 min",
+     "0"
+    ],
+    [
+     "run-0003 OOM kills",
+     "05:03",
+     "05:05",
+     "1 min 30 s",
+     "0"
+    ],
+    [
+     "run-0004 Systemd units",
+     "05:05",
+     "05:06",
+     "1 min 30 s",
+     "0"
+    ],
+    [
+     "run-0005 Journal errors",
+     "05:06",
+     "05:08",
+     "1 min 30 s",
+     "0"
+    ],
+    [
+     "run-0006 Mounts",
+     "05:08",
+     "05:09",
+     "1 min",
+     "0"
+    ],
+    [
+     "run-0007 SSH configuration",
+     "05:09",
+     "05:10",
+     "1 min",
+     "0"
+    ],
+    [
+     "run-0008 Sudo policy",
+     "05:10",
+     "05:11",
+     "1 min",
+     "0"
+    ],
+    [
+     "run-0009 Listening ports",
+     "05:11",
+     "05:12",
+     "1 min",
+     "0"
+    ],
+    [
+     "run-0010 Wazuh agent",
+     "05:12",
+     "05:13",
+     "1 min",
+     "0"
+    ],
+    [
+     "run-0011 TLS certificates",
+     "05:13",
+     "05:14",
+     "1 min",
+     "0"
+    ],
+    [
+     "run-0012 Configuration integrity",
+     "05:14",
+     "05:15",
+     "1 min",
+     "0"
+    ],
+    [
+     "run-0013 Nginx, web-01",
+     "05:15",
+     "05:15",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0014 Nginx, web-02",
+     "05:15",
+     "05:15",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0015 Nginx, web-03",
+     "05:15",
+     "05:15",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0016 Nginx, web-04",
+     "05:15",
+     "05:15",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0017 Nginx, web-05",
+     "05:15",
+     "05:15",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0018 Nginx, web-06",
+     "05:15",
+     "05:15",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0019 Nginx, web-07",
+     "05:15",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0020 Nginx, web-08",
+     "05:16",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0021 Nginx, web-09",
+     "05:16",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0022 Nginx, web-10",
+     "05:16",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0023 Nginx, web-11",
+     "05:16",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0024 Nginx, web-12",
+     "05:16",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0025 MySQL, db-01",
+     "05:16",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0026 MySQL, db-02",
+     "05:16",
+     "05:16",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0027 MySQL, db-03",
+     "05:16",
+     "05:17",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0028 MySQL, db-04",
+     "05:17",
+     "05:17",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0029 MySQL, db-05",
+     "05:17",
+     "05:17",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0030 MySQL, db-06",
+     "05:17",
+     "05:17",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0031 Docker, ol-app-01",
+     "05:17",
+     "05:17",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0032 Docker, ol-app-02",
+     "05:17",
+     "05:17",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0033 Docker, ol-app-03",
+     "05:17",
+     "05:17",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0034 Docker, ol-app-04",
+     "05:17",
+     "05:18",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0035 Backup verification, file-01",
+     "05:18",
+     "05:18",
+     "30 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

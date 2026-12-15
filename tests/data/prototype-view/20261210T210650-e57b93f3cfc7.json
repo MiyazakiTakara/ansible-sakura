@@ -1,0 +1,180 @@
+{
+ "id": "20261210T210650-e57b93f3cfc7",
+ "hosts": [
+  "web-02"
+ ],
+ "highest": "high",
+ "coverage": {
+  "counts": {
+   "OK": 0,
+   "WARNING": 0,
+   "ERROR": 0,
+   "NOT_RECORDED": 1,
+   "NA": 0,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 1,
+  "measured": 1
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Maintenance with application checks",
+ "title": "Package update, applied",
+ "pairs": {
+  "aktualizacje-pakiety.yml": {
+   "web-02": "NOT_RECORDED"
+  }
+ },
+ "findings": [
+  {
+   "level": "high",
+   "title": "Expected service not active",
+   "where": "web-02 in PHP-FPM",
+   "recommendation": "Review the expected unit and assess service impact.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-02",
+     "PHP-FPM (After)",
+     "Service php8.3-fpm: activating"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Reboot required",
+   "where": "web-02 in Package update",
+   "recommendation": "Review reboot requirements and schedule approved maintenance.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-02",
+     "Package update",
+     "reboot_required: Yes"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-aktualizacje-pakiety-yml",
+   "open": true,
+   "problem": true,
+   "category": "maintenance",
+   "tally": [
+    "1 finding",
+    "1 Not recorded"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "2",
+  "sevcounts": [
+   "1 high",
+   "1 medium"
+  ],
+  "coverage": [
+   "1 Recorded, no producer status"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [
+  {
+   "id": "ba-web-02-nginx-diagnostyka-yml",
+   "cells": [
+    "web-02",
+    "Nginxnginx-diagnostyka.yml",
+    "OK",
+    "OK",
+    "Unchanged"
+   ]
+  },
+  {
+   "id": "ba-web-02-php-diagnostyka-yml",
+   "cells": [
+    "web-02",
+    "PHP-FPMphp-diagnostyka.yml",
+    "OK",
+    "Warning",
+    "Worse after maintenanceService was still starting during the check"
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "id": "maintenance",
+   "open": true
+  }
+ ],
+ "tiles": [
+  [
+   "Reboot required",
+   "1 of 1",
+   "Never performed automatically"
+  ],
+  [
+   "Packages changed",
+   "3",
+   "From the recorded package delta"
+  ],
+  [
+   "Failed units",
+   "0 before, 0 after",
+   "Recorded by the maintenance run"
+  ]
+ ],
+ "figures": [
+  {
+   "group": "maintenance",
+   "title": "Did application checks change after maintenance?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Application check",
+    "Before",
+    "After",
+    "Note"
+   ],
+   "rows": [
+    [
+     "Nginx, web-02",
+     "OK",
+     "OK",
+     ""
+    ],
+    [
+     "PHP-FPM, web-02",
+     "OK",
+     "Warning",
+     "Service was still starting during the check"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Package update",
+     "22:00",
+     "22:06",
+     "6 min 50 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

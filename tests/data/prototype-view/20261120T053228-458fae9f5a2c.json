@@ -1,0 +1,522 @@
+{
+ "id": "20261120T053228-458fae9f5a2c",
+ "hosts": [
+  "db-01",
+  "mail-01",
+  "mon-01",
+  "ol-app-01",
+  "web-01",
+  "web-02"
+ ],
+ "highest": "none",
+ "coverage": {
+  "counts": {
+   "OK": 30,
+   "WARNING": 0,
+   "ERROR": 0,
+   "NOT_RECORDED": 0,
+   "NA": 0,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 30,
+  "measured": 30
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Routine profile",
+ "title": "Routine reviewed diagnostics",
+ "pairs": {
+  "diagnostyka-rozszerzona.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "oom-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "systemd-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "journal-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "wazuh-agent-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  }
+ },
+ "findings": [],
+ "checks": [
+  {
+   "id": "check-diagnostyka-rozszerzona-yml",
+   "open": false,
+   "problem": false,
+   "category": "health",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-oom-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "health",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-systemd-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "health",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-journal-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "logs",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-wazuh-agent-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "security",
+   "tally": [
+    "6 OK"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "0",
+  "sevcounts": [],
+  "coverage": [
+   "30 OK"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "resources",
+   "open": true
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "resources",
+   "title": "How loaded is each host?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "CPU busy",
+    "Memory",
+    "Swap",
+    "Highest disk",
+    "Highest inode"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "11.5%",
+     "35%",
+     "4.7%",
+     "48% /var",
+     "9% /"
+    ],
+    [
+     "mail-01",
+     "15.9%",
+     "39.6%",
+     "4.7%",
+     "59% /var",
+     "9% /"
+    ],
+    [
+     "mon-01",
+     "14.9%",
+     "60.3%",
+     "4.7%",
+     "68% /var",
+     "9% /"
+    ],
+    [
+     "ol-app-01",
+     "15.1%",
+     "62.4%",
+     "4.7%",
+     "68% /var",
+     "9% /"
+    ],
+    [
+     "web-01",
+     "21.1%",
+     "47.2%",
+     "4.7%",
+     "57% /var",
+     "9% /"
+    ],
+    [
+     "web-02",
+     "12.8%",
+     "57.4%",
+     "4.7%",
+     "69% /var",
+     "9% /"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Is memory use within the rule thresholds?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Memory used",
+    "Against thresholds"
+   ],
+   "rows": [
+    [
+     "ol-app-01",
+     "62.4%",
+     "Below thresholds"
+    ],
+    [
+     "mon-01",
+     "60.3%",
+     "Below thresholds"
+    ],
+    [
+     "web-02",
+     "57.4%",
+     "Below thresholds"
+    ],
+    [
+     "web-01",
+     "47.2%",
+     "Below thresholds"
+    ],
+    [
+     "mail-01",
+     "39.6%",
+     "Below thresholds"
+    ],
+    [
+     "db-01",
+     "35%",
+     "Below thresholds"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which filesystems are filling up?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host and mount",
+    "Used"
+   ],
+   "rows": [
+    [
+     "web-02 /var",
+     "69%"
+    ],
+    [
+     "mon-01 /var",
+     "68%"
+    ],
+    [
+     "ol-app-01 /var",
+     "68%"
+    ],
+    [
+     "web-02 /",
+     "63%"
+    ],
+    [
+     "mail-01 /var",
+     "59%"
+    ],
+    [
+     "web-01 /var",
+     "57%"
+    ],
+    [
+     "mon-01 /",
+     "49%"
+    ],
+    [
+     "db-01 /var",
+     "48%"
+    ],
+    [
+     "ol-app-01 /",
+     "47%"
+    ],
+    [
+     "db-01 /",
+     "44%"
+    ],
+    [
+     "web-01 /",
+     "34%"
+    ],
+    [
+     "mail-01 /",
+     "30%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which hosts stand out on memory and disk?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Memory used",
+    "Fullest disk",
+    "Mount"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "35%",
+     "48%",
+     "/var"
+    ],
+    [
+     "mail-01",
+     "39.6%",
+     "59%",
+     "/var"
+    ],
+    [
+     "mon-01",
+     "60.3%",
+     "68%",
+     "/var"
+    ],
+    [
+     "ol-app-01",
+     "62.4%",
+     "68%",
+     "/var"
+    ],
+    [
+     "web-01",
+     "47.2%",
+     "57%",
+     "/var"
+    ],
+    [
+     "web-02",
+     "57.4%",
+     "69%",
+     "/var"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How full are the filesystems overall?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Usage",
+    "Mounts",
+    "Which"
+   ],
+   "rows": [
+    [
+     "30–35%",
+     "2",
+     "mail-01 /, web-01 /"
+    ],
+    [
+     "40–45%",
+     "1",
+     "db-01 /"
+    ],
+    [
+     "45–50%",
+     "3",
+     "db-01 /var, mon-01 /, ol-app-01 /"
+    ],
+    [
+     "55–60%",
+     "2",
+     "mail-01 /var, web-01 /var"
+    ],
+    [
+     "60–65%",
+     "1",
+     "web-02 /"
+    ],
+    [
+     "65–70%",
+     "3",
+     "mon-01 /var, ol-app-01 /var, web-02 /var"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How busy was the CPU during the check?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "CPU busy"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "11.5%"
+    ],
+    [
+     "mail-01",
+     "15.9%"
+    ],
+    [
+     "mon-01",
+     "14.9%"
+    ],
+    [
+     "ol-app-01",
+     "15.1%"
+    ],
+    [
+     "web-01",
+     "21.1%"
+    ],
+    [
+     "web-02",
+     "12.8%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How long since each host restarted?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Uptime"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "28 d 0 h"
+    ],
+    [
+     "mail-01",
+     "28 d 0 h"
+    ],
+    [
+     "mon-01",
+     "28 d 0 h"
+    ],
+    [
+     "ol-app-01",
+     "28 d 0 h"
+    ],
+    [
+     "web-01",
+     "28 d 0 h"
+    ],
+    [
+     "web-02",
+     "28 d 0 h"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Extended diagnostics",
+     "06:29",
+     "06:29",
+     "48 s",
+     "0"
+    ],
+    [
+     "run-0002 OOM kills",
+     "06:29",
+     "06:30",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0003 Systemd units",
+     "06:30",
+     "06:31",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0004 Journal errors",
+     "06:31",
+     "06:31",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0005 Wazuh agent",
+     "06:31",
+     "06:32",
+     "40 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1849 @@
+{
+ "id": "20261214T054005-550c618a9261",
+ "hosts": [
+  "db-01",
+  "mail-01",
+  "mon-01",
+  "ol-app-01",
+  "web-01",
+  "web-02"
+ ],
+ "highest": "high",
+ "coverage": {
+  "counts": {
+   "OK": 60,
+   "WARNING": 8,
+   "ERROR": 4,
+   "NOT_RECORDED": 6,
+   "NA": 6,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 78
+  },
+  "planned": 84,
+  "measured": 84
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Comprehensive profile",
+ "title": "Comprehensive infrastructure report",
+ "pairs": {
+  "diagnostyka.yml": {
+   "db-01": "NOT_RECORDED",
+   "mail-01": "NOT_RECORDED",
+   "mon-01": "NOT_RECORDED",
+   "ol-app-01": "NOT_RECORDED",
+   "web-01": "NOT_RECORDED",
+   "web-02": "NOT_RECORDED"
+  },
+  "diagnostyka-rozszerzona.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "oom-audyt.yml": {
+   "db-01": "WARNING",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "systemd-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "ERROR",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "journal-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "WARNING",
+   "ol-app-01": "OK",
+   "web-01": "WARNING",
+   "web-02": "OK"
+  },
+  "mount-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "ERROR"
+  },
+  "ssh-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "WARNING",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "sudo-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "porty-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "wazuh-agent-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "WARNING",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "certyfikaty-audyt.yml": {
+   "db-01": "NA",
+   "mail-01": "ERROR",
+   "mon-01": "OK",
+   "ol-app-01": "NA",
+   "web-01": "WARNING",
+   "web-02": "OK"
+  },
+  "konfiguracja-integralnosc.yml": {
+   "db-01": "OK",
+   "mail-01": "NA",
+   "mon-01": "NA",
+   "ol-app-01": "NA",
+   "web-01": "WARNING",
+   "web-02": "NA"
+  },
+  "nginx-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "mysql-diagnostyka.yml": {
+   "db-01": "OK",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "wazuh-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "OK",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "moodle-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "WARNING",
+   "web-02": "SKIPPED"
+  },
+  "librenms-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "OK",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "stalwart-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "OK",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "docker-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "ERROR",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "php-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "cron-audyt.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "OK",
+   "web-02": "SKIPPED"
+  },
+  "backup-weryfikacja.yml": {
+   "db-01": "OK",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "apache-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "postgresql-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "keycloak-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "glpi-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  },
+  "semaphore-diagnostyka.yml": {
+   "db-01": "SKIPPED",
+   "mail-01": "SKIPPED",
+   "mon-01": "SKIPPED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "SKIPPED",
+   "web-02": "SKIPPED"
+  }
+ },
+ "findings": [
+  {
+   "level": "high",
+   "title": "Filesystem nearly full",
+   "where": "mon-01 in Extended diagnostics",
+   "recommendation": "Review filesystem usage and growth; plan capacity or safe cleanup.",
+   "quiet": false,
+   "rows": [
+    [
+     "mon-01",
+     "Extended diagnostics",
+     "Disk percent /var: 92% (thresholds 75% / 90%)"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Processes killed by the OOM killer",
+   "where": "db-01 in OOM kills",
+   "recommendation": "Review OOM victims, kernel logs and memory limits.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "OOM kills",
+     "OOM kills last 24h: 2"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Failed systemd units",
+   "where": "mon-01 in Systemd units",
+   "recommendation": "Identify failed units and assess their impact before restarting anything.",
+   "quiet": false,
+   "rows": [
+    [
+     "mon-01",
+     "Systemd units",
+     "Failed services: librenms-scheduler.service"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Wazuh agent not connected",
+   "where": "ol-app-01 in Wazuh agent",
+   "recommendation": "Check agent connectivity, service and manager registration.",
+   "quiet": false,
+   "rows": [
+    [
+     "ol-app-01",
+     "Wazuh agent",
+     "Manager connection: disconnected"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "TLS probe failed",
+   "where": "mail-01 in TLS certificates",
+   "recommendation": "Verify endpoint reachability, certificate chain and trust.",
+   "quiet": false,
+   "rows": [
+    [
+     "mail-01",
+     "TLS certificates",
+     "mail.example.edu:993: TLS verification or connection failed"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Configuration file changed",
+   "where": "web-01 in Configuration integrity",
+   "recommendation": "Compare with the approved configuration and establish whether the change was authorized.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-01",
+     "Configuration integrity",
+     "/etc/php/8.3/fpm/php.ini: Changed"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Application heartbeat is stale",
+   "where": "web-01 in Moodle",
+   "recommendation": "Verify the real successful-run marker and scheduled worker.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-01",
+     "Moodle",
+     "Cron heartbeat age seconds: 5820"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Container missing, stopped or unhealthy",
+   "where": "ol-app-01 in Docker",
+   "recommendation": "Review container state and health checks before taking action.",
+   "quiet": false,
+   "rows": [
+    [
+     "ol-app-01",
+     "Docker",
+     "Unhealthy or dead containers: app-worker"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Check reported an error",
+   "where": "4 hosts in 4 checks",
+   "recommendation": "Review the failed diagnostic and its recorded evidence.",
+   "quiet": false,
+   "rows": [
+    [
+     "mon-01",
+     "Systemd units",
+     "No single value"
+    ],
+    [
+     "web-02",
+     "Mounts",
+     "No single value"
+    ],
+    [
+     "mail-01",
+     "TLS certificates",
+     "No single value"
+    ],
+    [
+     "ol-app-01",
+     "Docker",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Errors in the system journal",
+   "where": "mon-01, web-01 in Journal errors",
+   "recommendation": "Review affected units and recurring journal errors.",
+   "quiet": false,
+   "rows": [
+    [
+     "mon-01",
+     "Journal errors",
+     "Error records last 24h: 212"
+    ],
+    [
+     "web-01",
+     "Journal errors",
+     "Error records last 24h: 37"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Certificate expiring",
+   "where": "mail-01, web-01 in TLS certificates",
+   "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+   "quiet": false,
+   "rows": [
+    [
+     "mail-01",
+     "TLS certificates",
+     "mail.example.edu:465 days remaining: 24 days (thresholds 30 / 7)"
+    ],
+    [
+     "web-01",
+     "TLS certificates",
+     "portal.example.edu:443 days remaining: 9 days (thresholds 30 / 7)"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Filesystem nearly full",
+   "where": "db-01 in Extended diagnostics",
+   "recommendation": "Review filesystem usage and growth; plan capacity or safe cleanup.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "Extended diagnostics",
+     "Disk percent /var/lib/mysql: 81% (thresholds 75% / 90%)"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Memory pressure",
+   "where": "db-01 in Extended diagnostics",
+   "recommendation": "Confirm sustained memory pressure, swap and process usage.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "Extended diagnostics",
+     "Memory used percent: 88.6% (thresholds 85% / 95%)"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Inode usage high",
+   "where": "mon-01 in Extended diagnostics",
+   "recommendation": "Review inode consumption and file growth.",
+   "quiet": false,
+   "rows": [
+    [
+     "mon-01",
+     "Extended diagnostics",
+     "Inode percent /var: 78% (thresholds 75% / 90%)"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "SSH allows password authentication",
+   "where": "ol-app-01 in SSH configuration",
+   "recommendation": "Review the effective SSH policy and validate alternate access before any change.",
+   "quiet": false,
+   "rows": [
+    [
+     "ol-app-01",
+     "SSH configuration",
+     "passwordauthentication: yes"
+    ]
+   ]
+  },
+  {
+   "level": "info",
+   "title": "Restore has not been tested",
+   "where": "db-01 in Backup verification",
+   "recommendation": "Arrange an isolated restore test; checksum verification alone does not prove recoverability.",
+   "quiet": true,
+   "rows": [
+    [
+     "db-01",
+     "Backup verification",
+     "Restore test: Not performed"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "health",
+   "tally": [
+    "6 Not recorded"
+   ]
+  },
+  {
+   "id": "check-diagnostyka-rozszerzona-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "4 findings",
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-oom-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "5 OK"
+   ]
+  },
+  {
+   "id": "check-systemd-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "2 findings",
+    "1 Error",
+    "5 OK"
+   ]
+  },
+  {
+   "id": "check-mount-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "1 finding",
+    "1 Error",
+    "5 OK"
+   ]
+  },
+  {
+   "id": "check-journal-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "logs",
+   "tally": [
+    "2 findings",
+    "2 Warning",
+    "4 OK"
+   ]
+  },
+  {
+   "id": "check-ssh-audyt-yml",
+   "open": false,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "5 OK"
+   ]
+  },
+  {
+   "id": "check-sudo-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "security",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-wazuh-agent-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "5 OK"
+   ]
+  },
+  {
+   "id": "check-certyfikaty-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "4 findings",
+    "1 Error",
+    "1 Warning",
+    "2 OK",
+    "2 Not applicable"
+   ]
+  },
+  {
+   "id": "check-konfiguracja-integralnosc-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "1 OK",
+    "4 Not applicable"
+   ]
+  },
+  {
+   "id": "check-porty-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "network",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-nginx-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "2 OK",
+    "4 skipped"
+   ]
+  },
+  {
+   "id": "check-mysql-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "1 OK",
+    "5 skipped"
+   ]
+  },
+  {
+   "id": "check-wazuh-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "1 OK",
+    "5 skipped"
+   ]
+  },
+  {
+   "id": "check-moodle-diagnostyka-yml",
+   "open": true,
+   "problem": true,
+   "category": "application",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "5 skipped"
+   ]
+  },
+  {
+   "id": "check-librenms-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "1 OK",
+    "5 skipped"
+   ]
+  },
+  {
+   "id": "check-stalwart-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "1 OK",
+    "5 skipped"
+   ]
+  },
+  {
+   "id": "check-docker-diagnostyka-yml",
+   "open": true,
+   "problem": true,
+   "category": "application",
+   "tally": [
+    "2 findings",
+    "1 Error",
+    "5 skipped"
+   ]
+  },
+  {
+   "id": "check-php-diagnostyka-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "2 OK",
+    "4 skipped"
+   ]
+  },
+  {
+   "id": "check-cron-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "application",
+   "tally": [
+    "1 OK",
+    "5 skipped"
+   ]
+  },
+  {
+   "id": "check-backup-weryfikacja-yml",
+   "open": false,
+   "problem": true,
+   "category": "backup",
+   "tally": [
+    "1 finding",
+    "1 OK",
+    "5 skipped"
+   ]
+  }
+ ],
+ "not_configured": "Planned but not configured on any selected host, so not run: Apache, PostgreSQL, Keycloak, GLPI, Semaphore. Details under Coverage.",
+ "verdict": {
+  "total": "21",
+  "sevcounts": [
+   "12 high",
+   "8 medium",
+   "1 info"
+  ],
+  "coverage": [
+   "60 OK",
+   "8 Warning",
+   "4 Error",
+   "6 Recorded, no producer status",
+   "6 Not applicable",
+   "78 skipped by plan"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "results",
+   "open": true
+  },
+  {
+   "id": "resources",
+   "open": false
+  },
+  {
+   "id": "security",
+   "open": false
+  },
+  {
+   "id": "backup",
+   "open": false
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "How severe are the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Severity",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "High",
+     "12"
+    ],
+    [
+     "Medium",
+     "8"
+    ],
+    [
+     "Info",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which areas do the findings come from?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Area",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "System health",
+     "8"
+    ],
+    [
+     "Security",
+     "7"
+    ],
+    [
+     "Applications",
+     "3"
+    ],
+    [
+     "Logs",
+     "2"
+    ],
+    [
+     "Backup",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "High",
+    "Medium",
+    "Info",
+    "Total"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "1",
+     "2",
+     "1",
+     "4"
+    ],
+    [
+     "mail-01",
+     "2",
+     "1",
+     "0",
+     "3"
+    ],
+    [
+     "mon-01",
+     "3",
+     "2",
+     "0",
+     "5"
+    ],
+    [
+     "ol-app-01",
+     "3",
+     "1",
+     "0",
+     "4"
+    ],
+    [
+     "web-01",
+     "2",
+     "2",
+     "0",
+     "4"
+    ],
+    [
+     "web-02",
+     "1",
+     "0",
+     "0",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each host return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "OK",
+    "Warning",
+    "Error",
+    "Not recorded",
+    "Not applicable",
+    "Pairs"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "11",
+     "1",
+     "0",
+     "1",
+     "1",
+     "14"
+    ],
+    [
+     "mail-01",
+     "10",
+     "0",
+     "1",
+     "1",
+     "1",
+     "13"
+    ],
+    [
+     "mon-01",
+     "10",
+     "1",
+     "1",
+     "1",
+     "1",
+     "14"
+    ],
+    [
+     "ol-app-01",
+     "7",
+     "2",
+     "1",
+     "1",
+     "2",
+     "13"
+    ],
+    [
+     "web-01",
+     "11",
+     "4",
+     "0",
+     "1",
+     "0",
+     "16"
+    ],
+    [
+     "web-02",
+     "11",
+     "0",
+     "1",
+     "1",
+     "1",
+     "14"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each check return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Check",
+    "OK",
+    "Warning",
+    "Error",
+    "Not recorded",
+    "Not applicable",
+    "Hosts"
+   ],
+   "rows": [
+    [
+     "Base diagnostics",
+     "0",
+     "0",
+     "0",
+     "6",
+     "0",
+     "6"
+    ],
+    [
+     "Extended diagnostics",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "OOM kills",
+     "5",
+     "1",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Systemd units",
+     "5",
+     "0",
+     "1",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Journal errors",
+     "4",
+     "2",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Mounts",
+     "5",
+     "0",
+     "1",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "SSH configuration",
+     "5",
+     "1",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Sudo policy",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Listening ports",
+     "6",
+     "0",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Wazuh agent",
+     "5",
+     "1",
+     "0",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "TLS certificates",
+     "2",
+     "1",
+     "1",
+     "0",
+     "2",
+     "6"
+    ],
+    [
+     "Configuration integrity",
+     "1",
+     "1",
+     "0",
+     "0",
+     "4",
+     "6"
+    ],
+    [
+     "Nginx",
+     "2",
+     "0",
+     "0",
+     "0",
+     "0",
+     "2"
+    ],
+    [
+     "MySQL",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1"
+    ],
+    [
+     "Wazuh server",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1"
+    ],
+    [
+     "Moodle",
+     "0",
+     "1",
+     "0",
+     "0",
+     "0",
+     "1"
+    ],
+    [
+     "LibreNMS",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1"
+    ],
+    [
+     "Stalwart Mail",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1"
+    ],
+    [
+     "Docker",
+     "0",
+     "0",
+     "1",
+     "0",
+     "0",
+     "1"
+    ],
+    [
+     "PHP-FPM",
+     "2",
+     "0",
+     "0",
+     "0",
+     "0",
+     "2"
+    ],
+    [
+     "Cron",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1"
+    ],
+    [
+     "Backup verification",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How loaded is each host?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "CPU busy",
+    "Memory",
+    "Swap",
+    "Highest disk",
+    "Highest inode"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "18.4%",
+     "88.6%",
+     "31.3%",
+     "81% /var/lib/mysql",
+     "9% /"
+    ],
+    [
+     "mail-01",
+     "4.1%",
+     "41%",
+     "4.7%",
+     "44% /",
+     "9% /"
+    ],
+    [
+     "mon-01",
+     "26.3%",
+     "72.9%",
+     "4.7%",
+     "92% /var",
+     "78% /var"
+    ],
+    [
+     "ol-app-01",
+     "9.7%",
+     "66.2%",
+     "4.7%",
+     "64% /var/lib/docker",
+     "9% /"
+    ],
+    [
+     "web-01",
+     "12%",
+     "54.5%",
+     "4.7%",
+     "69% /",
+     "9% /"
+    ],
+    [
+     "web-02",
+     "7.8%",
+     "49.3%",
+     "4.7%",
+     "52% /",
+     "9% /"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Is memory use within the rule thresholds?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Memory used",
+    "Against thresholds"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "88.6%",
+     "Above warning threshold"
+    ],
+    [
+     "mon-01",
+     "72.9%",
+     "Below thresholds"
+    ],
+    [
+     "ol-app-01",
+     "66.2%",
+     "Below thresholds"
+    ],
+    [
+     "web-01",
+     "54.5%",
+     "Below thresholds"
+    ],
+    [
+     "web-02",
+     "49.3%",
+     "Below thresholds"
+    ],
+    [
+     "mail-01",
+     "41%",
+     "Below thresholds"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which filesystems are filling up?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host and mount",
+    "Used"
+   ],
+   "rows": [
+    [
+     "mon-01 /var",
+     "92%"
+    ],
+    [
+     "db-01 /var/lib/mysql",
+     "81%"
+    ],
+    [
+     "mon-01 /",
+     "73%"
+    ],
+    [
+     "web-01 /",
+     "69%"
+    ],
+    [
+     "ol-app-01 /var/lib/docker",
+     "64%"
+    ],
+    [
+     "db-01 /",
+     "61%"
+    ],
+    [
+     "ol-app-01 /",
+     "58%"
+    ],
+    [
+     "web-02 /",
+     "52%"
+    ],
+    [
+     "web-01 /var/www",
+     "47%"
+    ],
+    [
+     "web-02 /var/www",
+     "45%"
+    ],
+    [
+     "mail-01 /",
+     "44%"
+    ],
+    [
+     "mail-01 /var",
+     "37%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which hosts stand out on memory and disk?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Memory used",
+    "Fullest disk",
+    "Mount"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "88.6%",
+     "81%",
+     "/var/lib/mysql"
+    ],
+    [
+     "mail-01",
+     "41%",
+     "44%",
+     "/"
+    ],
+    [
+     "mon-01",
+     "72.9%",
+     "92%",
+     "/var"
+    ],
+    [
+     "ol-app-01",
+     "66.2%",
+     "64%",
+     "/var/lib/docker"
+    ],
+    [
+     "web-01",
+     "54.5%",
+     "69%",
+     "/"
+    ],
+    [
+     "web-02",
+     "49.3%",
+     "52%",
+     "/"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How full are the filesystems overall?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Usage",
+    "Mounts",
+    "Which"
+   ],
+   "rows": [
+    [
+     "35–40%",
+     "1",
+     "mail-01 /var"
+    ],
+    [
+     "40–45%",
+     "1",
+     "mail-01 /"
+    ],
+    [
+     "45–50%",
+     "2",
+     "web-01 /var/www, web-02 /var/www"
+    ],
+    [
+     "50–55%",
+     "1",
+     "web-02 /"
+    ],
+    [
+     "55–60%",
+     "1",
+     "ol-app-01 /"
+    ],
+    [
+     "60–65%",
+     "2",
+     "db-01 /, ol-app-01 /var/lib/docker"
+    ],
+    [
+     "65–70%",
+     "1",
+     "web-01 /"
+    ],
+    [
+     "70–75%",
+     "1",
+     "mon-01 /"
+    ],
+    [
+     "80–85%",
+     "1",
+     "db-01 /var/lib/mysql"
+    ],
+    [
+     "90–95%",
+     "1",
+     "mon-01 /var"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How busy was the CPU during the check?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "CPU busy"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "18.4%"
+    ],
+    [
+     "mail-01",
+     "4.1%"
+    ],
+    [
+     "mon-01",
+     "26.3%"
+    ],
+    [
+     "ol-app-01",
+     "9.7%"
+    ],
+    [
+     "web-01",
+     "12%"
+    ],
+    [
+     "web-02",
+     "7.8%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How long since each host restarted?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Uptime"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "28 d 0 h"
+    ],
+    [
+     "mail-01",
+     "28 d 0 h"
+    ],
+    [
+     "mon-01",
+     "28 d 0 h"
+    ],
+    [
+     "ol-app-01",
+     "28 d 0 h"
+    ],
+    [
+     "web-01",
+     "28 d 0 h"
+    ],
+    [
+     "web-02",
+     "28 d 0 h"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "How long until each certificate expires?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Endpoint",
+    "Host",
+    "Days remaining",
+    "Result"
+   ],
+   "rows": [
+    [
+     "portal.example.edu:443",
+     "web-01",
+     "9",
+     "Verified"
+    ],
+    [
+     "mail.example.edu:465",
+     "mail-01",
+     "24",
+     "Verified"
+    ],
+    [
+     "moodle.example.edu:443",
+     "web-01",
+     "62",
+     "Verified"
+    ],
+    [
+     "www.example.edu:443",
+     "web-02",
+     "71",
+     "Verified"
+    ],
+    [
+     "monitor.example.edu:443",
+     "mon-01",
+     "143",
+     "Verified"
+    ],
+    [
+     "mail.example.edu:993",
+     "mail-01",
+     "Not available",
+     "TLS verification or connection failed"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "Where do the hosts listen?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "All interfaces",
+    "Local only",
+    "Total"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "2",
+     "1",
+     "3"
+    ],
+    [
+     "mail-01",
+     "5",
+     "1",
+     "6"
+    ],
+    [
+     "mon-01",
+     "5",
+     "0",
+     "5"
+    ],
+    [
+     "ol-app-01",
+     "3",
+     "0",
+     "3"
+    ],
+    [
+     "web-01",
+     "3",
+     "1",
+     "4"
+    ],
+    [
+     "web-02",
+     "3",
+     "0",
+     "3"
+    ]
+   ]
+  },
+  {
+   "group": "backup",
+   "title": "Did each archive pass verification?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "SHA256 verification",
+    "Archive structure",
+    "Restore test"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "OK",
+     "Readable",
+     "Not performed"
+    ]
+   ]
+  },
+  {
+   "group": "backup",
+   "title": "How large is each archive?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Archive",
+    "Size"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "config-20261213T2300.tar.gz",
+     "46.0 MiB"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Base diagnostics",
+     "06:30",
+     "06:30",
+     "35 s",
+     "0"
+    ],
+    [
+     "run-0002 Extended diagnostics",
+     "06:30",
+     "06:31",
+     "52 s",
+     "0"
+    ],
+    [
+     "run-0003 OOM kills",
+     "06:31",
+     "06:32",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0004 Systemd units",
+     "06:32",
+     "06:32",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0005 Journal errors",
+     "06:32",
+     "06:33",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0006 Mounts",
+     "06:33",
+     "06:34",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0007 SSH configuration",
+     "06:34",
+     "06:34",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0008 Sudo policy",
+     "06:34",
+     "06:35",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0009 Listening ports",
+     "06:35",
+     "06:36",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0010 Wazuh agent",
+     "06:36",
+     "06:36",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0011 TLS certificates",
+     "06:36",
+     "06:37",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0012 Configuration integrity",
+     "06:37",
+     "06:38",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0013 Nginx, web-01",
+     "06:38",
+     "06:38",
+     "12 s",
+     "0"
+    ],
+    [
+     "run-0014 Nginx, web-02",
+     "06:38",
+     "06:38",
+     "12 s",
+     "0"
+    ],
+    [
+     "run-0015 MySQL, db-01",
+     "06:38",
+     "06:38",
+     "10 s",
+     "0"
+    ],
+    [
+     "run-0016 Wazuh server, mon-01",
+     "06:38",
+     "06:38",
+     "14 s",
+     "0"
+    ],
+    [
+     "run-0017 Moodle, web-01",
+     "06:38",
+     "06:39",
+     "11 s",
+     "0"
+    ],
+    [
+     "run-0018 LibreNMS, mon-01",
+     "06:39",
+     "06:39",
+     "9 s",
+     "0"
+    ],
+    [
+     "run-0019 Stalwart Mail, mail-01",
+     "06:39",
+     "06:39",
+     "13 s",
+     "0"
+    ],
+    [
+     "run-0020 Docker, ol-app-01",
+     "06:39",
+     "06:39",
+     "8 s",
+     "0"
+    ],
+    [
+     "run-0021 PHP-FPM, web-01",
+     "06:39",
+     "06:39",
+     "7 s",
+     "0"
+    ],
+    [
+     "run-0022 PHP-FPM, web-02",
+     "06:39",
+     "06:39",
+     "7 s",
+     "0"
+    ],
+    [
+     "run-0023 Cron, web-01",
+     "06:39",
+     "06:39",
+     "6 s",
+     "0"
+    ],
+    [
+     "run-0024 Backup verification, db-01",
+     "06:39",
+     "06:40",
+     "9 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

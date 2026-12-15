@@ -1,0 +1,220 @@
+{
+ "id": "20261211T054540-62b8e9f0fcf8",
+ "hosts": [
+  "mail-01",
+  "web-01",
+  "web-02"
+ ],
+ "highest": "medium",
+ "coverage": {
+  "counts": {
+   "OK": 2,
+   "WARNING": 1,
+   "ERROR": 0,
+   "NOT_RECORDED": 0,
+   "NA": 0,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 3,
+  "measured": 3
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Single check",
+ "title": "TLS certificate expiry",
+ "pairs": {
+  "certyfikaty-audyt.yml": {
+   "mail-01": "OK",
+   "web-01": "WARNING",
+   "web-02": "OK"
+  }
+ },
+ "findings": [
+  {
+   "level": "medium",
+   "title": "Certificate expiring",
+   "where": "mail-01, web-01 in TLS certificates",
+   "recommendation": "Verify certificate ownership and arrange renewal before expiry.",
+   "quiet": false,
+   "rows": [
+    [
+     "mail-01",
+     "TLS certificates",
+     "mail.example.edu:465 days remaining: 27 days (thresholds 30 / 7)"
+    ],
+    [
+     "web-01",
+     "TLS certificates",
+     "portal.example.edu:443 days remaining: 12 days (thresholds 30 / 7)"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-certyfikaty-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "2 findings",
+    "1 Warning",
+    "2 OK"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "2",
+  "sevcounts": [
+   "2 medium"
+  ],
+  "coverage": [
+   "2 OK",
+   "1 Warning"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "results",
+   "open": false
+  },
+  {
+   "id": "security",
+   "open": true
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Medium",
+    "Total"
+   ],
+   "rows": [
+    [
+     "mail-01",
+     "1",
+     "1"
+    ],
+    [
+     "web-01",
+     "1",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each host return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "OK",
+    "Warning",
+    "Pairs"
+   ],
+   "rows": [
+    [
+     "mail-01",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-01",
+     "0",
+     "1",
+     "1"
+    ],
+    [
+     "web-02",
+     "1",
+     "0",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "security",
+   "title": "How long until each certificate expires?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Endpoint",
+    "Host",
+    "Days remaining",
+    "Result"
+   ],
+   "rows": [
+    [
+     "portal.example.edu:443",
+     "web-01",
+     "12",
+     "Verified"
+    ],
+    [
+     "mail.example.edu:465",
+     "mail-01",
+     "27",
+     "Verified"
+    ],
+    [
+     "moodle.example.edu:443",
+     "web-01",
+     "64",
+     "Verified"
+    ],
+    [
+     "www.example.edu:443",
+     "web-02",
+     "73",
+     "Verified"
+    ],
+    [
+     "mail.example.edu:993",
+     "mail-01",
+     "88",
+     "Verified"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 TLS certificates",
+     "06:45",
+     "06:45",
+     "40 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

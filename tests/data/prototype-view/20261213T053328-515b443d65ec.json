@@ -1,0 +1,791 @@
+{
+ "id": "20261213T053328-515b443d65ec",
+ "hosts": [
+  "db-01",
+  "mail-01",
+  "mon-01",
+  "ol-app-01",
+  "web-01",
+  "web-02"
+ ],
+ "highest": "high",
+ "coverage": {
+  "counts": {
+   "OK": 27,
+   "WARNING": 2,
+   "ERROR": 1,
+   "NOT_RECORDED": 0,
+   "NA": 0,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 30,
+  "measured": 30
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Routine profile",
+ "title": "Routine reviewed diagnostics",
+ "pairs": {
+  "diagnostyka-rozszerzona.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "oom-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "systemd-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "ERROR",
+   "ol-app-01": "OK",
+   "web-01": "OK",
+   "web-02": "OK"
+  },
+  "journal-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "OK",
+   "web-01": "WARNING",
+   "web-02": "OK"
+  },
+  "wazuh-agent-audyt.yml": {
+   "db-01": "OK",
+   "mail-01": "OK",
+   "mon-01": "OK",
+   "ol-app-01": "WARNING",
+   "web-01": "OK",
+   "web-02": "OK"
+  }
+ },
+ "findings": [
+  {
+   "level": "high",
+   "title": "Failed systemd units",
+   "where": "mon-01 in Systemd units",
+   "recommendation": "Identify failed units and assess their impact before restarting anything.",
+   "quiet": false,
+   "rows": [
+    [
+     "mon-01",
+     "Systemd units",
+     "Failed services: librenms-scheduler.service"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Wazuh agent not connected",
+   "where": "ol-app-01 in Wazuh agent",
+   "recommendation": "Check agent connectivity, service and manager registration.",
+   "quiet": false,
+   "rows": [
+    [
+     "ol-app-01",
+     "Wazuh agent",
+     "Manager connection: disconnected"
+    ]
+   ]
+  },
+  {
+   "level": "high",
+   "title": "Check reported an error",
+   "where": "mon-01 in Systemd units",
+   "recommendation": "Review the failed diagnostic and its recorded evidence.",
+   "quiet": false,
+   "rows": [
+    [
+     "mon-01",
+     "Systemd units",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Errors in the system journal",
+   "where": "web-01 in Journal errors",
+   "recommendation": "Review affected units and recurring journal errors.",
+   "quiet": false,
+   "rows": [
+    [
+     "web-01",
+     "Journal errors",
+     "Error records last 24h: 31"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-diagnostyka-rozszerzona-yml",
+   "open": false,
+   "problem": false,
+   "category": "health",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-oom-audyt-yml",
+   "open": false,
+   "problem": false,
+   "category": "health",
+   "tally": [
+    "6 OK"
+   ]
+  },
+  {
+   "id": "check-systemd-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "health",
+   "tally": [
+    "2 findings",
+    "1 Error",
+    "5 OK"
+   ]
+  },
+  {
+   "id": "check-journal-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "logs",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "5 OK"
+   ]
+  },
+  {
+   "id": "check-wazuh-agent-audyt-yml",
+   "open": true,
+   "problem": true,
+   "category": "security",
+   "tally": [
+    "1 finding",
+    "1 Warning",
+    "5 OK"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "4",
+  "sevcounts": [
+   "3 high",
+   "1 medium"
+  ],
+  "coverage": [
+   "27 OK",
+   "2 Warning",
+   "1 Error"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "results",
+   "open": false
+  },
+  {
+   "id": "resources",
+   "open": true
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "How severe are the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Severity",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "High",
+     "3"
+    ],
+    [
+     "Medium",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which areas do the findings come from?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Area",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "System health",
+     "2"
+    ],
+    [
+     "Logs",
+     "1"
+    ],
+    [
+     "Security",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "High",
+    "Medium",
+    "Total"
+   ],
+   "rows": [
+    [
+     "mon-01",
+     "2",
+     "0",
+     "2"
+    ],
+    [
+     "ol-app-01",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-01",
+     "0",
+     "1",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each host return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "OK",
+    "Warning",
+    "Error",
+    "Pairs"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "5",
+     "0",
+     "0",
+     "5"
+    ],
+    [
+     "mail-01",
+     "5",
+     "0",
+     "0",
+     "5"
+    ],
+    [
+     "mon-01",
+     "4",
+     "0",
+     "1",
+     "5"
+    ],
+    [
+     "ol-app-01",
+     "4",
+     "1",
+     "0",
+     "5"
+    ],
+    [
+     "web-01",
+     "4",
+     "1",
+     "0",
+     "5"
+    ],
+    [
+     "web-02",
+     "5",
+     "0",
+     "0",
+     "5"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each check return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Check",
+    "OK",
+    "Warning",
+    "Error",
+    "Hosts"
+   ],
+   "rows": [
+    [
+     "Extended diagnostics",
+     "6",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "OOM kills",
+     "6",
+     "0",
+     "0",
+     "6"
+    ],
+    [
+     "Systemd units",
+     "5",
+     "0",
+     "1",
+     "6"
+    ],
+    [
+     "Journal errors",
+     "5",
+     "1",
+     "0",
+     "6"
+    ],
+    [
+     "Wazuh agent",
+     "5",
+     "1",
+     "0",
+     "6"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How loaded is each host?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "CPU busy",
+    "Memory",
+    "Swap",
+    "Highest disk",
+    "Highest inode"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "21%",
+     "69.5%",
+     "4.7%",
+     "48% /",
+     "9% /"
+    ],
+    [
+     "mail-01",
+     "7.9%",
+     "58%",
+     "4.7%",
+     "65% /",
+     "9% /"
+    ],
+    [
+     "mon-01",
+     "5.3%",
+     "53.9%",
+     "4.7%",
+     "55% /",
+     "9% /"
+    ],
+    [
+     "ol-app-01",
+     "19%",
+     "39.4%",
+     "4.7%",
+     "60% /var",
+     "9% /"
+    ],
+    [
+     "web-01",
+     "5.4%",
+     "57.1%",
+     "4.7%",
+     "36% /var",
+     "9% /"
+    ],
+    [
+     "web-02",
+     "20.4%",
+     "57.9%",
+     "4.7%",
+     "39% /",
+     "9% /"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Is memory use within the rule thresholds?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Memory used",
+    "Against thresholds"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "69.5%",
+     "Below thresholds"
+    ],
+    [
+     "mail-01",
+     "58%",
+     "Below thresholds"
+    ],
+    [
+     "web-02",
+     "57.9%",
+     "Below thresholds"
+    ],
+    [
+     "web-01",
+     "57.1%",
+     "Below thresholds"
+    ],
+    [
+     "mon-01",
+     "53.9%",
+     "Below thresholds"
+    ],
+    [
+     "ol-app-01",
+     "39.4%",
+     "Below thresholds"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which filesystems are filling up?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host and mount",
+    "Used"
+   ],
+   "rows": [
+    [
+     "mail-01 /",
+     "65%"
+    ],
+    [
+     "ol-app-01 /var",
+     "60%"
+    ],
+    [
+     "mon-01 /",
+     "55%"
+    ],
+    [
+     "ol-app-01 /",
+     "51%"
+    ],
+    [
+     "db-01 /",
+     "48%"
+    ],
+    [
+     "mon-01 /var",
+     "48%"
+    ],
+    [
+     "db-01 /var",
+     "40%"
+    ],
+    [
+     "web-02 /",
+     "39%"
+    ],
+    [
+     "web-01 /var",
+     "36%"
+    ],
+    [
+     "web-01 /",
+     "35%"
+    ],
+    [
+     "mail-01 /var",
+     "33%"
+    ],
+    [
+     "web-02 /var",
+     "33%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "Which hosts stand out on memory and disk?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Memory used",
+    "Fullest disk",
+    "Mount"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "69.5%",
+     "48%",
+     "/"
+    ],
+    [
+     "mail-01",
+     "58%",
+     "65%",
+     "/"
+    ],
+    [
+     "mon-01",
+     "53.9%",
+     "55%",
+     "/"
+    ],
+    [
+     "ol-app-01",
+     "39.4%",
+     "60%",
+     "/var"
+    ],
+    [
+     "web-01",
+     "57.1%",
+     "36%",
+     "/var"
+    ],
+    [
+     "web-02",
+     "57.9%",
+     "39%",
+     "/"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How full are the filesystems overall?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Usage",
+    "Mounts",
+    "Which"
+   ],
+   "rows": [
+    [
+     "30–35%",
+     "2",
+     "mail-01 /var, web-02 /var"
+    ],
+    [
+     "35–40%",
+     "3",
+     "web-01 /, web-01 /var, web-02 /"
+    ],
+    [
+     "40–45%",
+     "1",
+     "db-01 /var"
+    ],
+    [
+     "45–50%",
+     "2",
+     "db-01 /, mon-01 /var"
+    ],
+    [
+     "50–55%",
+     "1",
+     "ol-app-01 /"
+    ],
+    [
+     "55–60%",
+     "1",
+     "mon-01 /"
+    ],
+    [
+     "60–65%",
+     "1",
+     "ol-app-01 /var"
+    ],
+    [
+     "65–70%",
+     "1",
+     "mail-01 /"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How busy was the CPU during the check?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "CPU busy"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "21%"
+    ],
+    [
+     "mail-01",
+     "7.9%"
+    ],
+    [
+     "mon-01",
+     "5.3%"
+    ],
+    [
+     "ol-app-01",
+     "19%"
+    ],
+    [
+     "web-01",
+     "5.4%"
+    ],
+    [
+     "web-02",
+     "20.4%"
+    ]
+   ]
+  },
+  {
+   "group": "resources",
+   "title": "How long since each host restarted?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Uptime"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "28 d 0 h"
+    ],
+    [
+     "mail-01",
+     "28 d 0 h"
+    ],
+    [
+     "mon-01",
+     "28 d 0 h"
+    ],
+    [
+     "ol-app-01",
+     "28 d 0 h"
+    ],
+    [
+     "web-01",
+     "28 d 0 h"
+    ],
+    [
+     "web-02",
+     "28 d 0 h"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Extended diagnostics",
+     "06:30",
+     "06:30",
+     "48 s",
+     "0"
+    ],
+    [
+     "run-0002 OOM kills",
+     "06:30",
+     "06:31",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0003 Systemd units",
+     "06:31",
+     "06:32",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0004 Journal errors",
+     "06:32",
+     "06:32",
+     "40 s",
+     "0"
+    ],
+    [
+     "run-0005 Wazuh agent",
+     "06:32",
+     "06:33",
+     "40 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

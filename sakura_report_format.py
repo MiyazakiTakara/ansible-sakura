@@ -138,10 +138,13 @@ def value(unit_id, raw, column_scale=None, *, field=None, thresholds=()):
     s = column_scale or scale(unit_id, [raw])
     decimals = s.decimals
     shown = raw * s.factor
-    # Never let rounding make a value look equal to a threshold it has not reached.
+    # Never let rounding make a value look equal to a threshold it has not reached,
+    # and never show a recorded non-zero value as zero (a column shares one unit).
     for threshold in thresholds:
         while decimals < 6 and raw != threshold and round(shown, decimals) == threshold * s.factor:
             decimals += 1
+    while decimals < 6 and raw != 0 and round(shown, decimals) == 0:
+        decimals += 1
     text = number(shown, decimals)
     label = s.label
     if unit_id == "count" and field is not None and field.noun:

@@ -1,0 +1,262 @@
+{
+ "id": "20261208T232020-d6dcff72b36b",
+ "hosts": [
+  "db-01",
+  "mail-01"
+ ],
+ "highest": "high",
+ "coverage": {
+  "counts": {
+   "OK": 1,
+   "WARNING": 0,
+   "ERROR": 1,
+   "NOT_RECORDED": 0,
+   "NA": 0,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 0
+  },
+  "planned": 2,
+  "measured": 2
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Backup profile",
+ "title": "Backup verification",
+ "pairs": {
+  "backup-weryfikacja.yml": {
+   "db-01": "OK",
+   "mail-01": "ERROR"
+  }
+ },
+ "findings": [
+  {
+   "level": "high",
+   "title": "Check reported an error",
+   "where": "mail-01 in Backup verification",
+   "recommendation": "Review the failed diagnostic and its recorded evidence.",
+   "quiet": false,
+   "rows": [
+    [
+     "mail-01",
+     "Backup verification",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "info",
+   "title": "Restore has not been tested",
+   "where": "db-01, mail-01 in Backup verification",
+   "recommendation": "Arrange an isolated restore test; checksum verification alone does not prove recoverability.",
+   "quiet": true,
+   "rows": [
+    [
+     "db-01",
+     "Backup verification",
+     "Restore test: Not performed"
+    ],
+    [
+     "mail-01",
+     "Backup verification",
+     "Restore test: Not performed"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-backup-weryfikacja-yml",
+   "open": true,
+   "problem": true,
+   "category": "backup",
+   "tally": [
+    "3 findings",
+    "1 Error",
+    "1 OK"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "3",
+  "sevcounts": [
+   "1 high",
+   "2 info"
+  ],
+  "coverage": [
+   "1 OK",
+   "1 Error"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "results",
+   "open": false
+  },
+  {
+   "id": "backup",
+   "open": true
+  }
+ ],
+ "tiles": [],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "How severe are the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Severity",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "High",
+     "1"
+    ],
+    [
+     "Info",
+     "2"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "High",
+    "Info",
+    "Total"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "0",
+     "1",
+     "1"
+    ],
+    [
+     "mail-01",
+     "1",
+     "1",
+     "2"
+    ]
+   ]
+  },
+  {
+   "group": "results",
+   "title": "What did each host return?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "OK",
+    "Error",
+    "Pairs"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "mail-01",
+     "0",
+     "1",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "backup",
+   "title": "Did each archive pass verification?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "SHA256 verification",
+    "Archive structure",
+    "Restore test"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "OK",
+     "Readable",
+     "Not performed"
+    ],
+    [
+     "mail-01",
+     "Mismatch",
+     "Not checked",
+     "Not performed"
+    ]
+   ]
+  },
+  {
+   "group": "backup",
+   "title": "How large is each archive?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Archive",
+    "Size"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "config-20261208T2300.tar.gz",
+     "45.7 MiB"
+    ],
+    [
+     "mail-01",
+     "config-20261208T2300.tar.gz",
+     "1022 B"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Backup verification, db-01",
+     "00:20",
+     "00:20",
+     "10 s",
+     "0"
+    ],
+    [
+     "run-0002 Backup verification, mail-01",
+     "00:20",
+     "00:20",
+     "10 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

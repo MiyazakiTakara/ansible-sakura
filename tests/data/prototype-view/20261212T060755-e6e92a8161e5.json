@@ -1,0 +1,464 @@
+{
+ "id": "20261212T060755-e6e92a8161e5",
+ "hosts": [
+  "db-01",
+  "mail-01",
+  "mon-01",
+  "ol-app-01",
+  "web-01",
+  "web-02"
+ ],
+ "highest": "high",
+ "coverage": {
+  "counts": {
+   "OK": 0,
+   "WARNING": 0,
+   "ERROR": 0,
+   "NOT_RECORDED": 5,
+   "NA": 0,
+   "UNKNOWN": 0,
+   "FAILED": 0,
+   "NOT_RUN": 0,
+   "SKIPPED": 1
+  },
+  "planned": 5,
+  "measured": 5
+ },
+ "assessed": true,
+ "legacy": false,
+ "kind": "Updates profile",
+ "title": "Ubuntu update audit (refresh APT metadata)",
+ "pairs": {
+  "aktualizacje-audyt-szczegolowy.yml": {
+   "db-01": "NOT_RECORDED",
+   "mail-01": "NOT_RECORDED",
+   "mon-01": "NOT_RECORDED",
+   "ol-app-01": "SKIPPED",
+   "web-01": "NOT_RECORDED",
+   "web-02": "NOT_RECORDED"
+  }
+ },
+ "findings": [
+  {
+   "level": "high",
+   "title": "Security updates available",
+   "where": "db-01, mon-01, web-02 in Ubuntu update audit",
+   "recommendation": "Review official Ubuntu security candidates and plan approved maintenance.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "Ubuntu update audit",
+     "ubuntu_security: 6"
+    ],
+    [
+     "mon-01",
+     "Ubuntu update audit",
+     "ubuntu_security: 9"
+    ],
+    [
+     "web-02",
+     "Ubuntu update audit",
+     "ubuntu_security: 2"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "No applicable checks for host",
+   "where": "ol-app-01",
+   "recommendation": "Review profile applicability and explicit host configuration.",
+   "quiet": false,
+   "rows": [
+    [
+     "ol-app-01",
+     "Report (profile)",
+     "No single value"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Package updates available",
+   "where": "4 hosts in Ubuntu update audit",
+   "recommendation": "Review simulated package changes and dependencies before approval.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "Ubuntu update audit",
+     "symulacja_upgrade: 14"
+    ],
+    [
+     "mail-01",
+     "Ubuntu update audit",
+     "symulacja_upgrade: 3"
+    ],
+    [
+     "mon-01",
+     "Ubuntu update audit",
+     "symulacja_upgrade: 19"
+    ],
+    [
+     "web-02",
+     "Ubuntu update audit",
+     "symulacja_upgrade: 5"
+    ]
+   ]
+  },
+  {
+   "level": "medium",
+   "title": "Reboot required",
+   "where": "db-01, mon-01 in Ubuntu update audit",
+   "recommendation": "Plan an approved maintenance window; do not reboot automatically.",
+   "quiet": false,
+   "rows": [
+    [
+     "db-01",
+     "Ubuntu update audit",
+     "restart: Yes"
+    ],
+    [
+     "mon-01",
+     "Ubuntu update audit",
+     "restart: Yes"
+    ]
+   ]
+  },
+  {
+   "level": "info",
+   "title": "Held packages",
+   "where": "mon-01 in Ubuntu update audit",
+   "recommendation": "Review existing package holds; do not remove them automatically.",
+   "quiet": true,
+   "rows": [
+    [
+     "mon-01",
+     "Ubuntu update audit",
+     "held_candidates: 3"
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "id": "check-aktualizacje-audyt-szczegolowy-yml",
+   "open": true,
+   "problem": true,
+   "category": "updates",
+   "tally": [
+    "10 findings",
+    "5 Not recorded",
+    "1 skipped"
+   ]
+  }
+ ],
+ "not_configured": null,
+ "verdict": {
+  "total": "11",
+  "sevcounts": [
+   "3 high",
+   "7 medium",
+   "1 info"
+  ],
+  "coverage": [
+   "5 Recorded, no producer status",
+   "1 skipped by plan"
+  ],
+  "hosts": "Every host responded to Ansible."
+ },
+ "before_after": [],
+ "groups": [
+  {
+   "id": "findings",
+   "open": true
+  },
+  {
+   "id": "updates",
+   "open": true
+  }
+ ],
+ "tiles": [
+  [
+   "Reboot required",
+   "2 of 5",
+   "db-01, mon-01"
+  ],
+  [
+   "Hosts with security candidates",
+   "3 of 5",
+   "Ubuntu security pocket"
+  ],
+  [
+   "Hosts with held candidates",
+   "1 of 5",
+   "Package holds"
+  ]
+ ],
+ "figures": [
+  {
+   "group": "findings",
+   "title": "How severe are the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Severity",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "High",
+     "3"
+    ],
+    [
+     "Medium",
+     "7"
+    ],
+    [
+     "Info",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which areas do the findings come from?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Area",
+    "Findings"
+   ],
+   "rows": [
+    [
+     "Updates",
+     "10"
+    ],
+    [
+     "Whole run or report",
+     "1"
+    ]
+   ]
+  },
+  {
+   "group": "findings",
+   "title": "Which hosts carry the findings?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "High",
+    "Medium",
+    "Info",
+    "Total"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "1",
+     "2",
+     "0",
+     "3"
+    ],
+    [
+     "mail-01",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "mon-01",
+     "1",
+     "2",
+     "1",
+     "4"
+    ],
+    [
+     "ol-app-01",
+     "0",
+     "1",
+     "0",
+     "1"
+    ],
+    [
+     "web-02",
+     "1",
+     "1",
+     "0",
+     "2"
+    ]
+   ]
+  },
+  {
+   "group": "updates",
+   "title": "How many updates wait on each host?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Ubuntu security",
+    "Other",
+    "All candidates"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "6",
+     "8",
+     "14"
+    ],
+    [
+     "mail-01",
+     "0",
+     "3",
+     "3"
+    ],
+    [
+     "mon-01",
+     "9",
+     "13",
+     "22"
+    ],
+    [
+     "web-01",
+     "0",
+     "0",
+     "0"
+    ],
+    [
+     "web-02",
+     "2",
+     "3",
+     "5"
+    ]
+   ]
+  },
+  {
+   "group": "updates",
+   "title": "Does the simulated upgrade cover every candidate?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Candidates",
+    "Simulated upgrade",
+    "Not upgraded"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "14",
+     "14",
+     "0"
+    ],
+    [
+     "mail-01",
+     "3",
+     "3",
+     "0"
+    ],
+    [
+     "mon-01",
+     "22",
+     "19",
+     "3"
+    ],
+    [
+     "web-01",
+     "0",
+     "0",
+     "0"
+    ],
+    [
+     "web-02",
+     "5",
+     "5",
+     "0"
+    ]
+   ]
+  },
+  {
+   "group": "updates",
+   "title": "Are any candidates held?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Host",
+    "Held candidates"
+   ],
+   "rows": [
+    [
+     "db-01",
+     "0"
+    ],
+    [
+     "mail-01",
+     "0"
+    ],
+    [
+     "mon-01",
+     "3"
+    ],
+    [
+     "web-01",
+     "0"
+    ],
+    [
+     "web-02",
+     "0"
+    ]
+   ]
+  },
+  {
+   "group": "execution",
+   "title": "How long did each execution take?",
+   "hidden": false,
+   "cap": null,
+   "head": [
+    "Run",
+    "Started",
+    "Finished",
+    "Duration",
+    "Exit code"
+   ],
+   "rows": [
+    [
+     "run-0001 Ubuntu update audit, db-01",
+     "07:00",
+     "07:01",
+     "1 min 35 s",
+     "0"
+    ],
+    [
+     "run-0002 Ubuntu update audit, mail-01",
+     "07:01",
+     "07:03",
+     "1 min 35 s",
+     "0"
+    ],
+    [
+     "run-0003 Ubuntu update audit, mon-01",
+     "07:03",
+     "07:04",
+     "1 min 35 s",
+     "0"
+    ],
+    [
+     "run-0004 Ubuntu update audit, web-01",
+     "07:04",
+     "07:06",
+     "1 min 35 s",
+     "0"
+    ],
+    [
+     "run-0005 Ubuntu update audit, web-02",
+     "07:06",
+     "07:07",
+     "1 min 35 s",
+     "0"
+    ]
+   ]
+  }
+ ]
+}
