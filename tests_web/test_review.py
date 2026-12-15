@@ -417,7 +417,7 @@ class ConfigTypeTests(unittest.TestCase):
     """Point 7: every setting given every TOML type gives a ConfigError or a valid config, nothing else."""
 
     SETTINGS = (
-        (None, "publication_dir"), (None, "publication_owner"), (None, "publication_group"),
+        (None, "publication_dir"), (None, "publication_owner"), (None, "publication_group"), (None, "data_dir"),
         (None, "allowed_hosts"), ("listen", "host"), ("listen", "port"), ("auth", "methods"),
         ("security", "hsts"), (None, "listen"), (None, "auth"), (None, "security"),
     )
@@ -429,7 +429,8 @@ class ConfigTypeTests(unittest.TestCase):
     @staticmethod
     def text(section, key, literal):
         top = {"publication_dir": '"/srv/published"', "publication_owner": '"sakura"',
-               "publication_group": '"sakura-reports"', "allowed_hosts": '["testserver"]'}
+               "publication_group": '"sakura-reports"', "data_dir": '"/var/lib/sakura-reports"',
+               "allowed_hosts": '["testserver"]'}
         tables = {"listen": {"host": '"127.0.0.1"', "port": "8470"}, "auth": {"methods": '["local"]'},
                   "security": {"hsts": "false"}}
         if section is None and key in tables:

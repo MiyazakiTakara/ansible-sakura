@@ -37,6 +37,7 @@ VALID_CONFIG = """
 publication_dir = "/srv/published"
 publication_owner = "sakura"
 publication_group = "sakura-reports"
+data_dir = "/var/lib/sakura-reports"
 allowed_hosts = ["testserver"]
 
 [auth]
@@ -461,7 +462,8 @@ class AssetAndDependencyTests(unittest.TestCase):
         "fastapi": "MIT", "h11": "MIT", "idna": "BSD-3-Clause", "jinja2": "BSD-3-Clause",
         "markupsafe": "BSD-3-Clause", "opentelemetry-api": "Apache-2.0", "pydantic": "MIT", "pydantic-core": "MIT",
         "starlette": "BSD-3-Clause", "typing-extensions": "PSF-2.0", "typing-inspection": "MIT",
-        "uvicorn": "BSD-3-Clause",
+        "uvicorn": "BSD-3-Clause", "argon2-cffi": "MIT", "argon2-cffi-bindings": "MIT", "cffi": "MIT-0",
+        "pycparser": "BSD-3-Clause",
         "certifi": "MPL-2.0", "httpcore": "BSD-3-Clause", "httpx": "BSD-3-Clause",
     }
     CLASSIFIERS = {"MIT License": "MIT", "BSD License": "BSD-3-Clause",

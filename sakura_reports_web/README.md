@@ -1,9 +1,10 @@
 # Sakura Reports web viewer (issue #41)
 
-A read-only, server-rendered viewer for published reports. **Stage 3: the
-skeleton.** It is not installed by `install.sh`, not started by anything, and
-it **cannot start yet**: no sign-in method exists until stages 4 to 6, and the
-viewer refuses to run without one.
+A read-only, server-rendered viewer for published reports. **Stages 3 and 4:
+the skeleton and local accounts.** It is not installed by `install.sh`, not
+started by anything, and it **cannot start yet**: accounts exist from stage 4,
+but signing in arrives in stage 5, and the viewer refuses to run without a
+working sign-in method.
 
 ## Fail-closed rules
 
@@ -21,6 +22,8 @@ of these holds:
   lower-case DNS names and IPv4 addresses (no ports, IPv6, trailing dots or
   duplicates);
 - `publication_owner` or `publication_group` does not exist or is `root`;
+- `data_dir` is not a normalised absolute path, or it and `publication_dir`
+  are the same directory or one is inside the other;
 - the viewer runs as root, as the publishing account, or outside the
   publication group;
 - the publication directory or one of its parents fails the checks below.
@@ -34,6 +37,7 @@ Configuration example:
 publication_dir = "/var/lib/sakura/published"
 publication_owner = "sakura"            # the account that publishes (controller)
 publication_group = "sakura-reports"    # the group the viewer reads through
+data_dir = "/var/lib/sakura-reports"     # the viewer's own data (accounts), mode 0700
 allowed_hosts = ["reports.example.edu"]
 
 [listen]
@@ -134,6 +138,64 @@ can write there itself.
 Retention (stage 11) will replace a removed report by an empty
 `<id>.removed` marker; the viewer answers 410 for it.
 
+## Local accounts (stage 4)
+
+Accounts live in `<data_dir>/accounts.sqlite3` and are managed only with the
+`sakura-reports` command, run as the viewer's service account:
+
+```
+sudo -u sakura-reports sakura_reports_web/sakura-reports user add NAME
+sudo -u sakura-reports sakura_reports_web/sakura-reports user list
+sudo -u sakura-reports sakura_reports_web/sakura-reports user passwd NAME
+sudo -u sakura-reports sakura_reports_web/sakura-reports user disable NAME
+sudo -u sakura-reports sakura_reports_web/sakura-reports user enable NAME
+sudo -u sakura-reports sakura_reports_web/sakura-reports user delete NAME [--yes]
+```
+
+`--config PATH` selects another configuration. The wrapper runs
+`python -m sakura_reports_web.cli` from the viewer environment
+(`SAKURA_REPORTS_VENV`, default `/opt/sakura-reports/venv`). Stage 11 installs
+it as `sakura-reports`. Exit status: 0 done, 1 refused, 2 usage,
+configuration or storage problem.
+
+- **No default accounts.** There is no self-registration and no
+  administration page. Every account has one right: reading published
+  reports. The schema has no role column.
+- **Account names:** 1 to 64 lower-case letters, digits, `.`, `_` or `-`,
+  starting with a letter.
+- **Passwords** are asked for twice on the terminal, without echo. They are
+  never accepted as arguments, from a pipe or from the environment. An
+  argument that looks like a password option is refused without being
+  repeated, and usage errors never echo the command line. Without a terminal
+  that can hide input, the command refuses. A password must be 12 to 1024
+  printable characters (NFC-normalised), not the account name, and not the
+  same few characters repeated.
+- **Argon2id** (argon2-cffi): 64 MiB, 3 passes, parallelism 4, 16-byte salt,
+  32-byte hash (RFC 9106, second recommended setting). Only the PHC string is
+  stored.
+- **Storage.** `data_dir` must be a real directory owned by the service
+  account with mode `0700`, and its parent must not be changeable by others.
+  The database and SQLite's `-wal`, `-shm` and `-journal` files must be
+  regular files owned by the service account, mode `0600`, with one link.
+  This is checked when the database opens and after every change, with umask
+  `0077` while files are created. The command refuses to run as root.
+  SQLite runs in WAL mode with `synchronous = FULL`, `secure_delete`,
+  `trusted_schema = OFF` and STRICT tables.
+- **Transactions and audit.** Each change and its audit entry are written in
+  one `BEGIN IMMEDIATE` transaction, so neither is ever stored without the
+  other. Refused attempts are audited too. An entry holds the UTC time, the
+  account that ran the command (plus the `sudo` caller), the action, the
+  account name and the outcome. It never holds a password or hash. To read the
+  log: `sqlite3 -readonly <data_dir>/accounts.sqlite3 'SELECT * FROM audit'`.
+- **Ending sessions (prepared for stage 5).** Each account has a
+  `session_epoch`. A password change or a disable moves it forward, and a
+  delete removes the account; IDs are never reused. A session will record
+  `(user_id, session_epoch)` at sign-in, and `AccountStore.session_valid`
+  rejects it after any of these changes. Re-enabling an account does not
+  revive old sessions. `AccountStore.verify` does the same Argon2 work for
+  every failure (unknown account, disabled account, wrong password), so
+  timing does not reveal which accounts exist.
+
 ## Environment and dependencies
 
 ```
@@ -145,7 +207,8 @@ sakura_reports_web/setup-venv.sh /tmp/sakura-web --with-tests      # plus httpx 
 The viewer has its own virtual environment (Python 3.12 or newer), installed
 only from `requirements.lock` with `--require-hashes --no-deps`. Nothing is
 added to the controller's Python. The direct dependencies are FastAPI 0.168.1,
-Uvicorn 0.57.0 and Jinja2 3.1.6. The full lock, with its reviewed licences:
+Uvicorn 0.57.0, Jinja2 3.1.6 and argon2-cffi 25.1.0. The full lock, with its
+reviewed licences:
 
 | Package | Version | Licence |
 |---|---|---|
@@ -159,6 +222,8 @@ Uvicorn 0.57.0 and Jinja2 3.1.6. The full lock, with its reviewed licences:
 | opentelemetry-api (required by FastAPI) | 1.46.1 | Apache-2.0 |
 | uvicorn, click, h11 | 0.57.0, 8.5.1, 0.16.0 | BSD-3-Clause, BSD-3-Clause, MIT |
 | jinja2, markupsafe | 3.1.6, 3.0.4 | BSD-3-Clause |
+| argon2-cffi, argon2-cffi-bindings (stage 4) | 25.1.0, 26.2.0 | MIT |
+| cffi, pycparser (via argon2-cffi-bindings) | 2.1.1, 3.12 | MIT-0, BSD-3-Clause |
 | Test only: httpx, httpcore, certifi | 0.29.0, 1.0.9, 2026.11.20 | BSD-3-Clause, BSD-3-Clause, MPL-2.0 |
 
 `tests_web` checks that every lock entry is pinned with hashes, that the
