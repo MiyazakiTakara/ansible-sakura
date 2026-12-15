@@ -613,7 +613,7 @@ class ConcurrencyTests(Viewer):
         with ThreadPoolExecutor(6) as pool:
             results = list(pool.map(one, range(6)))
         self.assertEqual(len({token for token, _ in results}), 6)
-        self.assertTrue(all(codes == [200, 200, 200] for _, codes in results))
+        self.assertTrue(all(codes == [200, 200, 200] for _, codes in results), results)
         self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(6,)])
 
     def test_requests_racing_a_password_change(self):

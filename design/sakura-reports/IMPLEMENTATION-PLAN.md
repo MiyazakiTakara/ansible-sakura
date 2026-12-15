@@ -761,6 +761,13 @@ Details are in `sakura_reports_web/README.md`, section "Keycloak sign-in
    a disabled user, ended Keycloak sessions.
 9. **Tests.** Gated-refresh concurrency tests and regression tests for each
    point above.
+10. **SQLite WAL switch.** CI showed a rare "database is locked" from the
+    concurrency tests. The cause: `PRAGMA journal_mode = WAL` needs an
+    exclusive lock and SQLite returns at once, without its busy handler,
+    when another connection opens the file. The mode is now read first (it
+    is stored in the file) and the switch retried for up to 10 seconds.
+    Reproduced locally (6 of 60 rounds of 8 parallel first opens, Python
+    3.12, two cores), none after the fix in 180 rounds.
 
 ## Order and dependencies
 

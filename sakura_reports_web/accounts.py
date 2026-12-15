@@ -53,6 +53,7 @@ import re
 from pathlib import Path
 import sqlite3
 import stat
+import time
 import unicodedata
 from urllib.parse import quote
 
@@ -61,6 +62,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 
 DB_NAME = "accounts.sqlite3"
 AUXILIARY = ("-wal", "-shm", "-journal")
+BUSY_SECONDS = 10
 SCHEMA_VERSION = 3
 USERNAME = re.compile(r"[a-z][a-z0-9._-]{0,63}")
 MIN_PASSWORD, MAX_PASSWORD = 8, 1024
@@ -456,8 +458,34 @@ class AccountStore:
         c = self.connection
         c.execute("PRAGMA busy_timeout = 10000")  # first, so that the others wait for a concurrent opener
         for pragma in ("foreign_keys = ON", "trusted_schema = OFF", "secure_delete = ON", "cell_size_check = ON",
-                       "journal_mode = WAL", "synchronous = FULL"):
+                       "synchronous = FULL"):
             c.execute("PRAGMA " + pragma)
+        self._wal()
+
+    def _wal(self):
+        """Switch to WAL once; it is stored in the file, so later opens only read it.
+
+        Switching needs an exclusive lock, and SQLite answers "database is
+        locked" at once (without its busy handler) when another connection is
+        opening at the same moment. So the switch is retried for up to the
+        busy timeout, the same time any other statement would wait.
+        """
+        c = self.connection
+        deadline = time.monotonic() + BUSY_SECONDS
+        delay = 0.005
+        while True:
+            if c.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal":
+                return
+            try:
+                if c.execute("PRAGMA journal_mode = WAL").fetchone()[0].lower() == "wal":
+                    return
+            except sqlite3.OperationalError as error:
+                if "locked" not in str(error) and "busy" not in str(error):
+                    raise
+            if time.monotonic() > deadline:
+                raise sqlite3.OperationalError("database is locked")
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
 
     def _objects(self):
         return _objects_of(self.connection)
