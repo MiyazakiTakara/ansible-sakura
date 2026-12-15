@@ -15,7 +15,7 @@ refused before any comparison. A successful sign-in always issues a new session 
 import contextlib
 import logging
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -29,7 +29,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import sakura_reports_view as view
 from . import __version__
-from .auth import LOGIN_COOKIE, SESSION_COOKIE, login_url, safe_next
+from .auth import LOGIN_COOKIE, OIDC_COOKIE, SESSION_COOKIE, login_url, safe_next
+from .sso import CALLBACK_PATH, REQUEST_LIFETIME, OidcError
 from .sessions import Unavailable, form_token, form_token_matches, new_token, valid_token
 from .security import SecurityHeaders, json_script
 from .store import INVALID, MISSING, OK, REMOVED, UNAVAILABLE, ReportStore, valid_id
@@ -67,7 +68,15 @@ LOGIN_NOTICES = {
                                                   "changes. Sign in again to continue."),
     "signed_out": ("info", "You have signed out", "Your session has ended on this device."),
     "revoked": ("info", "Your access has changed", "Your session was ended because the account was disabled, "
-                                                   "deleted or its password was changed."),
+                                                   "deleted or its password was changed, or its SSO access "
+                                                   "ended."),
+    # Keycloak (DESIGN.md section 6, prototype texts).
+    "no_role": ("err", "Your SSO account has no access to Sakura Reports",
+                "You signed in successfully, but your account lacks the sakura-reports-viewer role. Ask the "
+                "Keycloak administrator to grant it, then sign in again."),
+    "sso_failed": ("err", "SSO sign-in could not be completed",
+                   "The identity provider response could not be verified, so no session was created. Try again; "
+                   "if it keeps failing, use a local account or contact the administrator."),
 }
 MAX_FORM_BYTES = 8 * 1024
 COOKIE_FLAGS = "Path=/; Secure; HttpOnly; SameSite=Lax"
@@ -124,7 +133,10 @@ def create_app(config, authenticator, store=None):
         title, text = texts.get(status, GENERIC.get(status, GENERIC[500]))
         return page(request, "error.html", status, title=title, text=text, code=status, principal=principal)
 
-    signing = callable(getattr(authenticator, "sign_in", None))
+    methods = tuple(getattr(authenticator, "methods", ("local",)))
+    local = callable(getattr(authenticator, "sign_in", None)) and "local" in methods
+    sso = callable(getattr(authenticator, "begin_sso", None)) and "oidc" in methods
+    signing = local or sso  # sign-out exists whenever a sign-in method does
     trusted_origin = config.public_origin
     if signing and not trusted_origin:
         raise FailClosed("public_url is needed for sign-in forms")
@@ -209,12 +221,13 @@ def create_app(config, authenticator, store=None):
 
     def login_page(request, next_path, notice=None, status=200, username="", missing=()):
         cookie = request.cookies.get(LOGIN_COOKIE)
-        fresh = not valid_token(cookie)
+        fresh = local and not valid_token(cookie)
         cookie = new_token() if fresh else cookie
         report_id = next_path.split("/")[2] if next_path.startswith("/reports/") else None
         response = page(request, "login.html", status, next=next_path, report_id=report_id,
-                        notice=LOGIN_NOTICES.get(notice), csrf=form_token(cookie, b"login form"),
-                        signing=signing, username=username, missing=missing)
+                        notice=LOGIN_NOTICES.get(notice), csrf=form_token(cookie, b"login form") if local else "",
+                        local=local, sso=sso, sso_url="/auth/oidc/start?next=" + quote(next_path, safe="/"),
+                        username=username, missing=missing)
         if fresh:
             response.headers.append("set-cookie", f"{LOGIN_COOKIE}={cookie}; {COOKIE_FLAGS}")
         return response
@@ -231,7 +244,7 @@ def create_app(config, authenticator, store=None):
 
     @app.post("/login", include_in_schema=False)
     async def login_post(request: Request):
-        if not signing:
+        if not local:
             return error_page(request, 405)
         if not same_site(request):
             return error_page(request, 403)
@@ -283,6 +296,48 @@ def create_app(config, authenticator, store=None):
         response = RedirectResponse(login_url("/reports", "signed_out"), status_code=303)
         clear(response, SESSION_COOKIE)
         return response
+
+    if sso:
+        @app.get("/auth/oidc/start", include_in_schema=False)
+        def sso_start(request: Request, next: str = "/reports"):
+            """Start Keycloak sign-in: store state, nonce and PKCE verifier, bind them to this browser."""
+            next_path = safe_next(next)
+            try:
+                url, binding = authenticator.begin_sso(request, next_path)
+            except Unavailable:
+                return unavailable(request)
+            except OidcError:
+                LOG.warning("Keycloak sign-in could not start")
+                return RedirectResponse(login_url(next_path, "sso_failed"), status_code=303)
+            response = RedirectResponse(url, status_code=303)
+            response.headers.append("set-cookie", f"{OIDC_COOKIE}={binding}; Max-Age={REQUEST_LIFETIME}; "
+                                                  f"{COOKIE_FLAGS}")
+            return response
+
+        @app.get(CALLBACK_PATH, include_in_schema=False)
+        def sso_callback(request: Request):
+            """Keycloak returns here. Every failure ends at the sign-in page; nothing is shown from the provider."""
+            query = request.query_params
+            values = {name: query.getlist(name) for name in ("state", "code", "error")}
+            if any(len(v) > 1 for v in values.values()):
+                state = code = None
+                error = "repeated"
+            else:
+                state, code = query.get("state"), query.get("code")
+                error = query.get("error")
+            try:
+                result = authenticator.complete_sso(request, state, code, error)
+            except Unavailable:
+                return unavailable(request)
+            next_path = safe_next(result.next or "/reports")
+            if result.outcome != "signed_in":
+                response = RedirectResponse(login_url(next_path, result.outcome), status_code=303)
+            else:
+                response = RedirectResponse(next_path, status_code=303)
+                response.headers.append("set-cookie", f"{SESSION_COOKIE}={result.token}; {COOKIE_FLAGS}")
+                clear(response, LOGIN_COOKIE)
+            clear(response, OIDC_COOKIE)
+            return response
 
     @app.get("/reports", response_class=HTMLResponse, include_in_schema=False)
     def reports(request: Request):

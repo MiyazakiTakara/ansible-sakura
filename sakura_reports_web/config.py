@@ -15,7 +15,7 @@ writable by nobody else. Example (stage 11 ships the packaged one):
     port = 8470
 
     [auth]
-    methods = ["local"]          # "local" (stage 5) and/or "oidc" (stage 6)
+    methods = ["local", "oidc"]  # "local", "oidc" (Keycloak) or both
     max_concurrent_hashes = 2    # Argon2id verifications at once (64 MiB each)
 
     [sessions]
@@ -25,6 +25,14 @@ writable by nobody else. Example (stage 11 ships the packaged one):
     [proxy]
     trusted = ["127.0.0.1"]      # peers whose X-Forwarded-For is believed (default: none)
 
+    [oidc]                       # required when auth.methods holds "oidc"
+    issuer = "https://sso.example.edu/realms/example"
+    client_id = "sakura-reports"
+    client_secret_file = "/etc/sakura-reports/oidc-client-secret"   # 0600, one line
+    required_role = "sakura-reports-viewer"
+    recheck_minutes = 5          # 1 to 60
+    ca_file = "/etc/ssl/certs/ca-certificates.crt"                  # optional
+
     [security]
     hsts = true                  # only when the proxy serves HTTPS
 
@@ -33,8 +41,8 @@ wrong type is a refusal to start, never a crash or a default. Host names are
 lower-case DNS names or IPv4 addresses, without wildcards.
 
 No secret is read from this file. Sessions need no signing key: their IDs are
-random and stored only as digests. OIDC client secrets come with stage 6 and
-their own protected file.
+random and stored only as digests. The OIDC client secret lives in its own
+protected file, read at start (``sso.read_secret``).
 """
 from dataclasses import dataclass
 import grp
@@ -50,7 +58,7 @@ DEFAULT_PATH = Path("/etc/sakura-reports/config.toml")
 MAX_CONFIG_BYTES = 64 * 1024
 AUTH_METHODS = frozenset(("local", "oidc"))
 _TOP = frozenset(("publication_dir", "publication_owner", "publication_group", "data_dir", "allowed_hosts",
-                  "public_url", "listen", "auth", "security", "sessions", "proxy"))
+                  "public_url", "listen", "auth", "security", "sessions", "proxy", "oidc"))
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 MAX_HOSTS = 16
@@ -58,6 +66,9 @@ _LISTEN = frozenset(("host", "port"))
 _AUTH = frozenset(("methods", "max_concurrent_hashes"))
 _SESSIONS = frozenset(("idle_minutes", "max_hours"))
 _PROXY = frozenset(("trusted",))
+_OIDC = frozenset(("issuer", "client_id", "client_secret_file", "required_role", "recheck_minutes", "ca_file"))
+ISSUER = re.compile(r"https://([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?(/[A-Za-z0-9._~%-]+)*")
+CLIENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _SECURITY = frozenset(("hsts",))
 
 
@@ -81,6 +92,17 @@ class Config:
     max_concurrent_hashes: int = 2
     trusted_proxies: tuple = ()
     public_origin: str = ""  # "https://host" or "https://host:port", from public_url
+    oidc: "OidcConfig | None" = None
+
+
+@dataclass(frozen=True)
+class OidcConfig:
+    issuer: str
+    client_id: str = "sakura-reports"
+    client_secret_file: Path = Path("/etc/sakura-reports/oidc-client-secret")
+    required_role: str = "sakura-reports-viewer"
+    recheck_minutes: int = 5
+    ca_file: Path | None = None
 
 
 def _private_file(path):
@@ -148,7 +170,7 @@ def parse(data):
         raise ConfigError("configuration cannot be read") from None
     _unknown("configuration", raw, _TOP)
     for section, allowed in (("listen", _LISTEN), ("auth", _AUTH), ("security", _SECURITY),
-                             ("sessions", _SESSIONS), ("proxy", _PROXY)):
+                             ("sessions", _SESSIONS), ("proxy", _PROXY), ("oidc", _OIDC)):
         if not isinstance(raw.get(section, {}), dict):
             raise ConfigError(f"[{section}] must be a table")
         _unknown(f"[{section}]", raw.get(section, {}), allowed)
@@ -223,7 +245,45 @@ def parse(data):
         raise ConfigError("proxy.trusted lists an address twice")
     return Config(Path(directory), tuple(hosts), raw["publication_owner"], raw["publication_group"],
                   Path(data_dir), host, port, tuple(methods), hsts, idle, longest, hashes,
-                  tuple(str(ipaddress.ip_address(a)) for a in trusted), public_origin)
+                  tuple(str(ipaddress.ip_address(a)) for a in trusted), public_origin,
+                  _oidc(raw.get("oidc"), "oidc" in methods))
+
+
+def _absolute(value, name):
+    if not isinstance(value, str) or not value.startswith("/") or os.path.normpath(value) != value:
+        raise ConfigError(f"oidc.{name} must be a normalised absolute path")
+    return Path(value)
+
+
+def _oidc(section, enabled):
+    """The [oidc] section: required when "oidc" is a sign-in method, refused otherwise."""
+    if section is None:
+        if enabled:
+            raise ConfigError("auth.methods holds \"oidc\", so the [oidc] section is required")
+        return None
+    if not enabled:
+        raise ConfigError("[oidc] is set but auth.methods does not hold \"oidc\"")
+    issuer = section.get("issuer")
+    match = ISSUER.fullmatch(issuer) if isinstance(issuer, str) else None
+    if not match or not valid_host_name(match.group(1)) or len(issuer) > 512:
+        raise ConfigError("oidc.issuer must be the realm's https URL, e.g. https://sso.example.edu/realms/name, "
+                          "without a trailing slash, query or fragment")
+    values = {"issuer": issuer}
+    for key in ("client_id", "required_role"):
+        if key in section:
+            if not isinstance(section[key], str) or not CLIENT_NAME.fullmatch(section[key]):
+                raise ConfigError(f"oidc.{key} must be 1 to 64 letters, digits, dots, dashes or underscores")
+            values[key] = section[key]
+    if "client_secret_file" in section:
+        values["client_secret_file"] = _absolute(section["client_secret_file"], "client_secret_file")
+    if "ca_file" in section:
+        values["ca_file"] = _absolute(section["ca_file"], "ca_file")
+    if "recheck_minutes" in section:
+        minutes = section["recheck_minutes"]
+        if type(minutes) is not int or not 1 <= minutes <= 60:
+            raise ConfigError("oidc.recheck_minutes must be an integer from 1 to 60")
+        values["recheck_minutes"] = minutes
+    return OidcConfig(**values)
 
 
 PUBLIC_URL = re.compile(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?/?")

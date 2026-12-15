@@ -249,8 +249,9 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
   wordmark, "Sign in", the notice, username and password, "Sign in with local
   account", and the note that accounts are created with
   `sakura-reports user add`. A deep link shows "Sign in to open report
-  <id>. You will go straight to it." and returns there after sign-in. The
-  Keycloak button arrives with stage 6. The page has no JavaScript.
+  <id>. You will go straight to it." and returns there after sign-in. With
+  Keycloak enabled, "Sign in with Keycloak SSO" comes first (stage 6). The
+  page has no JavaScript.
 - **Messages.** A wrong password, an unknown account and a disabled account
   give the same answer: "Sign-in failed. The username or password is
   incorrect, or the account is disabled." Each costs one Argon2id
@@ -349,10 +350,76 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
   first time it is opened for writing: when the viewer starts, or by any
   `sakura-reports user` command that changes accounts. Until then, the
   read-only `user list` and `user audit` refuse it.
-- **Stage 6.** Sessions already carry `method` (`local` or `oidc`) and
-  `subject`, and the authenticator interface does not change. OIDC sign-in
-  will create the same kind of session. An `oidc` session is refused until
-  stage 6 adds its checks.
+- **Stage 6.** Sessions carry `method` (`local` or `oidc`) and `subject`.
+  Keycloak sign-in creates the same kind of session; see the next section.
+
+## Keycloak sign-in (stage 6)
+
+Implemented in `sso.py` (protocol, token validation, re-checks) with the
+routes in `app.py`. Setting up the client and role in Keycloak, the secret
+file and the viewer configuration is described in
+[`docs/keycloak-setup.md`](../docs/keycloak-setup.md).
+
+- **Methods.** `auth.methods` is `["local"]`, `["oidc"]` or both. A method
+  that is not configured has no button and no routes (`/auth/oidc/*` answer
+  404, a local sign-in post answers 405). With both, the page shows "Sign in
+  with Keycloak SSO" as the primary button, then "or use a local account"
+  and the local form with a secondary button, as in the approved prototype.
+- **Flow.** `GET /auth/oidc/start?next=...` stores a new `state`, `nonce` and
+  PKCE verifier in `oidc_requests` (state as a digest; 10 minutes; used
+  once), sets `__Host-sakura_oidc` (a binding token, `Max-Age=600`, same
+  flags as the session cookie) and redirects to Keycloak with
+  `code_challenge_method=S256`. `GET /auth/oidc/callback` takes the request
+  by its state, checks that the binding cookie belongs to it and that it has
+  not expired, exchanges the code (client ID and secret, PKCE verifier),
+  validates the ID token and the role, creates the session and returns to
+  the stored target (`/reports` or `/reports/<id>`, checked like `next`).
+  The sign-in that the browser's session cookie belonged to ends, as with
+  local sign-in.
+- **Validation** (PyJWT 2.15.1 with cryptography; no cryptography of our
+  own): signature from the realm's JWKS (RS, PS or ES algorithms only),
+  `iss`, `aud` (and `azp`), `exp` and `iat` with 30 seconds of leeway,
+  `nonce`, `sub`, and `typ` when present. Discovery must name the configured
+  issuer, every endpoint must be HTTPS on the issuer's origin, and HTTP
+  redirects are not followed. Responses are limited to 1 MiB and 5 seconds.
+- **Role.** `resource_access.<client_id>.roles` in the ID token must hold
+  `oidc.required_role` (default `sakura-reports-viewer`). Realm roles and
+  other clients' roles do not count.
+- **Re-check.** Every `oidc.recheck_minutes` (default 5, range 1 to 60) the
+  next request of the session refreshes the tokens and checks the new ID
+  token and the role again. Parallel requests share one check. A removed
+  role ends the session ("no_role"); a disabled user or an ended Keycloak
+  session ends it ("revoked"); any other failure (provider down, invalid
+  answer) ends it too ("sso_failed"). Local sessions and local sign-in never
+  depend on Keycloak.
+- **Identities.** An `oidc` session has no local account (`user_id` is
+  NULL) and is identified by the token's `sub`. Local accounts and Keycloak
+  users are never linked, by name, e-mail or otherwise. The header shows
+  "Signed in as <name> via Keycloak".
+- **Sign-out** ends the viewer session only. The Keycloak session is not
+  ended (see the guide).
+- **Secrets.** The client secret is read at start from
+  `oidc.client_secret_file`: a regular file, not a link, owned by root or
+  the service account, mode `0600` or `0400`, one line. Otherwise the viewer
+  does not start. Keycloak itself is contacted only on sign-in and re-check,
+  so the viewer starts while Keycloak is down. The refresh token of each
+  Keycloak session is kept in `oidc_sessions` in the account database (mode
+  `0600`) and deleted with the session. Codes, tokens and the secret are
+  never logged or shown.
+- **Messages.** "Your SSO account has no access to Sakura Reports" (no role)
+  and "SSO sign-in could not be completed" (any other failure), as in
+  DESIGN.md section 6. Nothing the provider sends is shown.
+- **Sign-in log.** OIDC sign-ins, sign-outs and session ends are recorded
+  with method `oidc` and the outcomes `signed_in`, `no_role`, `sso_failed`,
+  `revoked`, `expired` and `signed_out`.
+- **Schema version 3.** It adds `oidc_requests` and `oidc_sessions` and the
+  two outcomes. A version 1 or 2 database is upgraded in one transaction,
+  like the stage 5 upgrade.
+- **Tests.** `tests_web/test_oidc.py` runs the real flow against an
+  isolated HTTPS identity provider (`tests_web/oidc_idp.py`, keys generated
+  per run): the methods, every invalid-token case, replayed and foreign
+  states, key rotation, role removal, a disabled account, an unreachable
+  provider, identity separation, the secret file and the configuration.
 
 ## Environment and dependencies
 
@@ -365,8 +432,8 @@ sakura_reports_web/setup-venv.sh /tmp/sakura-web --with-tests      # plus httpx 
 The viewer has its own virtual environment (Python 3.12 or newer), installed
 only from `requirements.lock` with `--require-hashes --no-deps`. Nothing is
 added to the controller's Python. The direct dependencies are FastAPI 0.168.1,
-Uvicorn 0.57.0, Jinja2 3.1.6 and argon2-cffi 25.1.0. The full lock, with its
-reviewed licences:
+Uvicorn 0.57.0, Jinja2 3.1.6, argon2-cffi 25.1.0 and PyJWT 2.15.1 (with
+its `crypto` extra). The full lock, with its reviewed licences:
 
 | Package | Version | Licence |
 |---|---|---|
@@ -381,7 +448,9 @@ reviewed licences:
 | uvicorn, click, h11 | 0.57.0, 8.5.1, 0.16.0 | BSD-3-Clause, BSD-3-Clause, MIT |
 | jinja2, markupsafe | 3.1.6, 3.0.4 | BSD-3-Clause |
 | argon2-cffi, argon2-cffi-bindings (stage 4) | 25.1.0, 26.2.0 | MIT |
-| cffi, pycparser (via argon2-cffi-bindings) | 2.1.1, 3.12 | MIT-0, BSD-3-Clause |
+| cffi, pycparser (via argon2-cffi-bindings and cryptography) | 2.1.1, 3.12 | MIT-0, BSD-3-Clause |
+| pyjwt (stage 6) | 2.15.1 | MIT |
+| cryptography (stage 6, via `pyjwt[crypto]`) | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
 | Test only: httpx, httpcore, certifi | 0.29.0, 1.0.9, 2026.11.20 | BSD-3-Clause, BSD-3-Clause, MPL-2.0 |
 
 `tests_web` checks that every lock entry is pinned with hashes, that the

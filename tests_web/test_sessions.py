@@ -925,25 +925,59 @@ class BoundaryTests(Viewer):
         self.assertEqual((created, last_seen, expires_at), (start, start, start + 12 * 3600))
 
 
+def old_database(data, version):
+    """An account database of an earlier ``version``, created as that version did."""
+    with mock.patch.object(acc, "SCHEMA_VERSION", version), \
+            mock.patch.object(acc, "EXPECTED_OBJECTS", acc.EXPECTED[version]):
+        with acc.AccountStore.open(data, create=True) as store:
+            store.add("test", "alice", PASSWORD)
+            if version >= 2:
+                with store.transaction() as c:
+                    c.execute("INSERT INTO login_events (at, method, account, outcome, client) "
+                              "VALUES ('2026-12-01T00:00:00+00:00', 'local', 'alice', 'failed', '192.0.2.1')")
+
+
 class MigrationTests(unittest.TestCase):
-    def test_a_stage_4_database_gains_the_session_tables(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            data = Path(tmp) / "data"
-            data.mkdir(mode=0o700)
-            os.chmod(Path(tmp), 0o700)
-            os.chmod(data, 0o700)
-            with mock.patch.object(acc, "SCHEMA_V2", ()), mock.patch.object(acc, "SCHEMA_VERSION", 1), \
-                    mock.patch.object(acc, "EXPECTED_OBJECTS", acc.EXPECTED_V1):
-                with acc.AccountStore.open(data, create=True) as store:
-                    store.add("test", "alice", PASSWORD)
-            with self.assertRaises(acc.UnsafeStorage):  # read-only commands do not migrate
-                acc.AccountStore.open(data, read_only=True)
-            with acc.AccountStore.open(data) as store:
-                self.assertEqual(store._version(), "2")
-                self.assertEqual(store._objects(), acc.EXPECTED_OBJECTS)
-                self.assertIsNotNone(store.account("alice"))
-            manager = ses.SessionManager(data)
-            self.assertEqual(manager.sign_in("alice", PASSWORD, "192.0.2.1").outcome, "signed_in")
+    def data_dir(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        data = Path(tmp.name) / "data"
+        data.mkdir(mode=0o700)
+        os.chmod(Path(tmp.name), 0o700)
+        os.chmod(data, 0o700)
+        return data
+
+    def test_older_databases_are_upgraded_step_by_step(self):
+        for version in (1, 2):
+            with self.subTest(version=version):
+                data = self.data_dir()
+                old_database(data, version)
+                with self.assertRaises(acc.UnsafeStorage):  # read-only commands do not migrate
+                    acc.AccountStore.open(data, read_only=True)
+                with acc.AccountStore.open(data) as store:
+                    self.assertEqual(store._version(), str(acc.SCHEMA_VERSION))
+                    self.assertEqual(store._objects(), acc.EXPECTED_OBJECTS)
+                    self.assertIsNotNone(store.account("alice"))
+                    events = store.connection.execute("SELECT account, outcome FROM login_events").fetchall()
+                    self.assertEqual(events, [("alice", "failed")] if version == 2 else [])
+                manager = ses.SessionManager(data)
+                self.assertEqual(manager.sign_in("alice", PASSWORD, "192.0.2.1").outcome, "signed_in")
+
+    def test_a_new_database_equals_an_upgraded_one(self):
+        self.assertEqual(acc.EXPECTED[3], acc.EXPECTED_OBJECTS)
+        self.assertIn(("table", "oidc_sessions"), acc.EXPECTED_OBJECTS)
+        self.assertNotIn(("table", "login_events_v2"), acc.EXPECTED_OBJECTS)
+        self.assertNotIn(("table", "oidc_sessions"), acc.EXPECTED[2])
+
+    def test_a_version_that_does_not_match_its_structure_is_refused(self):
+        data = self.data_dir()
+        old_database(data, 2)
+        connection = sqlite3.connect(data / acc.DB_NAME)
+        connection.execute("UPDATE meta SET value = '1'")
+        connection.commit()
+        connection.close()
+        with self.assertRaises(acc.UnsafeStorage):
+            acc.AccountStore.open(data)
 
     def test_a_changed_session_table_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

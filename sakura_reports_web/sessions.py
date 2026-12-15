@@ -106,8 +106,9 @@ class Session:
 
 @dataclass(frozen=True)
 class SignIn:
-    outcome: str            # signed_in, failed, rate_limited, busy
+    outcome: str            # signed_in, failed, rate_limited, busy; for OIDC also no_role, sso_failed
     token: str | None = None
+    next: str | None = None  # OIDC: the target stored when the sign-in started
 
 
 def digest(text):
@@ -141,6 +142,7 @@ class SessionManager:
         self.hashing = threading.BoundedSemaphore(max_concurrent_hashes)
         self._maintained = None
         self._maintaining = threading.Lock()
+        self.oidc = None  # sso.OidcSignIn when Keycloak sign-in is configured
 
     def open(self):
         """The account store; raises Unavailable instead of any storage error."""
@@ -179,6 +181,7 @@ class SessionManager:
             for table, condition, args in (
                     ("sessions", ENDED_SQL, (now, self.idle, now)),
                     ("login_attempts", "expires_at <= ?", (now,)),
+                    ("oidc_requests", "expires_at <= ?", (now,)),
                     ("login_throttle", "locked_until <= ? AND window_start <= ?", (now, now - window)),
                     ("login_events", "at < ?", (cutoff,))):
                 c.execute(f"DELETE FROM {table} WHERE rowid IN "
@@ -336,7 +339,8 @@ class SessionManager:
     # Every protected request -------------------------------------------
 
     def resume(self, token, client):
-        """(Session, None) for a valid session, else (None, reason): missing, expired or revoked.
+        """(Session, None) for a valid session, else (None, reason): missing, expired, revoked, and for
+        Keycloak sessions also no_role or sso_failed (see sso.OidcSignIn.revalidate).
 
         "missing" means no session cookie. A well-formed ID with no session
         (ended and cleaned up, or never issued) counts as expired.
@@ -356,18 +360,24 @@ class SessionManager:
         key = digest(token)
         row = store.connection.execute(
             "SELECT s.method, s.user_id, s.subject, s.session_epoch, s.last_seen, s.expires_at, "
-            "u.username, u.disabled, u.session_epoch FROM sessions s LEFT JOIN users u ON u.id = s.user_id "
+            "u.username, u.disabled, u.session_epoch, o.username FROM sessions s "
+            "LEFT JOIN users u ON u.id = s.user_id LEFT JOIN oidc_sessions o ON o.id_hash = s.id_hash "
             "WHERE s.id_hash = ?", (key,)).fetchone()
         if row is None:
             return None, "expired"
-        method, user_id, subject, epoch, last_seen, expires_at, username, disabled, current = row
+        method, user_id, subject, epoch, last_seen, expires_at, username, disabled, current, sso_name = row
+        if method == "oidc":
+            username = sso_name  # Keycloak identities never touch local accounts (user_id is NULL)
         reason = None
         if method == "local" and (username is None or disabled or current != epoch or username != subject):
             reason = "revoked"
         elif self.ended(last_seen, expires_at, now):
             reason = "expired"
+        elif method == "oidc":
+            reason = "revoked" if self.oidc is None or user_id is not None \
+                else self.oidc.revalidate(store, key, subject, now)
         elif method != "local":
-            reason = "revoked"  # stage 6 adds OIDC sessions and their revalidation
+            reason = "revoked"
         if reason:
             with store.transaction() as c:
                 c.execute("DELETE FROM sessions WHERE id_hash = ?", (key,))

@@ -41,6 +41,9 @@ p { margin: 0 0 var(--s3); }
 .login h1 { font-size: var(--t-xl); margin: var(--s5) 0 var(--s2); }
 .login .lede { color: var(--ink-2); font-size: var(--t-sm); margin-bottom: var(--s5); }
 .login form { display: grid; gap: var(--s4); }
+.divider { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--s3); align-items: center; color: var(--ink-2);
+  font-size: var(--t-xs); margin: var(--s5) 0; }
+.divider::before, .divider::after { content: ""; height: 1px; background: var(--line); }
 .notice { padding: var(--s3) var(--s4); border-radius: var(--radius-s); font-size: var(--t-sm); display: grid;
   grid-template-columns: 16px 1fr; gap: var(--s3); align-items: start; margin-bottom: var(--s4); }
 .notice svg { width: 16px; height: 16px; margin-top: 2px; }

@@ -151,7 +151,7 @@ class FailClosedTests(Published):
             with self.subTest(authenticator), self.assertRaises(FailClosed):
                 create_app(self.config(), authenticator, self.store)
 
-    def test_oidc_is_not_available_yet(self):
+    def test_oidc_without_its_settings_is_refused(self):
         for methods in (("oidc",), ("local", "oidc")):
             with self.subTest(methods), self.assertRaises(auth.NotAvailable):
                 auth.from_config(self.config(auth_methods=methods))
@@ -479,7 +479,7 @@ class AssetAndDependencyTests(unittest.TestCase):
         "markupsafe": "BSD-3-Clause", "opentelemetry-api": "Apache-2.0", "pydantic": "MIT", "pydantic-core": "MIT",
         "starlette": "BSD-3-Clause", "typing-extensions": "PSF-2.0", "typing-inspection": "MIT",
         "uvicorn": "BSD-3-Clause", "argon2-cffi": "MIT", "argon2-cffi-bindings": "MIT", "cffi": "MIT-0",
-        "pycparser": "BSD-3-Clause",
+        "pycparser": "BSD-3-Clause", "pyjwt": "MIT", "cryptography": "Apache-2.0 OR BSD-3-Clause",
         "certifi": "MPL-2.0", "httpcore": "BSD-3-Clause", "httpx": "BSD-3-Clause",
     }
     CLASSIFIERS = {"MIT License": "MIT", "BSD License": "BSD-3-Clause",
