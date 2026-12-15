@@ -2,8 +2,10 @@
 
 This guide sets up the Keycloak client and role that the Sakura Reports
 viewer uses for "Sign in with Keycloak SSO". It is written for the Keycloak
-administration console (Keycloak 24 or newer). Nothing in this repository
-configures Keycloak; an administrator does it once, by hand, per realm.
+administration console. It was checked against Keycloak 25.0.6, where
+`tests_web/keycloak-live.sh` sets up a throw-away realm exactly as described
+here (see "Checked against Keycloak" below). Nothing in this repository
+configures a real Keycloak; an administrator does it once, by hand, per realm.
 
 The examples use `https://reports.example.edu` for the viewer's `public_url`
 and `https://sso.example.edu/realms/example` for the realm. Replace both.
@@ -61,6 +63,28 @@ On the client, open **Roles**, then **Create role**:
 This is a client role. A realm role with the same name, or a role of
 another client, is not accepted by the viewer.
 
+### Keep the client's roles to what it needs
+
+The viewer needs exactly one role and reads nothing else from the token.
+Keep it that way:
+
+- On the client's **Client scopes** tab, open `sakura-reports-dedicated`,
+  then its **Scope** tab, and turn **Full scope allowed** off. Without this,
+  Keycloak copies every realm role and every other client's role the user
+  holds into the viewer's tokens. With it off, only roles granted to this
+  client's scope appear, and the mapper below adds only `sakura-reports`
+  roles.
+- Do not add other roles to the client's scope, and do not make
+  `sakura-reports-viewer` a composite role or part of one: it should grant
+  reading reports and nothing else, anywhere.
+- Do not give the client a service account (Capability config, step 1),
+  and do not grant it any `realm-management` role. The viewer never calls
+  Keycloak's admin API.
+- Leave the optional client scopes (`offline_access`, `phone`, `address`,
+  `microprofile-jwt`) unassigned or optional; the viewer asks only for
+  `openid`. The `profile` scope provides `preferred_username`; the
+  `email` claim is not used or stored.
+
 ## 3. Put the client roles in the ID token
 
 By default Keycloak adds client roles to the access token only. The viewer
@@ -99,6 +123,9 @@ Prefer a group, so access is managed in one place:
 A user signed in without the role sees "Your SSO account has no access to
 Sakura Reports" and gets no session.
 
+Assign the role to the group (or users) only. Do not assign it through a
+default role or default group, which would give every new realm user access.
+
 ## 5. Store the client secret on the viewer host
 
 On the client's **Credentials** tab, keep Client Authenticator at
@@ -108,9 +135,12 @@ The viewer reads the secret from its own file at start. It must not be put
 in the configuration file, in the repository, in Ansible variables or on a
 command line. The file must:
 
-- be a regular file (not a link), owned by root or by the viewer's service
-  account;
+- be a regular file (not a link, and with no second hard link), owned by
+  root or by the viewer's service account;
 - have no group or other permissions (`0600` or `0400`);
+- sit in directories that only root or the service account can change (no
+  directory above it writable by group or others, and none a link), so the
+  file cannot be swapped after the check;
 - hold the secret on one line (16 to 512 printable characters, no spaces).
 
 One way to write it without leaving the secret in the shell history:
@@ -164,6 +194,15 @@ The viewer contacts Keycloak only when someone signs in with Keycloak and
 for the re-checks. It starts, and local accounts work, while Keycloak is
 unreachable.
 
+## Changing the configuration
+
+A Keycloak session in the viewer belongs to the `issuer`, `client_id` and
+`required_role` it was granted under (a digest of the three is stored with
+it). After a change to any of them and a restart, every earlier Keycloak
+session ends at its next request, without contacting Keycloak, and cleanup
+removes the rest. Removing `oidc` from `auth.methods` ends all Keycloak
+sessions the same way; removing `local` ends all local sessions.
+
 ## Sessions and sign-out
 
 - A Keycloak sign-in creates the same viewer session as a local sign-in:
@@ -189,7 +228,14 @@ unreachable.
   refresh token and the old one stops working. The viewer stores the new one
   and makes only one check at a time per session, so this setting is
   supported.
-- **Sign out** in the viewer ends the viewer session only. The Keycloak
+- When several requests of one session arrive while a check is due, one
+  request makes the check and the others wait for its result. A failed check
+  deletes the session before the others continue, so none of them is let
+  through. A check that succeeds is stored only if the session still exists
+  and is still within its limits: a sign-out, or the session's time running
+  out, while Keycloak is answering wins.
+- **Sign out** in the viewer ends the viewer session only, and never waits
+  for Keycloak: it works while Keycloak is down. The Keycloak
   session stays, so "Sign in with Keycloak SSO" on the same browser may sign
   in again without asking for a password, and other applications that use
   the same Keycloak session stay signed in. To end the Keycloak session,
@@ -197,11 +243,38 @@ unreachable.
   user's **Sessions**). The viewer does not use Keycloak's logout endpoint
   in this stage.
 
+## Protecting refresh tokens and backups
+
+Each viewer session signed in with Keycloak keeps one refresh token in the
+account database (`<data_dir>/accounts.sqlite3` and its `-wal` file). The
+viewer requires that directory to be `0700` and the files `0600`, owned by
+the service account; it refuses to start otherwise. The refresh token is
+useless without the client secret (the client is confidential), and the
+secret is never written to the database. Still, treat the database as a
+credential store:
+
+- Back up `data_dir` only into storage readable by the backup operators
+  alone, encrypted at rest, and never in the same place or archive as
+  `oidc-client-secret`. Exclude the secret file from routine backups, or
+  keep it in the secret store you use for other service credentials.
+- Do not copy the database to test systems.
+- After restoring an older database, or if a backup may have leaked, end
+  the users' sessions in Keycloak (Realm settings, **Sessions**, sign out
+  all, or per user) and regenerate the client secret. Every refresh token in
+  the copy stops working, and the viewer ends those sessions at their next
+  check.
+- The refresh token is deleted with its session: at sign-out, when the
+  session ends, and by cleanup.
+
 ## Keys and signing algorithm
 
 - The viewer reads the realm's signing keys from the published JWKS. It keeps
   them for 5 minutes, and a token signed with a key it has not seen makes it
   fetch the set again (at most once every 30 seconds).
+- Every call to Keycloak (discovery, keys, token endpoint) uses HTTPS with
+  certificate verification, only on the issuer's own scheme, host and port,
+  follows no redirect, and gives up after 1 MiB, 5 seconds without data or
+  10 seconds in all. Signature checks are done by PyJWT and cryptography.
 - For a key rotation, add the new key provider with a higher priority and
   keep the old key **passive** (not disabled) until the tokens it signed
   have expired. Keycloak publishes a passive key in the JWKS, so sessions
@@ -222,6 +295,21 @@ The name shown in the viewer is Keycloak's `preferred_username` when it is
 1 to 64 plain characters; otherwise a neutral `sso-` name derived from the
 user's ID is shown. The viewer stores no e-mail address or other profile
 data.
+
+## Checked against Keycloak
+
+`tests_web/keycloak-live.sh <venv python>` starts Keycloak 25.0.6 in a
+container on 127.0.0.1 (generated certificate, random admin password,
+removed afterwards), creates a realm with refresh-token rotation, the client,
+role, mapper and scope as above, and runs `tests_web/test_keycloak_live.py`.
+CI runs it in the `keycloak` job. It checks that the ID token carries
+exactly `resource_access.sakura-reports.roles = ["sakura-reports-viewer"]`
+and no realm role, that Keycloak refuses a request without PKCE `S256` or
+with another redirect URI, that a refresh rotates the refresh token (and a
+replayed old token ends the Keycloak session), and that removing the role,
+disabling the user and ending the user's Keycloak sessions each end the
+viewer session at the next check, while the viewer's own sign-out leaves the
+Keycloak session in place.
 
 ## Troubleshooting
 

@@ -85,6 +85,7 @@ class SessionAuthenticator:
         self.methods = tuple(methods)
         if "oidc" in self.methods and manager.oidc is None:
             raise NotAvailable("oidc needs its provider settings")
+        manager.methods = frozenset(self.methods)  # sessions of any other method end
 
     def background(self):
         """A context manager for the application's lifetime: periodic session cleanup."""
@@ -93,8 +94,11 @@ class SessionAuthenticator:
     def client(self, request):
         return client_address(request, self.trusted)
 
-    def authenticate(self, request):
-        session, reason = self.manager.resume(request.cookies.get(SESSION_COOKIE), self.client(request))
+    def authenticate(self, request, for_sign_out=False):
+        """The principal. ``for_sign_out`` skips the Keycloak re-check: ending a session never waits for the
+        provider and never needs it to answer (the CSRF check still applies)."""
+        session, reason = self.manager.resume(request.cookies.get(SESSION_COOKIE), self.client(request),
+                                              revalidate=not for_sign_out)
         request.state.session = session
         request.state.session_end = reason if reason in ("expired", "revoked", "no_role", "sso_failed") else None
         if session is None:

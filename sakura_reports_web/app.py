@@ -29,7 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import sakura_reports_view as view
 from . import __version__
-from .auth import LOGIN_COOKIE, OIDC_COOKIE, SESSION_COOKIE, login_url, safe_next
+from .auth import LOGIN_COOKIE, OIDC_COOKIE, SESSION_COOKIE, SessionAuthenticator, login_url, safe_next
 from .sso import CALLBACK_PATH, REQUEST_LIFETIME, OidcError
 from .sessions import Unavailable, form_token, form_token_matches, new_token, valid_token
 from .security import SecurityHeaders, json_script
@@ -141,9 +141,11 @@ def create_app(config, authenticator, store=None):
     if signing and not trusted_origin:
         raise FailClosed("public_url is needed for sign-in forms")
 
-    def principal_of(request):
+    def principal_of(request, for_sign_out=False):
         """The principal, or None. Raises Unavailable when sessions cannot be checked (fail-closed)."""
         try:
+            if for_sign_out and isinstance(authenticator, SessionAuthenticator):
+                return authenticator.authenticate(request, for_sign_out=True)
             return authenticator.authenticate(request)
         except Unavailable:
             raise
@@ -282,7 +284,7 @@ def create_app(config, authenticator, store=None):
             return error_page(request, 403)
         posted = await form(request, ("csrf",))
         try:
-            principal = await run_in_threadpool(principal_of, request)
+            principal = await run_in_threadpool(principal_of, request, True)
         except Unavailable:
             return unavailable(request)
         if principal is None:

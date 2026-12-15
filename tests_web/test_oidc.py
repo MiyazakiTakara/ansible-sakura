@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -543,3 +544,289 @@ class ConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- review fixes before merge (PR #51)
+
+class GatedRefresh:
+    """Holds every refresh at a gate, so the order of parallel events is fixed by the test, not by timing."""
+
+    def __init__(self, provider, outcome=None):
+        self.real, self.outcome = provider.refresh, outcome
+        self.entered, self.release = threading.Event(), threading.Event()
+        self.calls = 0
+        provider.refresh = self
+
+    def __call__(self, refresh_token, subject):
+        self.calls += 1
+        self.entered.set()
+        assert self.release.wait(10), "the test never released the refresh"
+        if self.outcome is not None:
+            raise sso.OidcError(self.outcome)
+        return self.real(refresh_token, subject)
+
+
+def wait_until(predicate, timeout=10):
+    end = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() > end:
+            raise AssertionError("condition not reached")
+        time.sleep(0.005)
+
+
+class MethodTurnedOffTests(OidcViewer):
+    def test_turning_oidc_off_ends_keycloak_sessions(self):
+        client = self.sso_signed_in()
+        local = self.signed_in("bob")
+        off = self.app_client(auth.SessionAuthenticator(self.manager, (), ("local",)))
+        off.cookies.set(auth.SESSION_COOKIE, client.cookies.get(auth.SESSION_COOKIE))
+        self.assertEqual(notice(off.get("/reports")), "revoked")
+        self.assertEqual(local.get("/reports").status_code, 200)
+        self.assertEqual(self.rows("SELECT method FROM sessions"), [("local",)])
+        self.assertEqual(self.events()[-1][:3], ("oidc", "alice", "revoked"))
+
+    def test_turning_local_off_ends_local_sessions(self):
+        local = self.signed_in("bob")
+        sso_client = self.sso_signed_in()
+        self.app_client(auth.SessionAuthenticator(self.manager, (), ("oidc",)))  # the viewer restarts without local
+        self.assertEqual(notice(local.get("/reports")), "revoked")
+        self.assertEqual(sso_client.get("/reports").status_code, 200)
+
+    def test_cleanup_removes_sessions_of_a_method_turned_off_without_a_request(self):
+        self.sso_signed_in()
+        self.signed_in("bob")
+        auth.SessionAuthenticator(self.manager, (), ("local",))
+        self.manager.check()  # at start, and every minute in the background
+        self.assertEqual(self.rows("SELECT method FROM sessions"), [("local",)])
+        self.assertEqual(self.rows("SELECT count(*) FROM oidc_sessions"), [(0,)])
+
+
+class SettingsBindingTests(OidcViewer):
+    def test_changing_issuer_client_or_role_ends_earlier_sessions_at_once(self):
+        for change in ({"issuer": "https://127.0.0.1:1/realms/other"}, {"client_id": "another-client"},
+                       {"required_role": "another-role"}):
+            with self.subTest(change):
+                self.manager.oidc = sso.OidcSignIn(self.manager, self.provider())
+                client = self.sso_signed_in()
+                refreshed = self.idp.calls["refresh"]
+                self.manager.oidc = sso.OidcSignIn(self.manager, self.provider(**change))  # the viewer restarts
+                self.assertEqual(notice(client.get("/reports")), "revoked")  # within the recheck interval
+                self.assertEqual(self.idp.calls["refresh"], refreshed)  # decided without the provider
+                self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+
+    def test_the_same_settings_keep_sessions(self):
+        client = self.sso_signed_in()
+        self.manager.oidc = sso.OidcSignIn(self.manager, self.provider())
+        self.assertEqual(client.get("/reports").status_code, 200)
+        (stored,), = self.rows("SELECT settings_hash FROM oidc_sessions")
+        self.assertEqual(stored, self.manager.oidc.settings_hash)
+
+
+class ParallelRecheckTests(OidcViewer):
+    PARALLEL = 6
+
+    def failing_recheck(self, make_failure, expected):
+        client = self.sso_signed_in()
+        token = client.cookies.get(auth.SESSION_COOKIE)
+        oidc = self.manager.oidc
+        make_failure()
+        gate = GatedRefresh(oidc.provider)
+        seen_at_unlock = []
+        unlock = oidc._unlock
+
+        def checked_unlock(key, entry):
+            if entry.ended:  # the lock is released only after the session is gone
+                seen_at_unlock.append(self.rows("SELECT count(*) FROM sessions")[0][0])
+            unlock(key, entry)
+        oidc._unlock = checked_unlock
+        self.recheck_due()
+
+        def request(_):
+            c = self.app_client()
+            c.cookies.set(auth.SESSION_COOKIE, token)
+            return c.get("/reports/" + GOOD)
+        with ThreadPoolExecutor(self.PARALLEL) as pool:
+            futures = [pool.submit(request, i) for i in range(self.PARALLEL)]
+            self.assertTrue(gate.entered.wait(10))
+            wait_until(lambda: oidc._locks and next(iter(oidc._locks.values())).users == self.PARALLEL)
+            gate.release.set()
+            responses = [f.result() for f in futures]
+        self.assertEqual(gate.calls, 1)
+        self.assertEqual([(r.status_code, notice(r)) for r in responses], [(303, expected)] * self.PARALLEL)
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM oidc_sessions"), [(0,)])
+        self.assertTrue(seen_at_unlock and set(seen_at_unlock) == {0}, seen_at_unlock)
+        self.assertEqual([e[2] for e in self.events()].count(expected), 1)  # ended and recorded once
+        self.assertEqual(oidc._locks, {})
+
+    def test_role_removed(self):
+        self.failing_recheck(lambda: setattr(self.idp.users["alice"], "roles", set()), "no_role")
+
+    def test_provider_unreachable(self):
+        self.failing_recheck(lambda: setattr(self.idp, "down", True), "sso_failed")
+
+    def test_invalid_token(self):
+        self.failing_recheck(lambda: setattr(self.idp, "fault", "bad_signature"), "sso_failed")
+
+    def test_account_disabled(self):
+        self.failing_recheck(lambda: setattr(self.idp.users["alice"], "enabled", False), "revoked")
+
+    def test_a_successful_check_is_shared(self):
+        client = self.sso_signed_in()
+        token = client.cookies.get(auth.SESSION_COOKIE)
+        oidc = self.manager.oidc
+        gate = GatedRefresh(oidc.provider)
+        self.recheck_due()
+
+        def request(_):
+            c = self.app_client()
+            c.cookies.set(auth.SESSION_COOKIE, token)
+            return c.get("/reports").status_code
+        with ThreadPoolExecutor(self.PARALLEL) as pool:
+            futures = [pool.submit(request, i) for i in range(self.PARALLEL)]
+            self.assertTrue(gate.entered.wait(10))
+            wait_until(lambda: oidc._locks and next(iter(oidc._locks.values())).users == self.PARALLEL)
+            gate.release.set()
+            self.assertEqual([f.result() for f in futures], [200] * self.PARALLEL)
+        self.assertEqual(gate.calls, 1)
+        (stored,), = self.rows("SELECT refresh_token FROM oidc_sessions")
+        self.assertIn(stored, self.idp.refresh_tokens)  # the rotated token, the only one still valid
+        self.assertEqual(len(self.idp.refresh_tokens), 1)
+
+
+class RefreshRaceTests(OidcViewer):
+    def blocked_request(self, client):
+        gate = GatedRefresh(self.manager.oidc.provider)
+        self.recheck_due()
+        pool = ThreadPoolExecutor(1)
+        self.addCleanup(pool.shutdown)
+        future = pool.submit(client.get, "/reports")
+        self.assertTrue(gate.entered.wait(10))
+        return gate, future
+
+    def test_sign_out_during_the_refresh(self):
+        client = self.sso_signed_in()
+        token = client.cookies.get(auth.SESSION_COOKIE)
+        other_tab = self.app_client()
+        other_tab.cookies.set(auth.SESSION_COOKIE, token)
+        csrf = self.form_token(client)
+        gate, future = self.blocked_request(client)
+        self.assertEqual(notice(other_tab.post("/logout", data={"csrf": csrf})), "signed_out")
+        gate.release.set()
+        response = future.result()
+        self.assertEqual((response.status_code, notice(response)), (303, "expired"))
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM oidc_sessions"), [(0,)])  # nothing written back
+        self.assertEqual(notice(other_tab.get("/reports")), "expired")
+
+    def test_expiry_during_the_refresh(self):
+        client = self.sso_signed_in()
+        gate, future = self.blocked_request(client)
+        self.clock.advance(12 * 3600)  # the maximum lifetime passes while the provider answers
+        gate.release.set()
+        response = future.result()
+        self.assertEqual(notice(response), "expired")
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+        self.assertEqual(self.events()[-1][:3], ("oidc", "alice", "expired"))
+
+    def test_a_token_refreshed_elsewhere_is_not_overwritten(self):
+        client = self.sso_signed_in()
+        gate, future = self.blocked_request(client)
+        with self.accounts() as store, store.transaction() as c:
+            c.execute("UPDATE oidc_sessions SET refresh_token = 'newer'")  # another process won the race
+        gate.release.set()
+        self.assertEqual(notice(future.result()), "expired")
+        self.assertEqual(self.rows("SELECT refresh_token FROM oidc_sessions"), [("newer",)])
+
+    def test_a_session_removed_by_cleanup_during_the_refresh(self):
+        client = self.sso_signed_in()
+        gate, future = self.blocked_request(client)
+        with self.accounts() as store, store.transaction() as c:
+            c.execute("DELETE FROM sessions")
+        gate.release.set()
+        self.assertEqual(notice(future.result()), "expired")
+        self.assertEqual(self.rows("SELECT count(*) FROM oidc_sessions"), [(0,)])
+
+
+class ProviderTransportTests(OidcViewer):
+    def test_the_key_set_is_downloaded_by_the_guarded_client(self):
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("PyJWT's own download was used")):
+            self.sso_signed_in()
+        self.assertGreater(self.idp.calls["jwks"], 0)
+        self.assertIsInstance(self.manager.oidc.provider._jwks, sso._KeySet)
+
+    def test_unsafe_responses_are_refused(self):
+        for fault in ("jwks_redirect", "jwks_huge", "jwks_slow", "token_redirect"):
+            with self.subTest(fault), mock.patch.object(sso, "DEADLINE", 0.5):
+                self.manager.oidc = sso.OidcSignIn(self.manager, self.provider())
+                self.idp.fault = fault
+                started = time.monotonic()
+                self.assertEqual(notice(self.sso_sign_in()[1]), "sso_failed")
+                self.assertLess(time.monotonic() - started, 5)
+                self.assertNotIn("elsewhere", self.idp.calls)  # a redirect is never followed
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+
+    def test_only_https_on_the_issuer_origin_is_contacted(self):
+        provider = self.provider()
+        for url in ("http://127.0.0.1:%d/realms/test/protocol/openid-connect/certs" % self.idp.port,
+                    "https://localhost:%d/realms/test/protocol/openid-connect/certs" % self.idp.port,
+                    "https://127.0.0.1:1/realms/test/protocol/openid-connect/certs", "file:///etc/passwd"):
+            with self.subTest(url), self.assertRaises(sso.OidcError):
+                provider._get(url)
+        calls = dict(self.idp.calls)
+        self.assertEqual(provider._get(self.idp.issuer + "/protocol/openid-connect/certs").keys(), {"keys"})
+        self.assertEqual(self.idp.calls["jwks"], calls["jwks"] + 1)
+
+
+class SecretLocationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def secret(self, directory):
+        directory.mkdir(exist_ok=True)
+        path = directory / "secret"
+        path.write_text("s" * 32)
+        os.chmod(path, 0o600)
+        return path
+
+    def test_a_directory_others_can_change_is_refused(self):
+        shared = self.dir / "shared"
+        path = self.secret(shared)
+        for mode in (0o770, 0o777, 0o730):
+            with self.subTest(oct(mode)):
+                os.chmod(shared, mode)
+                with self.assertRaises(ValueError):
+                    sso.read_secret(path)
+        os.chmod(shared, 0o750)
+        self.assertEqual(sso.read_secret(path), "s" * 32)
+
+    def test_links_and_relative_paths_are_refused(self):
+        path = self.secret(self.dir / "real")
+        (self.dir / "linked").symlink_to(self.dir / "real")
+        hard = self.dir / "real" / "hard"
+        os.link(path, hard)
+        for candidate in (self.dir / "linked" / "secret", hard, Path("relative/secret"),
+                          Path(str(self.dir) + "/real/../real/secret")):
+            with self.subTest(str(candidate)), self.assertRaises(ValueError):
+                sso.read_secret(candidate)
+
+
+class SignOutWithoutProviderTests(OidcViewer):
+    def test_sign_out_never_waits_for_or_needs_the_provider(self):
+        client = self.sso_signed_in()
+        csrf = self.form_token(client)
+        self.idp.down = True
+        self.recheck_due()
+        refreshed = self.idp.calls["refresh"]
+        self.assertEqual(notice(client.post("/logout", data={"csrf": csrf})), "signed_out")
+        self.assertEqual(self.idp.calls["refresh"], refreshed)
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(0,)])
+        self.assertEqual([e[2] for e in self.events()].count("signed_out"), 1)
+
+    def test_sign_out_still_needs_the_form_token(self):
+        client = self.sso_signed_in()
+        self.recheck_due()
+        self.assertEqual(client.post("/logout", data={"csrf": "0" * 64}).status_code, 403)
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(1,)])

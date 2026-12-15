@@ -387,7 +387,13 @@ file and the viewer configuration is described in
   other clients' roles do not count.
 - **Re-check.** Every `oidc.recheck_minutes` (default 5, range 1 to 60) the
   next request of the session refreshes the tokens and checks the new ID
-  token and the role again. Parallel requests share one check. A removed
+  token and the role again. Parallel requests of a session wait for one
+  check under a per-session lock; a failed check deletes the session and
+  records why before the lock is released, so no waiting request gets
+  through. A successful check is written back only if, in the same
+  transaction, the session still exists, is within its limits and still
+  holds the refresh token that was used; a sign-out or expiry during the
+  refresh therefore wins, and access is refused. A removed
   role ends the session ("no_role"); a disabled user or an ended Keycloak
   session ends it ("revoked"); any other failure (provider down, invalid
   answer) ends it too ("sso_failed"). Local sessions and local sign-in never
@@ -396,16 +402,28 @@ file and the viewer configuration is described in
   NULL) and is identified by the token's `sub`. Local accounts and Keycloak
   users are never linked, by name, e-mail or otherwise. The header shows
   "Signed in as <name> via Keycloak".
-- **Sign-out** ends the viewer session only. The Keycloak session is not
-  ended (see the guide).
+- **Sign-out** ends the viewer session only, without a re-check, so it
+  works while Keycloak is down. The Keycloak session is not ended (see the
+  guide); RP-initiated logout is deliberately not used.
+- **Configuration changes.** A Keycloak session stores a digest of the
+  `issuer`, `client_id` and `required_role` it was granted under; after a
+  change it ends at its next request without contacting Keycloak. A session
+  whose method is no longer in `auth.methods` also ends at its next
+  request, and cleanup removes such sessions without one.
+- **Transport.** Discovery, the key set and the token endpoint go through
+  one client: HTTPS with verification, the issuer's origin only, no
+  redirects, at most 1 MiB, 5 seconds per read and 10 seconds per response.
+  PyJWT's own key download is replaced by this client; key selection,
+  caching and signature checks stay in PyJWT.
 - **Secrets.** The client secret is read at start from
-  `oidc.client_secret_file`: a regular file, not a link, owned by root or
-  the service account, mode `0600` or `0400`, one line. Otherwise the viewer
+  `oidc.client_secret_file`: a regular file, not a link and with one link
+  only, owned by root or the service account, mode `0600` or `0400`, one
+  line, in directories no other account can change. Otherwise the viewer
   does not start. Keycloak itself is contacted only on sign-in and re-check,
   so the viewer starts while Keycloak is down. The refresh token of each
   Keycloak session is kept in `oidc_sessions` in the account database (mode
-  `0600`) and deleted with the session. Codes, tokens and the secret are
-  never logged or shown.
+  `0600`) and deleted with the session; see the guide for backups. Codes,
+  tokens and the secret are never logged or shown.
 - **Messages.** "Your SSO account has no access to Sakura Reports" (no role)
   and "SSO sign-in could not be completed" (any other failure), as in
   DESIGN.md section 6. Nothing the provider sends is shown.
@@ -420,6 +438,10 @@ file and the viewer configuration is described in
   per run): the methods, every invalid-token case, replayed and foreign
   states, key rotation, role removal, a disabled account, an unreachable
   provider, identity separation, the secret file and the configuration.
+  Deterministic concurrency tests hold the refresh at a gate to fix the
+  order of parallel checks, sign-out, expiry and cleanup.
+  `tests_web/keycloak-live.sh` runs `test_keycloak_live.py` against a
+  throw-away Keycloak 25.0.6 (also in CI).
 
 ## Environment and dependencies
 

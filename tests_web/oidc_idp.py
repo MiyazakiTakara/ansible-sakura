@@ -124,16 +124,53 @@ class TestIdP:
             return self._send(handler, 200, doc)
         if method == "GET" and path == base + "/protocol/openid-connect/certs":
             self.calls["jwks"] += 1
+            if self.fault in ("jwks_redirect", "jwks_huge", "jwks_slow"):
+                return self._bad_response(handler, self.fault)
             keys = []
             for kid, key in self.keys:
                 jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
                 keys.append({**jwk, "kid": kid, "use": "sig", "alg": "RS256"})
             return self._send(handler, 200, {"keys": keys})
+        if method == "GET" and path == "/elsewhere/certs":
+            self.calls["elsewhere"] = self.calls.get("elsewhere", 0) + 1
+            return self._send(handler, 200, {"keys": []})
+        if method == "POST" and path == base + "/protocol/openid-connect/token" and self.fault == "token_redirect":
+            return self._bad_response(handler, "token_redirect")
         if method == "POST" and path == base + "/protocol/openid-connect/token":
             length = int(handler.headers.get("Content-Length", "0"))
             form = {k: v[0] for k, v in parse_qs(handler.rfile.read(length).decode()).items()}
             return self._send(handler, *self._token(handler.headers.get("Authorization", ""), form))
         return self._send(handler, 404, {"error": "not_found"})
+
+    def _bad_response(self, handler, fault):
+        """Responses a safe client must refuse: a redirect, an oversized body, a body that trickles in."""
+        if fault in ("jwks_redirect", "token_redirect"):
+            handler.send_response(302 if fault == "jwks_redirect" else 307)
+            handler.send_header("Location", f"https://127.0.0.1:{self.port}/elsewhere/certs")
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+        elif fault == "jwks_huge":
+            data = b'{"keys": [], "pad": "' + b"x" * (1024 * 1024 + 10) + b'"}'
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(data)))
+            handler.end_headers()
+            try:
+                handler.wfile.write(data)
+            except OSError:
+                pass
+        elif fault == "jwks_slow":
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", "400")
+            handler.end_headers()
+            try:
+                for _ in range(400):  # one byte every 50 ms: each read is quick, the whole is not
+                    handler.wfile.write(b" ")
+                    handler.wfile.flush()
+                    time.sleep(0.05)
+            except OSError:
+                pass
 
     @staticmethod
     def _send(handler, status, body):

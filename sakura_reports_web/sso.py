@@ -49,6 +49,7 @@ Identities
 import base64
 from dataclasses import dataclass
 import hashlib
+import http.client
 import json
 import re
 import secrets
@@ -67,7 +68,8 @@ ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES
 CALLBACK_PATH = "/auth/oidc/callback"
 REQUEST_LIFETIME = 600
 MAX_PENDING = 1000
-TIMEOUT = 5.0
+TIMEOUT = 5.0          # each connect and read
+DEADLINE = 10.0        # a whole response, so a slow trickle cannot hold a request
 MAX_RESPONSE = 1024 * 1024
 DISCOVERY_TTL = 3600
 LEEWAY = 30
@@ -117,6 +119,43 @@ class _NoRedirect(urlrequest.HTTPRedirectHandler):
         return None
 
 
+def _read(response, deadline):
+    chunks, size = [], 0
+    while True:
+        if time.monotonic() > deadline:
+            raise OidcError("unavailable")
+        chunk = response.read1(65536)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > MAX_RESPONSE:
+            raise OidcError("unavailable")
+        chunks.append(chunk)
+
+
+class _KeySet(jwt.PyJWKClient):
+    """PyJWKClient (key selection, caching, rotation) with its download done by ``Provider._call``.
+
+    PyJWT's own download has no size or total-time limit, so ``fetch_data`` is
+    replaced; parsing and verification stay in PyJWT.
+    """
+
+    def __init__(self, provider, uri):
+        super().__init__(uri, cache_jwk_set=True, lifespan=provider.JWKS_LIFESPAN, timeout=TIMEOUT,
+                         cooldown_duration=provider.JWKS_COOLDOWN)
+        self.provider = provider
+
+    def fetch_data(self):
+        try:
+            data = self.provider._get(self.uri)
+        except OidcError:
+            raise jwt.PyJWKClientConnectionError("the provider's key set could not be fetched") from None
+        if self.jwk_set_cache is not None:
+            self.jwk_set_cache.put(data)
+        self._last_successful_fetch = time.monotonic()
+        return data
+
+
 def _origin(url):
     parts = urlsplit(url)
     return parts.scheme, parts.hostname, parts.port
@@ -139,15 +178,27 @@ class Provider:
     # HTTP --------------------------------------------------------------
 
     def _call(self, req):
+        """(status, JSON object) from the provider. Every call, including the JWKS, comes through here.
+
+        Only HTTPS on the issuer's origin, certificate verified (``ca_file`` or
+        the system store), no redirects, at most 1 MiB, 5 seconds for each
+        connect or read and 10 seconds for the whole response.
+        """
+        if urlsplit(req.full_url).scheme != "https" or _origin(req.full_url) != _origin(self.settings.issuer):
+            raise OidcError("unavailable")
+        deadline = time.monotonic() + DEADLINE
         try:
-            with self.opener.open(req, timeout=TIMEOUT) as response:
-                body = response.read(MAX_RESPONSE + 1)
-                status = response.status
-        except urlerror.HTTPError as error:
-            body, status = error.read(MAX_RESPONSE + 1), error.code
-        except (urlerror.URLError, OSError, ValueError):
+            try:
+                with self.opener.open(req, timeout=TIMEOUT) as response:
+                    status, body = response.status, _read(response, deadline)
+            except urlerror.HTTPError as error:
+                with error:
+                    status, body = error.code, _read(error, deadline)
+        except OidcError:
+            raise
+        except (urlerror.URLError, OSError, ValueError, http.client.HTTPException):
             raise OidcError("unavailable") from None
-        if len(body) > MAX_RESPONSE:
+        if not 200 <= status < 500:  # also a redirect, which is never followed
             raise OidcError("unavailable")
         try:
             data = json.loads(body)
@@ -196,9 +247,7 @@ class Provider:
             if methods is not None and "S256" not in methods:
                 raise OidcError("unavailable")
             if self._jwks is None or self._metadata is None or self._metadata["jwks_uri"] != data["jwks_uri"]:
-                self._jwks = jwt.PyJWKClient(data["jwks_uri"], cache_jwk_set=True, lifespan=self.JWKS_LIFESPAN,
-                                             timeout=TIMEOUT, ssl_context=self.context,
-                                             cooldown_duration=self.JWKS_COOLDOWN)
+                self._jwks = _KeySet(self, data["jwks_uri"])
             self._metadata, self._fetched = data, now
             return data
 
@@ -267,7 +316,11 @@ class Provider:
 
 
 def read_secret(path):
-    """The client secret from its own file: regular, not a link, owner root or us, mode 0600 or stricter."""
+    """The client secret from its own file: regular, not a link, owner root or us, mode 0600 or stricter.
+
+    Every directory above it must be owned by root or the viewer and not
+    writable by others, so the file cannot be replaced after this check.
+    """
     import os
     import stat
     try:
@@ -279,8 +332,17 @@ def read_secret(path):
         os.close(handle)
         raise ValueError("the OIDC client secret file is not a regular file")
     with os.fdopen(handle, "rb") as stream:
-        if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o077:
-            raise ValueError("the OIDC client secret file must be owned by root or the viewer, mode 0600 or 0400")
+        if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o077 or info.st_nlink != 1:
+            raise ValueError("the OIDC client secret file must be owned by root or the viewer, mode 0600 or 0400, "
+                             "with no other links")
+        path = os.fspath(path)
+        if not os.path.isabs(path) or os.path.normpath(path) != path:
+            raise ValueError("the OIDC client secret file needs a normalised absolute path")
+        try:
+            acc._check_parents(path, os.geteuid())  # no other account can swap the file or a directory above it
+        except acc.UnsafeStorage:
+            raise ValueError("a directory above the OIDC client secret file can be changed by other accounts, "
+                             "or is a link") from None
         data = stream.read(4097)
     try:
         text = data.decode("ascii").rstrip("\n")
@@ -298,6 +360,9 @@ class OidcSignIn:
         self.manager = manager
         self.provider = provider
         self.recheck = provider.settings.recheck_seconds
+        st = provider.settings
+        # A session belongs to the settings it was granted under; changing any of them ends it.
+        self.settings_hash = digest(json.dumps(["sakura-reports oidc", st.issuer, st.client_id, st.required_role]))
         self._locks = {}
         self._locks_guard = threading.Lock()
 
@@ -362,8 +427,7 @@ class OidcSignIn:
                           "last_seen, expires_at) VALUES (?, 'oidc', NULL, ?, 0, ?, ?, ?)",
                           (digest(token), identity.subject, now, now, now + self.manager.longest))
                 c.execute("INSERT INTO oidc_sessions VALUES (?, ?, ?, ?, ?)",
-                          (digest(token), self.provider.settings.issuer, identity.username, identity.refresh_token,
-                           now))
+                          (digest(token), self.settings_hash, identity.username, identity.refresh_token, now))
                 if valid_token(previous):
                     c.execute("DELETE FROM sessions WHERE id_hash = ?", (digest(previous),))
                 self._insert_event(c, "signed_in", identity.username, client)
@@ -384,48 +448,102 @@ class OidcSignIn:
 
     def _lock(self, key):
         with self._locks_guard:
-            entry = self._locks.setdefault(key, [threading.Lock(), 0])
-            entry[1] += 1
+            entry = self._locks.get(key)
+            if entry is None:
+                entry = self._locks[key] = _Check()
+            entry.users += 1
         return entry
 
     def _unlock(self, key, entry):
         with self._locks_guard:
-            entry[1] -= 1
-            if entry[1] == 0:
+            entry.users -= 1
+            if entry.users == 0:
                 self._locks.pop(key, None)
 
-    def revalidate(self, store, key, subject, now):
-        """None while the session may continue, else the reason it ends: revoked, no_role or sso_failed.
+    def _state(self, store, key):
+        return store.connection.execute(
+            "SELECT o.settings_hash, o.refresh_token, o.checked_at, s.last_seen, s.expires_at FROM oidc_sessions o "
+            "JOIN sessions s ON s.id_hash = o.id_hash WHERE o.id_hash = ?", (key,)).fetchone()
+
+    def revalidate(self, store, key, subject, now, end):
+        """None while the session may continue, else the reason it has ended.
+
+        ``end(reason)`` deletes the session and records the reason in one
+        transaction. Whenever this returns a reason, the session is already
+        gone: ended here through ``end``, or by a parallel request, a sign-out
+        or cleanup.
 
         At most once per recheck interval the refresh token is used and the
         new ID token is checked like the first one (signature, issuer,
-        audience, expiry, same subject) together with the role. Parallel
-        requests of one session wait for a single check.
+        audience, expiry, same subject) together with the role. The check
+        holds a per-session lock: parallel requests of the session wait for it
+        and get its result. A failed check ends the session before the lock is
+        released, so no waiting request can use it. After a successful
+        refresh the session is read again in the same transaction that stores
+        the new refresh token: if it was signed out, ended or changed during
+        the refresh, access is refused and nothing is written back. (The
+        viewer runs as one process, so the lock covers every request; the
+        compare-and-set on the refresh token also keeps a second process from
+        writing over a newer token.)
         """
-        def current():
-            return store.connection.execute(
-                "SELECT issuer, refresh_token, checked_at FROM oidc_sessions WHERE id_hash = ?", (key,)).fetchone()
-
-        row = current()
-        if row is None or row[0] != self.provider.settings.issuer:
-            return "revoked"
-        if now - row[2] < self.recheck:
-            return None
+        row = self._state(store, key)
+        if row is None:
+            return "expired"
+        if row[0] == self.settings_hash and now - row[2] < self.recheck:
+            return None  # the usual case: no lock, no network
         entry = self._lock(key)
         try:
-            with entry[0]:
-                row = current()
+            with entry.lock:
+                if entry.ended:
+                    return entry.ended  # a parallel request's check failed and ended the session
+                row = self._state(store, key)
                 if row is None:
-                    return "revoked"
+                    return "expired"  # signed out or cleaned up meanwhile
+                now = int(self.manager.clock())
+                if self.manager.ended(row[3], row[4], now):
+                    return self._fail(entry, end, "expired")
+                if row[0] != self.settings_hash:
+                    return self._fail(entry, end, "revoked")
                 if now - row[2] < self.recheck:
                     return None  # checked by a parallel request meanwhile
                 try:
                     identity = self.provider.refresh(row[1], subject)
                 except OidcError as failure:
-                    return {"revoked": "revoked", "no_role": "no_role"}.get(failure.reason, "sso_failed")
-                with store.transaction() as c:
-                    c.execute("UPDATE oidc_sessions SET refresh_token = ?, checked_at = ?, username = ? "
-                              "WHERE id_hash = ?", (identity.refresh_token, now, identity.username, key))
-                return None
+                    return self._fail(entry, end, {"revoked": "revoked", "no_role": "no_role"}.get(
+                        failure.reason, "sso_failed"))
+                return self._store(store, key, row[1], identity, entry, end)
         finally:
             self._unlock(key, entry)
+
+    def _fail(self, entry, end, reason):
+        end(reason)  # still under the lock
+        entry.ended = reason
+        return reason
+
+    def _store(self, store, key, old_token, identity, entry, end):
+        """Write the refreshed state only if the session is still the one that was checked, and valid."""
+        now = int(self.manager.clock())
+        with store.transaction() as c:
+            row = c.execute(
+                "SELECT o.refresh_token, s.last_seen, s.expires_at FROM oidc_sessions o "
+                "JOIN sessions s ON s.id_hash = o.id_hash WHERE o.id_hash = ?", (key,)).fetchone()
+            if row is None or row[0] != old_token:
+                entry.ended = "expired"
+                return "expired"  # signed out, cleaned up or refreshed elsewhere during the refresh
+            valid = not self.manager.ended(row[1], row[2], now)
+            if valid:
+                c.execute("UPDATE oidc_sessions SET refresh_token = ?, checked_at = ?, username = ? "
+                          "WHERE id_hash = ? AND refresh_token = ?",
+                          (identity.refresh_token, now, identity.username, key, old_token))
+        if not valid:
+            return self._fail(entry, end, "expired")  # its time ran out during the refresh
+        return None
+
+
+class _Check:
+    """The per-session lock of a running check, and how the check ended."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.users = 0
+        self.ended = None

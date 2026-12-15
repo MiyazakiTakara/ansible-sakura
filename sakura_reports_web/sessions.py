@@ -143,6 +143,9 @@ class SessionManager:
         self._maintained = None
         self._maintaining = threading.Lock()
         self.oidc = None  # sso.OidcSignIn when Keycloak sign-in is configured
+        # The sign-in methods currently configured. A session of any other method ends at its next
+        # request and is removed by cleanup, so turning a method off also ends its existing sessions.
+        self.methods = frozenset(("local",))
 
     def open(self):
         """The account store; raises Unavailable instead of any storage error."""
@@ -177,9 +180,11 @@ class SessionManager:
             self._maintained = now
         cutoff = (dt.datetime.fromtimestamp(now, dt.timezone.utc) - dt.timedelta(days=EVENT_DAYS)).isoformat()
         window = max(ACCOUNT_WINDOW, CLIENT_WINDOW)
+        methods = sorted(self.methods)
         with store.transaction() as c:
             for table, condition, args in (
                     ("sessions", ENDED_SQL, (now, self.idle, now)),
+                    ("sessions", f"method NOT IN ({', '.join('?' * len(methods))})", tuple(methods)),
                     ("login_attempts", "expires_at <= ?", (now,)),
                     ("oidc_requests", "expires_at <= ?", (now,)),
                     ("login_throttle", "locked_until <= ? AND window_start <= ?", (now, now - window)),
@@ -338,7 +343,7 @@ class SessionManager:
 
     # Every protected request -------------------------------------------
 
-    def resume(self, token, client):
+    def resume(self, token, client, revalidate=True):
         """(Session, None) for a valid session, else (None, reason): missing, expired, revoked, and for
         Keycloak sessions also no_role or sso_failed (see sso.OidcSignIn.revalidate).
 
@@ -350,12 +355,12 @@ class SessionManager:
 
         def work(store):
             try:
-                return self._resume(store, token, client)
+                return self._resume(store, token, client, revalidate)
             finally:
                 self.maintain(store)  # after this request's own check, so its notice is kept
         return self._run(work)
 
-    def _resume(self, store, token, client):
+    def _resume(self, store, token, client, revalidate=True):
         now = int(self.clock())
         key = digest(token)
         row = store.connection.execute(
@@ -368,21 +373,31 @@ class SessionManager:
         method, user_id, subject, epoch, last_seen, expires_at, username, disabled, current, sso_name = row
         if method == "oidc":
             username = sso_name  # Keycloak identities never touch local accounts (user_id is NULL)
-        reason = None
-        if method == "local" and (username is None or disabled or current != epoch or username != subject):
-            reason = "revoked"
-        elif self.ended(last_seen, expires_at, now):
-            reason = "expired"
-        elif method == "oidc":
-            reason = "revoked" if self.oidc is None or user_id is not None \
-                else self.oidc.revalidate(store, key, subject, now)
-        elif method != "local":
-            reason = "revoked"
-        if reason:
+        def end(reason):
             with store.transaction() as c:
                 c.execute("DELETE FROM sessions WHERE id_hash = ?", (key,))
                 c.execute("INSERT INTO login_events (at, method, account, outcome, client) VALUES (?, ?, ?, ?, ?)",
                           (acc.now(), method, username or UNKNOWN, reason, client))
+
+        reason = None
+        if method not in self.methods:
+            reason = "revoked"  # the method was turned off
+        elif method == "local" and (username is None or disabled or current != epoch or username != subject):
+            reason = "revoked"
+        elif self.ended(last_seen, expires_at, now):
+            reason = "expired"
+        elif method == "oidc":
+            if self.oidc is None or user_id is not None:
+                reason = "revoked"
+            elif revalidate:
+                # Ends the session itself on failure, under its per-session lock.
+                ended = self.oidc.revalidate(store, key, subject, now, end)
+                if ended:
+                    return None, ended
+        elif method != "local":
+            reason = "revoked"
+        if reason:
+            end(reason)
             return None, reason
         if now - last_seen >= TOUCH_EVERY:
             with store.transaction() as c:
@@ -392,7 +407,9 @@ class SessionManager:
     def sign_out(self, session, client):
         def work(store):
             with store.transaction() as c:
-                c.execute("DELETE FROM sessions WHERE id_hash = ?", (digest(session.token),))
-                c.execute("INSERT INTO login_events (at, method, account, outcome, client) VALUES (?, ?, ?, ?, ?)",
-                          (acc.now(), session.method, session.name, "signed_out", client))
+                gone = c.execute("DELETE FROM sessions WHERE id_hash = ?", (digest(session.token),)).rowcount
+                if gone:  # a parallel sign-out or end has already been recorded
+                    c.execute("INSERT INTO login_events (at, method, account, outcome, client) "
+                              "VALUES (?, ?, ?, ?, ?)", (acc.now(), session.method, session.name, "signed_out",
+                                                         client))
         self._run(work)

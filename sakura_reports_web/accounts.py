@@ -171,7 +171,7 @@ SCHEMA_V3 = (
     """CREATE INDEX oidc_requests_expiry ON oidc_requests (expires_at)""",
     """CREATE TABLE oidc_sessions (
         id_hash TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id_hash) ON DELETE CASCADE,
-        issuer TEXT NOT NULL,
+        settings_hash TEXT NOT NULL CHECK (length(settings_hash) = 64),
         username TEXT NOT NULL,
         refresh_token TEXT NOT NULL,
         checked_at INTEGER NOT NULL

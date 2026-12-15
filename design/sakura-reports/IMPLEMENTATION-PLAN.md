@@ -729,6 +729,39 @@ Details are in `sakura_reports_web/README.md`, section "Keycloak sign-in
   sharing one check, identity separation, the secret file and the
   configuration.
 
+### Review fixes before merge (PR #51)
+
+1. **Methods turned off.** A session whose method is not in `auth.methods`
+   ends at its next request, and cleanup removes such sessions.
+2. **Parallel checks.** One check per session under a lock; a failed check
+   (role removed, provider down, invalid token, disabled account) deletes
+   the session and records the reason before the lock is released. Waiting
+   requests get that result.
+3. **Refresh against sign-out and expiry.** After the refresh, the session is
+   read again in the transaction that stores the new refresh token
+   (compare-and-set on the old one). Signed out, expired, cleaned up or
+   refreshed elsewhere means access refused and nothing written back.
+   Sign-out itself never waits for or needs the provider.
+4. **Key set download.** `PyJWKClient.fetch_data` is replaced by the
+   provider's guarded client (HTTPS on the issuer's origin, verified, no
+   redirects, 1 MiB, 5 s per read, 10 s per response). PyJWT still selects
+   keys and verifies signatures.
+5. **Bound to the settings.** `oidc_sessions.settings_hash` (issuer,
+   client ID, required role); a change ends earlier sessions without a call
+   to the provider.
+6. **Files.** The secret file must also have one link only and sit in
+   directories no other account can change. The database and its `-wal`,
+   `-shm` and `-journal` files keep the stage 4 checks (0600, owner,
+   0700 directory). The guide covers refresh tokens in backups.
+7. **Least privilege.** The guide turns "Full scope allowed" off and keeps
+   the client's roles to `sakura-reports-viewer`.
+8. **Real Keycloak.** `tests_web/keycloak-live.sh` and the CI job `keycloak`
+   run the flow against Keycloak 25.0.6: the role mapper in the ID token,
+   PKCE and redirect URI enforcement, refresh with rotation, role removal,
+   a disabled user, ended Keycloak sessions.
+9. **Tests.** Gated-refresh concurrency tests and regression tests for each
+   point above.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

@@ -29,3 +29,18 @@ jobs:
         run: |
           pip install ansible-core==2.20.1
           python -m unittest tests.test_reports_web_isolation -v
+  keycloak:
+    # Stage 6 against a real, throw-away Keycloak 25.0.6 (container on 127.0.0.1, removed afterwards).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Own virtual environment from the hash-pinned lock
+        run: sakura_reports_web/setup-venv.sh "$RUNNER_TEMP/sakura-web" --with-tests
+      - name: Pull Keycloak 25.0.6
+        run: docker pull quay.io/keycloak/keycloak:25.0.6
+      - name: Sign-in, refresh, rotation and revocation against Keycloak
+        run: tests_web/keycloak-live.sh "$RUNNER_TEMP/sakura-web/bin/python"
