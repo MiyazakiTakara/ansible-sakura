@@ -150,6 +150,7 @@ sudo -u sakura-reports sakura_reports_web/sakura-reports user passwd NAME
 sudo -u sakura-reports sakura_reports_web/sakura-reports user disable NAME
 sudo -u sakura-reports sakura_reports_web/sakura-reports user enable NAME
 sudo -u sakura-reports sakura_reports_web/sakura-reports user delete NAME [--yes]
+sudo -u sakura-reports sakura_reports_web/sakura-reports user audit [--limit 50]
 ```
 
 `--config PATH` selects another configuration. The wrapper runs
@@ -167,26 +168,49 @@ configuration or storage problem.
   never accepted as arguments, from a pipe or from the environment. An
   argument that looks like a password option is refused without being
   repeated, and usage errors never echo the command line. Without a terminal
-  that can hide input, the command refuses. A password must be 12 to 1024
-  printable characters (NFC-normalised), not the account name, and not the
-  same few characters repeated.
+  that can hide input, the command refuses.
+- **Password policy** (NIST SP 800-63B; minimum length set by the owner):
+  - 8 to 1024 printable characters after NFC normalisation; spaces and any
+    script are allowed, so pass phrases and Unicode work;
+  - not the account name and not the same few characters repeated;
+  - not built only from entries of the local list
+    `sakura_reports_web/common-passwords.txt`, parts of the account name and
+    runs of digits, compared after NFKC normalisation, case folding and
+    removal of spaces and punctuation. So `Password2024!`,
+    `qwerty qwerty`, `Sakura-Reports-2026` and digits-only passwords are
+    refused. The list is written for this project (no third-party list is
+    copied) and needs no network;
+  - no composition rules (character classes) and no periodic change.
 - **Argon2id** (argon2-cffi): 64 MiB, 3 passes, parallelism 4, 16-byte salt,
   32-byte hash (RFC 9106, second recommended setting). Only the PHC string is
   stored.
 - **Storage.** `data_dir` must be a real directory owned by the service
-  account with mode `0700`, and its parent must not be changeable by others.
+  account with mode `0700`, reached through a path without links. Every
+  directory above it, up to `/`, must be owned by root or the service account
+  and not writable by group or others (a sticky directory such as `/tmp` only
+  when root owns it).
   The database and SQLite's `-wal`, `-shm` and `-journal` files must be
   regular files owned by the service account, mode `0600`, with one link.
   This is checked when the database opens and after every change, with umask
   `0077` while files are created. The command refuses to run as root.
   SQLite runs in WAL mode with `synchronous = FULL`, `secure_delete`,
-  `trusted_schema = OFF` and STRICT tables.
+  `trusted_schema = OFF` and STRICT tables. The database path is %-encoded in
+  the SQLite URI, so `?`, `#` and `%` in it stay part of the path.
+- **Schema check.** An existing database is used only when its tables,
+  indexes, triggers and views are exactly those this version creates: the
+  stored SQL is compared, not only `schema_version`. The schema is created
+  inside one write transaction, so concurrent first opens create it once.
 - **Transactions and audit.** Each change and its audit entry are written in
   one `BEGIN IMMEDIATE` transaction, so neither is ever stored without the
-  other. Refused attempts are audited too. An entry holds the UTC time, the
-  account that ran the command (plus the `sudo` caller), the action, the
-  account name and the outcome. It never holds a password or hash. To read the
-  log: `sqlite3 -readonly <data_dir>/accounts.sqlite3 'SELECT * FROM audit'`.
+  other. Refused and cancelled attempts are audited too: unknown account,
+  existing account, invalid name, password rejected, passwords differ,
+  cancelled at a prompt, delete confirmation not matching, no terminal, and a
+  password given as an argument. An entry holds the UTC time, the account
+  that ran the command (plus the `sudo` caller), the action, the account
+  name, the outcome and a fixed reason. It never holds a password or hash.
+  `user audit [--limit N]` (1 to 1000, default 50) shows the newest entries.
+  It opens the database read-only (`mode=ro`, `query_only`) and changes
+  nothing.
 - **Ending sessions (prepared for stage 5).** Each account has a
   `session_epoch`. A password change or a disable moves it forward, and a
   delete removes the account; IDs are never reused. A session will record
@@ -194,7 +218,11 @@ configuration or storage problem.
   rejects it after any of these changes. Re-enabling an account does not
   revive old sessions. `AccountStore.verify` does the same Argon2 work for
   every failure (unknown account, disabled account, wrong password), so
-  timing does not reveal which accounts exist.
+  timing does not reveal which accounts exist. It reads the account row
+  again after Argon2id and succeeds only when the ID, name, hash and epoch
+  are unchanged and the account is still enabled. It returns exactly that ID
+  and epoch, so a password change, disable, delete or re-creation made during
+  verification fails the sign-in.
 
 ## Environment and dependencies
 

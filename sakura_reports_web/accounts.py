@@ -14,29 +14,43 @@ Storage
 Transactions and audit
     Every change runs in one ``BEGIN IMMEDIATE`` transaction together with its
     audit entry, so a change is never recorded without its entry or the other
-    way round. Refused attempts are audited too. Entries hold the time, the
-    operating-system account that ran the command, the action, the account
-    name and the outcome: never a password, hash or other secret.
+    way round. Refused and cancelled attempts are audited too. Entries hold
+    the time, the operating-system account that ran the command, the action,
+    the account name, the outcome and a fixed reason: never a password, hash
+    or other secret. ``sakura-reports user audit`` reads them.
+
+Schema check
+    An existing database is accepted only when its tables, indexes, triggers
+    and views are exactly the ones this version creates (their stored SQL is
+    compared), not merely when ``schema_version`` matches.
 
 Sessions (prepared for stage 5)
     Every account has a ``session_epoch``. Changing the password, disabling
     and deleting the account each move it forward (deleting removes the row,
     and IDs are never reused), so a session that recorded ``(user_id,
     epoch)`` at sign-in is no longer valid: see ``session_valid``.
+    ``verify`` returns the exact account row it checked the password against
+    (ID, hash and epoch, read again after Argon2id), so a change made while
+    the hash was being computed fails the sign-in instead of passing it.
 
 Passwords
     Argon2id (RFC 9106 second recommended setting: 64 MiB, 3 passes,
     parallelism 4, 16-byte salt, 32-byte hash) through argon2-cffi. Passwords
-    are NFC-normalised, 12 to 1024 characters, printable, and not the account
-    name. They are read only interactively (see ``cli``).
+    are NFC-normalised, 8 to 1024 characters, printable (spaces and any
+    script allowed, so pass phrases work), not the account name and not built
+    only from entries of the local list ``common-passwords.txt``. There are no
+    composition rules and no expiry (NIST SP 800-63B). They are read only
+    interactively (see ``cli``).
 """
 from dataclasses import dataclass
 import datetime as dt
 import os
 import re
+from pathlib import Path
 import sqlite3
 import stat
 import unicodedata
+from urllib.parse import quote
 
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
@@ -45,9 +59,10 @@ DB_NAME = "accounts.sqlite3"
 AUXILIARY = ("-wal", "-shm", "-journal")
 SCHEMA_VERSION = 1
 USERNAME = re.compile(r"[a-z][a-z0-9._-]{0,63}")
-MIN_PASSWORD, MAX_PASSWORD = 12, 1024
-ACTIONS = frozenset(("add", "passwd", "disable", "enable", "delete"))
-OUTCOMES = frozenset(("done", "refused"))
+MIN_PASSWORD, MAX_PASSWORD = 8, 1024
+ACTIONS = frozenset(("add", "passwd", "disable", "enable", "delete", "command"))
+OUTCOMES = frozenset(("done", "refused", "cancelled"))
+COMMON_PASSWORDS = Path(__file__).resolve().parent / "common-passwords.txt"
 
 HASHER = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4, hash_len=32, salt_len=16,
                         type=Type.ID)
@@ -68,12 +83,22 @@ SCHEMA = (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         at TEXT NOT NULL,
         actor TEXT NOT NULL,
-        action TEXT NOT NULL CHECK (action IN ('add', 'passwd', 'disable', 'enable', 'delete')),
+        action TEXT NOT NULL CHECK (action IN ('add', 'passwd', 'disable', 'enable', 'delete', 'command')),
         username TEXT NOT NULL,
-        outcome TEXT NOT NULL CHECK (outcome IN ('done', 'refused')),
+        outcome TEXT NOT NULL CHECK (outcome IN ('done', 'refused', 'cancelled')),
         reason TEXT NOT NULL DEFAULT ''
     ) STRICT""",
 )
+
+
+def _normalise(text):
+    return " ".join(text.split())
+
+
+# What sqlite_master must hold, apart from SQLite's own automatic indexes.
+EXPECTED_OBJECTS = {("table", name): _normalise(sql) for name, sql in (
+    (re.search(r"CREATE TABLE (\w+)", sql).group(1), sql) for sql in SCHEMA)}
+EXPECTED_OBJECTS[("table", "sqlite_sequence")] = "CREATE TABLE sqlite_sequence(name,seq)"
 
 
 class AccountError(Exception):
@@ -92,6 +117,14 @@ class Account:
     session_epoch: int
     created_at: str
     password_changed_at: str
+
+
+@dataclass(frozen=True)
+class Verified:
+    """The exact account a password was verified against: what a session records."""
+    id: int
+    username: str
+    session_epoch: int
 
 
 def now():
@@ -117,7 +150,49 @@ def password_problem(username, password):
         return "the password must not be the account name"
     if len(set(password)) < 4:
         return "the password must not repeat the same few characters"
+    if common(username, password):
+        return "the password is too common or too easy to guess; a few unrelated words work well"
     return None
+
+
+_COMMON = None
+
+
+def _common_words():
+    global _COMMON
+    if _COMMON is None:
+        words = set()
+        for line in COMMON_PASSWORDS.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                if not re.fullmatch(r"[a-z0-9]+", line):
+                    raise ValueError("common-passwords.txt holds an invalid entry")
+                words.add(line)
+        _COMMON = frozenset(words)
+    return _COMMON
+
+
+def common(username, password):
+    """True when the password is built only from list entries, the account name's parts and digits."""
+    core = "".join(ch for ch in unicodedata.normalize("NFKC", password).casefold() if ch.isalnum())
+    if not core:
+        return True
+    words = set(_common_words())
+    words.update(part for part in re.split(r"[._-]", (username or "").casefold()) if len(part) >= 3)
+    longest = max(map(len, words))
+    # reachable[i]: core[:i] can be split into list words and digit runs.
+    reachable = [True] + [False] * len(core)
+    for end in range(1, len(core) + 1):
+        for start in range(max(0, end - longest), end):
+            if reachable[start] and core[start:end] in words:
+                reachable[end] = True
+                break
+        if not reachable[end] and core[end - 1].isdigit():
+            start = end - 1
+            while start > 0 and core[start - 1].isdigit():
+                start -= 1
+            reachable[end] = any(reachable[i] for i in range(start, end))
+    return reachable[-1]
 
 
 def hash_password(password):
@@ -151,10 +226,42 @@ def check_data_dir(path):
         raise UnsafeStorage("data_dir is not owned by this account; run as the viewer's service account")
     if stat.S_IMODE(info.st_mode) != 0o700:
         raise UnsafeStorage("data_dir must have mode 0700")
+    _check_parents(path, uid)
+
+
+def _check_parents(path, uid):
+    """Every directory above data_dir, up to /, must be one that no other account can change.
+
+    Each must be a directory (not a link), owned by root or this account, and
+    not writable by group or others. A sticky world-writable parent such as
+    /tmp is accepted only when root owns it, since then others cannot rename
+    or replace entries they do not own.
+    """
     parent = os.path.dirname(path)
-    pinfo = os.lstat(parent)
-    if pinfo.st_uid not in (0, uid) or (pinfo.st_mode & 0o022 and not pinfo.st_mode & stat.S_ISVTX):
-        raise UnsafeStorage("the parent of data_dir can be changed by other accounts")
+    while True:
+        try:
+            info = os.lstat(parent)
+        except OSError:
+            raise UnsafeStorage("a parent of data_dir cannot be checked") from None
+        if not stat.S_ISDIR(info.st_mode):
+            raise UnsafeStorage("a parent of data_dir is not a directory")
+        if info.st_uid not in (0, uid):
+            raise UnsafeStorage("every parent of data_dir must be owned by root or the service account")
+        sticky = bool(info.st_mode & stat.S_ISVTX)
+        if info.st_mode & 0o022 and not (sticky and info.st_uid == 0):
+            raise UnsafeStorage("a parent of data_dir can be changed by other accounts")
+        if parent == "/":
+            return
+        parent = os.path.dirname(parent)
+
+
+def sqlite_uri(path, mode="rw"):
+    """A read-write SQLite URI for ``path``: every character outside unreserved ones and / is %-encoded.
+
+    Without this, a "?" or "#" in the path would start the query or fragment,
+    and "%" would be read as an escape.
+    """
+    return "file:" + quote(os.fspath(path), safe="/") + "?mode=" + mode
 
 
 def check_files(path):
@@ -179,7 +286,10 @@ class AccountStore:
         self.connection = connection
 
     @classmethod
-    def open(cls, data_dir, create=False):
+    def open(cls, data_dir, create=False, read_only=False):
+        """Open the store. ``read_only`` opens SQLite read-only with ``query_only``: nothing can change."""
+        if create and read_only:
+            raise ValueError("a read-only store cannot be created")
         data_dir = os.fspath(data_dir)
         check_data_dir(data_dir)
         check_files(data_dir)
@@ -190,16 +300,27 @@ class AccountStore:
                 if not create:
                     raise UnsafeStorage("no account database yet; add the first account with "
                                         "'sakura-reports user add'")
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-                os.close(fd)
-            connection = sqlite3.connect("file:" + path + "?mode=rw", uri=True, isolation_level=None,
-                                         timeout=10)
+                try:
+                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                 0o600)
+                    os.close(fd)
+                except FileExistsError:
+                    pass  # another process created it first; it is checked below like any other
+                check_files(data_dir)
+            connection = sqlite3.connect(sqlite_uri(path, "ro" if read_only else "rw"), uri=True,
+                                         isolation_level=None, timeout=10)
         finally:
             os.umask(old_umask)
         store = cls(data_dir, connection)
         try:
-            store._configure()
-            store._migrate()
+            if read_only:
+                connection.execute("PRAGMA busy_timeout = 10000")
+                connection.execute("PRAGMA trusted_schema = OFF")
+                connection.execute("PRAGMA query_only = ON")
+                store._check_schema(store._objects())
+            else:
+                store._configure()
+                store._migrate()
             check_files(data_dir)
         except BaseException:
             connection.close()
@@ -217,24 +338,40 @@ class AccountStore:
 
     def _configure(self):
         c = self.connection
+        c.execute("PRAGMA busy_timeout = 10000")  # first, so that the others wait for a concurrent opener
         for pragma in ("foreign_keys = ON", "trusted_schema = OFF", "secure_delete = ON", "cell_size_check = ON",
-                       "journal_mode = WAL", "synchronous = FULL", "busy_timeout = 10000"):
+                       "journal_mode = WAL", "synchronous = FULL"):
             c.execute("PRAGMA " + pragma)
+
+    def _objects(self):
+        return {(row[0], row[1]): _normalise(row[2] or "") for row in self.connection.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_autoindex_%'")}
 
     def _migrate(self):
         c = self.connection
-        tables = {row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if "meta" not in tables:
-            if tables - {"sqlite_sequence"}:
-                raise UnsafeStorage("the account database has an unknown layout")
-            with self.transaction():
+        # Decided inside one write transaction, so concurrent first opens create the schema once.
+        with self.transaction():
+            objects = self._objects()
+            if not objects:
                 for statement in SCHEMA:
                     c.execute(statement)
                 c.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
-            return
-        row = c.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+                return
+        self._check_schema(objects)
+
+    def _check_schema(self, objects):
+        if ("table", "meta") not in objects:
+            raise UnsafeStorage("the account database has an unknown layout")
+        try:
+            row = self.connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+        except sqlite3.Error:
+            row = None
         if row is None or row[0] != str(SCHEMA_VERSION):
             raise UnsafeStorage("the account database has an unsupported schema version")
+        if objects != EXPECTED_OBJECTS:
+            raise UnsafeStorage("the account database structure differs from this version's schema")
+        if self.connection.execute("SELECT count(*) FROM meta").fetchone()[0] != 1:
+            raise UnsafeStorage("the account database structure differs from this version's schema")
 
     def transaction(self):
         return _Transaction(self.connection)
@@ -253,16 +390,30 @@ class AccountStore:
             "WHERE username = ?", (username,)).fetchone()
         return Account(row[0], row[1], bool(row[2]), row[3], row[4], row[5]) if row else None
 
-    def audit_entries(self):
-        return self.connection.execute(
-            "SELECT at, actor, action, username, outcome, reason FROM audit ORDER BY id").fetchall()
+    def audit_entries(self, limit=None):
+        """Audit entries, oldest first; with ``limit``, only the newest ``limit`` of them."""
+        if limit is None:
+            return self.connection.execute(
+                "SELECT at, actor, action, username, outcome, reason FROM audit ORDER BY id").fetchall()
+        rows = self.connection.execute(
+            "SELECT at, actor, action, username, outcome, reason FROM audit ORDER BY id DESC LIMIT ?",
+            (limit,)).fetchall()
+        return rows[::-1]
+
+    def record(self, actor, action, username, outcome, reason):
+        """Audit an attempt that changed nothing: refused or cancelled before any change."""
+        if action not in ACTIONS or outcome not in OUTCOMES - {"done"}:
+            raise ValueError("unknown audit action or outcome")
+        with self.transaction():
+            self._audit(actor, action, username, outcome, reason)
 
     # Changes -----------------------------------------------------------
 
     def _audit(self, actor, action, username, outcome, reason=""):
         self.connection.execute(
             "INSERT INTO audit (at, actor, action, username, outcome, reason) VALUES (?, ?, ?, ?, ?, ?)",
-            (now(), actor, action, username if valid_username(username) else "(invalid name)", outcome, reason))
+            (now(), actor, action, username if valid_username(username) else
+             ("" if username is None else "(invalid name)"), outcome, reason))
 
     def _refuse(self, actor, action, username, reason, message=None):
         with self.transaction():
@@ -332,20 +483,31 @@ class AccountStore:
 
     # Stage 5 interface -------------------------------------------------
 
+    _ROW = "SELECT id, username, password_hash, disabled, session_epoch FROM users WHERE {} = ?"
+
     def verify(self, username, password):
-        """The account for a correct password of an enabled account, else None. Same work either way."""
+        """``Verified`` for a correct password of an enabled account, else None. Same work either way.
+
+        The row is read before Argon2id and read again by ID afterwards. The
+        sign-in passes only when the account still has the same ID, name,
+        hash and session epoch and is still enabled, so a password change,
+        disable, delete or delete-and-recreate made meanwhile fails it.
+        """
         row = None
         if valid_username(username):
-            row = self.connection.execute(
-                "SELECT id, password_hash, disabled FROM users WHERE username = ?", (username,)).fetchone()
-        stored = row[1] if row and not row[2] else _DUMMY_HASH
+            row = self.connection.execute(self._ROW.format("username"), (username,)).fetchone()
+        usable = row is not None and not row[3]
+        stored = row[2] if usable else _DUMMY_HASH
         try:
             HASHER.verify(stored, unicodedata.normalize("NFC", password if isinstance(password, str) else ""))
         except (VerifyMismatchError, VerificationError, InvalidHashError):
             return None
-        if stored is _DUMMY_HASH:
+        if not usable:
             return None
-        return self.account(username)
+        again = self.connection.execute(self._ROW.format("id"), (row[0],)).fetchone()
+        if again != row:
+            return None
+        return Verified(row[0], row[1], row[4])
 
     def session_valid(self, user_id, epoch):
         """True only while the account exists, is enabled and has not changed since the session began."""

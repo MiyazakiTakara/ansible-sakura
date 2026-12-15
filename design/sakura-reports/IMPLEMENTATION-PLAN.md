@@ -558,7 +558,8 @@ Documented in `sakura_reports_web/README.md` ("Local accounts"). In short:
   `0700`, and the database and its `-wal`, `-shm` and `-journal` files have
   mode `0600`. All are owned by the service account and checked on every open
   and after every change.
-- **Passwords.** Argon2id (argon2-cffi 25.1.0, 64 MiB, t=3, p=4). There are no
+- **Passwords.** Argon2id (argon2-cffi 25.1.0, 64 MiB, t=3, p=4). 8 to 1024
+  characters and a local list of common passwords. There are no
   default accounts, no self-registration, no administration page and no
   roles: every account can only read published reports.
 - **CLI.** `sakura-reports user add|list|passwd|disable|enable|delete`.
@@ -578,6 +579,23 @@ Documented in `sakura_reports_web/README.md` ("Local accounts"). In short:
 - **New dependencies.** argon2-cffi 25.1.0 brings argon2-cffi-bindings 26.2.0
   (MIT), cffi 2.1.1 (MIT-0) and pycparser 3.12 (BSD-3-Clause). All are pinned
   with hashes, and pip-audit reports no known vulnerabilities.
+
+Review fixes before merge (PR #49):
+
+- **Password policy.** 8 to 1024 characters; the owner set the minimum to 8.
+  Pass phrases and Unicode are allowed, and a local list of common and
+  context-specific passwords is checked. There are no composition rules and
+  no expiry.
+- **`verify()`.** It re-reads the account after Argon2id and returns the exact
+  ID and epoch it checked. Deterministic race tests change the account while
+  the hash is being computed.
+- **Schema.** The full stored SQL is compared, not only `schema_version`.
+- **Paths.** The SQLite URI is %-encoded. `data_dir` and every parent up to
+  `/` are checked.
+- **Concurrency.** Concurrent first initialisation is tested with threads and
+  with processes, and concurrent account operations with threads.
+- **Audit.** Refusals and cancellations are audited.
+  `sakura-reports user audit --limit N` reads the log and nothing else.
 
 ## Order and dependencies
 

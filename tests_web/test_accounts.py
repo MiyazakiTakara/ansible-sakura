@@ -86,9 +86,9 @@ class PasswordAndNameTests(unittest.TestCase):
 
     def test_password_rules(self):
         self.assertIsNone(acc.password_problem("alice", PASSWORD))
-        for password, reason in (("short-pass1", "at least 12"), ("x" * 1025, "at most 1024"),
-                                 ("Tab\tinside-password", "control"), ("ALICE", "at least"),
-                                 ("alice.example1", None), ("aaaaaaaaaaaaaaaa", "repeat"),
+        for password, reason in (("short7", "at least 8"), ("x" * 1025, "at most 1024"),
+                                 ("Tab\tinside-a-password", "control"), ("ALICE", "at least"),
+                                 ("alice violet tram 1", None), ("aaaaaaaaaaaaaaaa", "repeat"),
                                  ("abababababababab", "repeat"), (None, "text")):
             with self.subTest(password=password):
                 problem = acc.password_problem("alice", password)
@@ -264,8 +264,8 @@ class CommandTests(DataDir):
             (("user", "enable", "nobody"), [], [], "no such account"),
             (("user", "delete", "nobody"), [], [], "no such account"),
             (("user", "add", "carol"), [PASSWORD, OTHER], [], "the passwords differ"),
-            (("user", "add", "carol"), ["too-short"], [], "at least 12"),
-            (("user", "passwd", "alice"), ["alice"], [], "at least 12"),
+            (("user", "add", "carol"), ["short1"], [], "at least 8"),
+            (("user", "passwd", "alice"), ["alice"], [], "at least 8"),
             (("user", "delete", "alice"), [], ["alicia"], "did not match"),
             (("user", "add", "carol"), [KeyboardInterrupt()], [], "cancelled"),
             (("user", "add", "carol"), [EOFError()], [], "cancelled"),
