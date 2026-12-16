@@ -13,6 +13,7 @@ host blocks) made of cells. Cell kinds are closed: text, code, tag, tags,
 list, gauge, gauges, kv and muted. Every value reaches HTML through Jinja2
 autoescaping; nothing here builds markup.
 """
+import ipaddress
 import re
 
 import sakura_reports_view as view
@@ -77,12 +78,15 @@ def gauge(value, label, levels=(), sev=None, maximum=100, text_value=None):
         return muted("No data")
     top = maximum if maximum else max(value, 1)
     pct = lambda x: round(max(0.0, min(100.0, x * 100.0 / top)), 1)  # noqa: E731
+    fill = pct(value)
+    if value > 0 and fill < MIN_MARK:
+        fill = MIN_MARK
     cls = SEVERITY_CLASS.get(sev, "")
     flat = [x for x in levels if view._number(x)]
     word = {"err": "above high threshold", "warn": "above warning threshold"}.get(
         cls, "below thresholds" if flat else "no thresholds")
     shown = text_value or view.value_text("percent", value)
-    return {"t": "gauge", "pct": pct(value), "ticks": [pct(x) for x in flat], "cls": cls,
+    return {"t": "gauge", "pct": fill, "ticks": [pct(x) for x in flat], "cls": cls,
             "v": shown, "label": f"{label}: {shown}, {word}"}
 
 
@@ -115,8 +119,11 @@ def status_cell(row):
     return tag(row["measurement"] if row["measurement"] in view.STATUS else "UNKNOWN")
 
 
+LONG_HOST = 16  # longer host labels may wrap in a narrow sticky column; shorter ones never break
+
+
 def host_cell(row):
-    return {"t": "host", "v": row["label"], "id": row["anchor"]}
+    return {"t": "host", "v": row["label"], "id": row["anchor"], "long": len(row["label"]) > LONG_HOST}
 
 
 def value(row, key):
@@ -149,6 +156,8 @@ def table(head_cells, groups, caption=None, ctx=None, fold=True):
 
 
 def group(row, cells_rows):
+    if isinstance(row["values"], Seen):
+        row["values"].output.append(cells_rows)
     return {"anchor": row["anchor"], "ok": row["measurement"] == "OK" and row["execution"] != "failed",
             "rows": cells_rows}
 
@@ -277,6 +286,29 @@ def thresholds_caption(ctx, *pairs):
             else "No rule thresholds apply to these values.")
 
 
+def swap_state(row):
+    """("none" | "missing" | "used", used, total). No recorded total is not "no swap": only a total of
+    zero says that the host has no swap space."""
+    used, total = row["values"].get("Swap used MiB"), row["values"].get("Swap total MiB")
+    if total is None or not view._number(total["value"]):
+        return "missing", used, total
+    if total["value"] == 0:
+        return "none", used, total
+    if used is None or not view._number(used["value"]):
+        return "missing", used, total
+    return "used", used, total
+
+
+def swap_cell(row):
+    state, used, total = swap_state(row)
+    if state == "none":
+        mark(row, *[k for k in ("Swap used MiB", "Swap total MiB") if k in row["values"]])
+        return num("No swap configured", "nowrap")
+    if state == "missing":
+        return stack(muted("Not recorded"), sub=f"Total {total['text']}" if total else None)
+    return num(f"{used['text']} of {total['text']}", "nowrap")
+
+
 @dedicated("diagnostyka-rozszerzona.yml")
 def extended_diagnostics(check, ctx):
     rows = [r for r in check["rows"] if measured(r)]
@@ -289,13 +321,12 @@ def extended_diagnostics(check, ctx):
             if k in r["values"]:
                 levels.setdefault(k.split(" ")[0], r["values"][k]["levels"])
         total = r["values"].get("Memory total MiB")
-        swap = (r["values"].get("Swap used MiB"), r["values"].get("Swap total MiB"))
         groups.append(group(r, [[
             host_cell(r), status_cell(r),
             num(r["values"]["CPU busy percent"]["text"] if "CPU busy percent" in r["values"] else "No data"),
             stack(gauge_of(r, "Memory used percent", "Memory used"),
                   sub=f"of {total['text']}" if total else None),
-            num(f"{swap[0]['text']} of {swap[1]['text']}" if all(swap) else "No data", "nowrap"),
+            swap_cell(r),
             {"t": "gauges", "items": [{"name": k[len("Disk percent "):], "gauge": gauge_of(r, k, "Disk " + k[13:])}
                                       for k in disks]} if disks else muted("No data"),
             {"t": "gauges", "items": [{"name": k[len("Inode percent "):], "gauge": gauge_of(r, k, "Inodes " + k[14:])}
@@ -388,6 +419,9 @@ def ssh(check, ctx):
                               ("flag-warn" if k == "x11forwarding" else "flag") if risky else ""))
         groups.append(group(r, [cells]))
     scope = sorted({value(r, "Scope") for r in rows if value(r, "Scope")})
+    for r in rows:
+        if value(r, "Scope"):
+            mark(r, "Scope")  # named once, in the table caption
     caption = "Effective sshd settings. Highlighted values are the ones the rules flag." + (
         " Scope: " + ", ".join(scope) + "." if scope else "")
     hd = head("Host", "Status") + [{"v": k, "num": False, "code": True}
@@ -395,7 +429,30 @@ def ssh(check, ctx):
     return ([table(hd, groups, caption, ctx)] if groups else []) + tail(check)
 
 
-LOCAL = re.compile(r"^(127\.|\[::1\]|::1$|localhost)")
+EXPOSURE = {"any": "All interfaces", "address": "Specific address", "loopback": "Loopback only",
+            "unknown": "Not classified"}
+
+
+def exposure(address):
+    """Where a socket listens: "any" (every interface), "loopback", "address" (one specific address)
+    or "unknown" (not an address this can read). From the bind address alone, as ss reports it."""
+    text_ = (address or "").strip()
+    if text_.startswith("[") and text_.endswith("]"):
+        text_ = text_[1:-1]
+    text_ = text_.split("%", 1)[0]  # a zone or interface suffix (fe80::1%eth0, 127.0.0.53%lo)
+    if text_ in ("*", "0.0.0.0", "::", ""):
+        return "any" if text_ else "unknown"
+    if text_.lower() == "localhost":
+        return "loopback"
+    try:
+        ip = ipaddress.ip_address(text_)
+    except ValueError:
+        return "unknown"
+    mapped = getattr(ip, "ipv4_mapped", None)
+    ip = mapped or ip
+    if ip.is_unspecified:
+        return "any"
+    return "loopback" if ip.is_loopback else "address"
 
 
 def listener(entry):
@@ -410,13 +467,15 @@ def ports(check, ctx):
     groups = []
     for r in (r for r in check["rows"] if measured(r)):
         cells = []
+        if "Listeners" in r["values"]:
+            mark(r, "Listeners")  # each entry is split into protocol, address, port and process
         for i, entry in enumerate(value(r, "Listeners") or []):
             proto, address, port, process = listener(entry)
             cells.append([host_cell(r) if i == 0 else text(""),
                           num(r["values"]["Listening sockets"]["text"] if i == 0 and "Listening sockets" in r["values"]
                               else ""),
                           text(proto), code(address), num(port),
-                          text("Local only" if LOCAL.match(address) else "All interfaces"),
+                          text(EXPOSURE[exposure(address)], "flag-warn" if exposure(address) == "unknown" else ""),
                           code(process or "Unknown")])
         if not cells:
             cells = [[host_cell(r), num(r["values"].get("Listening sockets", {}).get("text", "")), muted("None"),
@@ -471,6 +530,8 @@ def certificates(check, ctx):
                 if days["value"] < 0:
                     cls = "flag"
                 shown = num(f"Expired {-days['value']} d ago" if days["value"] < 0 else days["text"], cls)
+                if days["value"] < 0:
+                    mark(r, k + DAYS)
             cells.append([host_cell(r) if i == 0 else text(""), status_cell(r) if i == 0 else text(""), code(k),
                           shown, text(value(r, k), "flag" if days is None or not view._number(days["value"]) else "")])
         if cells:
@@ -530,6 +591,8 @@ def application(check, ctx):
 def docker(check, ctx):
     parts = []
     for r in (r for r in check["rows"] if measured(r)):
+        if "Container states" in r["values"]:
+            mark(r, "Container states")  # each entry is split into name, state and health
         bad = set(value(r, "Unhealthy or dead containers") or []) | set(value(r, "Expected containers not running")
                                                                          or [])
         rows = []
@@ -552,9 +615,9 @@ def docker(check, ctx):
             block.append({"kind": "kv", "items": [(k, {**v, "cls": ""} if k == "Expected containers" else v)
                                                   for k, v in facts]})
         running, total = value(r, "Running count"), value(r, "Container count")
-        parts.append({"kind": "host", "title": r["label"], "id": r["anchor"], "tag": status_cell(r),
-                      "sub": f"{running} of {total} running" if running is not None and total is not None else "",
-                      "parts": block})
+        parts.append(host_block(r, {"kind": "host", "title": r["label"], "id": r["anchor"], "tag": status_cell(r),
+                                    "sub": f"{running} of {total} running" if running is not None and total is not None
+                                    else "", "parts": block}))
     return parts + tail(check)
 
 
@@ -636,33 +699,88 @@ def maintenance(check, ctx):
                       ("Failed units after", unit_list(mt["failed_after"]))]
             block.append({"kind": "kv", "items": kv(pairs)["items"]})
         mode = (mt or d or {}).get("preview")
-        parts.append({"kind": "host", "title": r["label"], "id": r["anchor"], "tag": status_cell(r),
-                      "sub": "Preview only, nothing changed" if mode else "Changes applied" if mode is False else "",
-                      "parts": block})
+        parts.append(host_block(r, {"kind": "host", "title": r["label"], "id": r["anchor"], "tag": status_cell(r),
+                                    "sub": "Preview only, nothing changed" if mode else "Changes applied"
+                                    if mode is False else "", "parts": block}))
     return parts + missing_part(check)
 
 
 class Seen(dict):
-    """Row values that remember which keys a renderer read, so nothing recorded is silently dropped."""
+    """Row values that record what a dedicated renderer puts on the page for the host.
+
+    ``output`` collects the cells and blocks rendered for the host (``group``
+    and ``host_block`` add them). ``shown_as`` names values a renderer shows
+    in another form (a parsed listener, an expiry in words). Reading a value
+    is not showing it: ``displayed`` checks the rendered text.
+    """
 
     def __init__(self, values):
         super().__init__(values)
-        self.read = set()
+        self.output = []
+        self.shown_as = set()
 
-    def __getitem__(self, key):
-        self.read.add(key)
-        return super().__getitem__(key)
+    def shown(self, *keys):
+        self.shown_as.update(keys)
 
-    def get(self, key, default=None):
-        self.read.add(key)
-        return super().get(key, default)
+
+SKIP_KEYS = frozenset(("t", "cls", "icon", "href", "id", "kind", "anchor", "pct", "ticks", "num", "code"))
+
+
+def rendered_text(obj, out=None):
+    """Every visible string in rendered cells, parts and blocks (not classes, icons or links)."""
+    out = [] if out is None else out
+    if isinstance(obj, str):
+        out.append(obj)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if k not in SKIP_KEYS:
+                rendered_text(v, out)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            rendered_text(v, out)
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        out.append(str(obj))
+    return out
+
+
+def _appears(needle, haystack):
+    """``needle`` as a whole: "0" is not found in "10 GiB", "active" is found in "nginx: active"."""
+    needle = str(needle).strip()
+    if not needle:
+        return True
+    return re.search(r"(?<![\w.])" + re.escape(needle) + r"(?![\w.])", haystack) is not None
+
+
+def displayed(values, key):
+    """True when the value of ``key`` is visible in the host's rendered output (or shown in another form)."""
+    if key in values.shown_as:
+        return True
+    v = dict.__getitem__(values, key)
+    blob = "\n".join(rendered_text(values.output))
+    if isinstance(v["value"], list):
+        return all(_appears(x, blob) for x in v["value"])
+    return _appears(v["text"], blob) or _appears(v["value"], blob)
+
+
+def mark(row, *keys):
+    """The renderer shows these values in another form (see ``Seen.shown``)."""
+    if isinstance(row["values"], Seen):
+        row["values"].shown(*keys)
+
+
+def host_block(row, block):
+    """A per-host block (``kind: host``); its content counts as shown for the host."""
+    if isinstance(row["values"], Seen):
+        row["values"].output.append(block)
+    return block
 
 
 def leftovers(rows, name):
-    """Registered values a dedicated renderer did not show: listed per host, labelled from the registry."""
+    """Registered values a dedicated renderer did not put on the page: listed per host, labelled from the
+    registry, so a value is never dropped because a renderer only read it or does not know it."""
     groups = []
     for r in rows:
-        rest = [k for k in r["values"] if k not in r["values"].read]
+        rest = [k for k in r["values"] if not displayed(r["values"], k)]
         if rest:
             groups.append(group(r, [[{**host_cell(r), "id": None}, kv([(dict.__getitem__(r["values"], k)["label"],
                                                          field_cell({"values": dict(r["values"])}, k))
@@ -712,13 +830,11 @@ def figure(title, sub, head_cells, rows, note_=None, visual=None):
 def stacked_visual(items, legend):
     """``items``: (label, anchor, [(css class, count)]); ``legend``: [(css class, name)]. Same scale for all rows."""
     totals = [sum(n for _, n in parts if view._number(n)) for _, _, parts in items]
-    top = max(totals or [1]) or 1
+    top = max(totals or [0]) or 1
     rows = []
     for (label, anchor, parts), total in zip(items, totals):
-        segs = segments([(c, n) for c, n in parts if view._number(n)])
-        for seg in segs:
-            seg["x"], seg["w"] = round(seg["x"] * total / top, 2), round(seg["w"] * total / top, 2)
-        rows.append({"label": label, "goto": anchor, "segs": segs, "text": str(total)})
+        rows.append({"label": label, "goto": anchor, "segs": segments(parts, 100.0 * total / top),
+                     "text": str(total)})
     return {"kind": "stacked", "rows": rows, "legend": [{"cls": c, "name": n} for c, n in legend]}
 
 
@@ -732,9 +848,9 @@ def resources_extra(model):
         inodes = [(k[14:], r["values"][k]) for k in matching(r, "Inode percent ")]
         top = max(disks, key=lambda d: d[1]["value"], default=None)
         top_inode = max(inodes, key=lambda d: d[1]["value"], default=None)
-        swap_used, swap_total = value(r, "Swap used MiB"), value(r, "Swap total MiB")
-        swap = ("No swap" if not swap_total else view.value_text("percent", 100.0 * swap_used / swap_total)
-                if view._number(swap_used) else "No data")
+        state, used, total = swap_state(r)
+        swap = {"none": "No swap configured", "missing": "Not recorded"}.get(state) or view.value_text(
+            "percent", 100.0 * used["value"] / total["value"])
         mem = r["values"].get("Memory used percent")
         util.append([link(r["label"], r["anchor"]),
                      num(r["values"]["CPU busy percent"]["text"] if "CPU busy percent" in r["values"] else "No data"),
@@ -758,15 +874,20 @@ def security_extra(model):
     if not rows:
         return None
     out, bars = [], []
+    kinds = [("any", "c0"), ("address", "c1"), ("loopback", "c2"), ("unknown", "c3")]
     for _, r in rows:
-        addresses = [listener(e)[1] for e in value(r, "Listeners")]
-        local = sum(1 for a in addresses if LOCAL.match(a))
-        out.append([link(r["label"], r["anchor"]), num(len(addresses) - local), num(local), num(len(addresses))])
-        bars.append((r["label"], r["anchor"], [("c0", len(addresses) - local), ("c2", local)]))
+        found = [exposure(listener(e)[1]) for e in value(r, "Listeners")]
+        counts = {k: found.count(k) for k, _ in kinds}
+        out.append([link(r["label"], r["anchor"])] + [num(counts[k]) for k, _ in kinds] + [num(len(found))])
+        bars.append((r["label"], r["anchor"], [(cls, counts[k]) for k, cls in kinds]))
+    shown = [(k, cls) for k, cls in kinds if k != "unknown" or any(row[4]["v"] != "0" for row in out)]
+    keep = [i for i, (k, _) in enumerate(kinds) if (k, dict(kinds)[k]) in shown]
+    out = [[row[0]] + [row[1 + i] for i in keep] + [row[-1]] for row in out]
     return {"id": "security", "tiles": [], "figures": [figure(
-        "Where do the hosts listen?", "Listening sockets by bind address. The rules do not judge which ports are "
-        "expected.", head("Host", "All interfaces", "Local only", "Total", nums=(1, 2, 3)), out,
-        visual=stacked_visual(bars, [("c0", "All interfaces"), ("c2", "Local only")]))]}
+        "Where do the hosts listen?", "Listening sockets by bind address: every interface, one specific address, "
+        "or loopback only. Each socket is counted once. The rules do not judge which ports are expected.",
+        head("Host", *[EXPOSURE[k] for k, _ in shown], "Total", nums=tuple(range(1, len(shown) + 2))), out,
+        visual=stacked_visual(bars, [(cls, EXPOSURE[k]) for k, cls in shown]))]}
 
 
 def updates_extra(model):
@@ -928,19 +1049,43 @@ def primary_group(model):
 SEV_CLASS = {level: level for level in view.LEVELS}
 STATE_BAR = {"OK": "ok", "WARNING": "warn", "ERROR": "err", "UNKNOWN": "unk", "FAILED": "unk", "NA": "na",
              "NOT_RECORDED": "notrec", "NOT_RUN": "notrun", "SKIPPED": "na", "NOT_ASSESSED": "notrec"}
-GAP = 0.8  # gap between stacked segments, in viewBox units (100 wide)
+GAP = 0.8      # gap between stacked segments, in viewBox units (100 wide)
+MIN_MARK = 0.6  # the narrowest drawn mark: a value above zero never disappears, zero draws nothing
 
 
-def segments(parts):
-    """Stacked bar geometry for an SVG 100 units wide: [(css class, count)] -> rects. Zero counts are dropped."""
-    parts = [(cls, n) for cls, n in parts if n]
-    total = sum(n for _, n in parts)
-    if not total:
+def _widths(counts, usable):
+    """Widths proportional to ``counts`` (all above zero) that add up to ``usable``, none below MIN_MARK.
+
+    A segment raised to MIN_MARK takes its width from the others in proportion,
+    so the row never grows past its length however extreme the proportions.
+    """
+    fixed = set()
+    while True:
+        rest = sum(c for i, c in enumerate(counts) if i not in fixed)
+        free = usable - MIN_MARK * len(fixed)
+        widths = [MIN_MARK if i in fixed else free * c / rest for i, c in enumerate(counts)]
+        small = {i for i, w in enumerate(widths) if i not in fixed and w < MIN_MARK}
+        if not small:
+            return widths
+        fixed |= small
+        if len(fixed) == len(counts):
+            return [usable / len(counts)] * len(counts)
+
+
+def segments(parts, length=100.0):
+    """Stacked bar geometry in an SVG 100 units wide: [(css class, count)] -> rects within ``length``.
+
+    Zero and missing counts draw nothing; the counts are never added to anything
+    but their own row. The row is at least wide enough to show every segment
+    and the gaps between them.
+    """
+    parts = [(cls, n) for cls, n in parts if view._number(n) and n > 0]
+    if not parts:
         return []
-    usable = 100.0 - GAP * (len(parts) - 1)
+    length = min(100.0, max(length, MIN_MARK * len(parts) + GAP * (len(parts) - 1)))
+    widths = _widths([n for _, n in parts], length - GAP * (len(parts) - 1))
     out, x = [], 0.0
-    for cls, n in parts:
-        w = max(usable * n / total, 0.6)
+    for (cls, n), w in zip(parts, widths):
         out.append({"cls": cls, "x": round(x, 2), "w": round(w, 2), "n": n})
         x += w + GAP
     return out
@@ -954,7 +1099,20 @@ def _scale(values, extra=()):
 
 
 def _pos(v, low, high):
-    return round((v - low) * 100.0 / (high - low), 2)
+    """Position on a 0 to 100 axis; values outside the axis are drawn at its end."""
+    return round(max(0.0, min(100.0, (v - low) * 100.0 / (high - low))), 2)
+
+
+def _bar(start, end, value):
+    """(x, width): no mark for zero, at least MIN_MARK for any other value."""
+    if value == 0:
+        return start, 0.0
+    w = round(end - start, 2)
+    if w >= MIN_MARK:
+        return start, w
+    if end >= 100.0:  # a tiny bar at the end of the axis grows backwards, inside the drawing
+        return round(100.0 - MIN_MARK, 2), MIN_MARK
+    return start, MIN_MARK
 
 
 def bar_list(fig):
@@ -976,9 +1134,11 @@ def bar_list(fig):
     out = []
     for r in rows:
         v = r["value"]
+        if not view._number(v):
+            continue  # a missing value is listed under the chart, never drawn
         start, end = sorted((zero, _pos(v, low, high)))
-        out.append({"label": r["label"], "goto": r.get("goto"), "text": r["text"],
-                    "x": start, "w": max(round(end - start, 2), 0.4),
+        x, w = _bar(start, end, v)
+        out.append({"label": r["label"], "goto": r.get("goto"), "text": r["text"], "x": x, "w": w,
                     "cls": SEVERITY_CLASS.get(r.get("severity"), "")})
     return {"rows": out, "ticks": [_pos(b, low, high) for b in bands if low <= b <= high],
             "zero": zero if low < 0 else None}
@@ -988,42 +1148,63 @@ def stacked_list(fig):
     keys = [s.get("level") or s.get("key") or s["name"] for s in fig["series"]]
     words = {"Unreachable": "notrun", "Task failure": "unk"}
     cls = [SEV_CLASS.get(k) or STATE_BAR.get(k) or words.get(k, "c%d" % (i % 4)) for i, k in enumerate(keys)]
-    totals = [sum(s["data"][i] for s in fig["series"]) for i in range(len(fig["categories"]))]
-    top = max(totals or [1]) or 1
+    totals = [sum(s["data"][i] for s in fig["series"] if view._number(s["data"][i]))
+              for i in range(len(fig["categories"]))]
+    top = max(totals or [0]) or 1
     rows = []
     for i, name in enumerate(fig["categories"]):
         parts = [(cls[j], fig["series"][j]["data"][i]) for j in range(len(keys))]
-        segs = segments(parts)
-        scale = totals[i] / top
-        for s in segs:
-            s["x"], s["w"] = round(s["x"] * scale, 2), round(s["w"] * scale, 2)
-        rows.append({"label": name, "segs": segs, "text": str(totals[i]),
+        rows.append({"label": name, "segs": segments(parts, 100.0 * totals[i] / top), "text": str(totals[i]),
                      "goto": (fig.get("anchors") or [None] * len(fig["categories"]))[i]})
     return {"rows": rows, "legend": [{"cls": c, "name": s["name"]} for c, s in zip(cls, fig["series"])]}
 
 
-def _instant(iso):
-    import datetime as dt
-    return dt.datetime.fromisoformat(iso).timestamp()
-
-
 def timeline_list(fig):
-    rows = [r for r in fig["rows"] if r.get("start") and r.get("end")]
+    """Each run's own start, finish, name and duration: nothing is matched up by position."""
+    rows = [(r, view._moment(r.get("start")), view._moment(r.get("end"))) for r in fig["rows"]]
+    rows = [(r, a, b) for r, a, b in rows if a is not None and b is not None and b >= a]
     if not rows:
         return None
-    t0 = min(_instant(r["start"]) for r in rows)
-    t1 = max(_instant(r["end"]) for r in rows)
-    span = (t1 - t0) or 1
+    t0 = min(a for _, a, _ in rows)
+    span = (max(b for _, _, b in rows) - t0).total_seconds() or 1
     out = []
-    for r, table_row in zip(rows, fig["table"]["rows"]):
-        a, b = (_instant(r["start"]) - t0) * 100 / span, (_instant(r["end"]) - t0) * 100 / span
-        out.append({"label": r["name"], "goto": r.get("goto"), "x": round(a, 2), "w": max(round(b - a, 2), 0.4),
-                    "cls": "err" if r.get("rc") else "", "text": table_row[3] + (f", exit code {r['rc']}" if r.get("rc")
-                                                                                  else "")})
+    for r, a, b in rows:
+        start, end = (a - t0).total_seconds() * 100 / span, (b - t0).total_seconds() * 100 / span
+        x, w = _bar(round(start, 2), round(end, 2), (b - a).total_seconds())
+        if w == 0:  # an execution of no measurable length still gets its mark on the axis
+            x, w = (min(x, 100.0 - MIN_MARK), MIN_MARK)
+        rc = r.get("rc")
+        out.append({"label": r["name"], "goto": r.get("goto"), "x": x, "w": w, "cls": "err" if rc else "",
+                    "text": view.duration_between(r["start"], r["end"]) + (f", exit code {rc}" if rc else "")})
     return {"rows": out, "ticks": [], "zero": None}
 
 
+def category_list(fig):
+    """A chart of category values (status, bool, text): how many hosts or items hold each value.
+
+    One row per value, in the declared order, each against all rows with a
+    value; the values exclude each other, so nothing is counted twice. No
+    colour: the value's name is on the row, and no value is ranked as better.
+    """
+    total = sum(c["count"] for c in fig["categories"])
+    if not total:
+        return None
+    what = fig.get("what") or "hosts"
+    out = []
+    for c in fig["categories"]:
+        x, w = _bar(0.0, _pos(c["count"], 0, total), c["count"])
+        out.append({"label": c["label"], "goto": None, "x": x, "w": w, "cls": "",
+                    "text": f"{c['count']} of {total} {what}"})
+    return {"rows": out, "ticks": [], "zero": None}
+
+
+def categorical_figure(fig):
+    return bool(fig.get("categories")) and isinstance(fig["categories"][0], dict)
+
+
 def visual(fig):
+    if categorical_figure(fig):
+        return {"kind": "bars", **(category_list(fig) or {"rows": []})}
     if fig["type"] == "timeline":
         return {"kind": "bars", **(timeline_list(fig) or {"rows": []})}
     if fig["type"] in ("bar", "bullet", "histogram"):

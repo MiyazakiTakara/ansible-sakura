@@ -1243,8 +1243,15 @@ def before_after_figures(m, ba):
     return figs
 
 
+def _timed(run):
+    """A run with a parseable start and finish, the finish not before the start: it can be drawn."""
+    start, end = _moment(run.get("started")), _moment(run.get("finished"))
+    return start is not None and end is not None and end >= start
+
+
 def timeline(m):
-    timed = [r for r in m["runs"] if r.get("started") and r.get("finished")]
+    """Executions on one time axis. A run without a usable start and finish is named, never placed."""
+    timed = [r for r in m["runs"] if _timed(r)]
     if not timed:
         return None
     target = m["report"].get("target") or ""
@@ -1252,7 +1259,7 @@ def timeline(m):
                                                                  r["target"] != target else ""),
              "start": r["started"], "end": r["finished"], "rc": r["rc"], "goto": "run-" + r["run_id"]}
             for r in timed]
-    untimed = [r for r in m["runs"] if not (r.get("started") and r.get("finished"))]
+    untimed = [r for r in m["runs"] if not _timed(r)]
     return {"title": "How long did each execution take?", "type": "timeline", "rows": rows,
             "table": {"head": ["Run", "Started", "Finished", "Duration", "Exit code"],
                       "rows": [[r["name"], when(r["start"])["time"], when(r["end"])["time"],

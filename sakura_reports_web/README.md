@@ -264,6 +264,10 @@ links:
   declared chart drawn as static SVG bars (bar, bullet, histogram, stacked,
   timeline) with its data table one click away; other chart types show the
   table. Hosts missing from a chart are named;
+- a chart of category values (a status, a yes or no, a text field; types
+  `state` and `stacked`) is drawn as one bar per value: how many hosts (or
+  mounts, endpoints) hold it, "3 of 5 hosts", in the declared order and
+  without colour, because no value is ranked as better;
 - Results by check: grouped by area; checks with a high or critical finding,
   an error or a missing measurement open, the others closed with their
   counts in the header. The Before/After block for maintenance with
@@ -303,7 +307,41 @@ Per-check output (`renderers.py`):
 
 Bars and gauges are SVG `<rect>` elements sized by attributes, because the
 CSP allows no inline style. Templates never name a playbook; a test keeps it
-that way.
+that way. Geometry rules:
+
+- zero draws nothing; any other value is at least 0.6 of 100 units wide, so
+  a small share never disappears; a missing value is never drawn as zero;
+- stacked segments always fit their row: a segment raised to the minimum
+  takes its width from the others, and a short row is never scaled into
+  nothing however large the longest row is;
+- a value beyond the axis (above 100 %, below zero) is drawn to the end of
+  the axis, and the exact value is printed next to it;
+- the execution timeline places only runs with a parseable start and
+  finish, the finish not before the start; others are named under it. Each
+  row's label, position and duration come from that run, never matched up
+  by position with another list.
+
+Values in words:
+
+- swap: "No swap configured" only when the recorded total is zero; no
+  recorded total, or a total without a recorded use, is "Not recorded";
+- listening sockets: "All interfaces" (`0.0.0.0`, `::`, `*`), "Specific
+  address" (one address, IPv6 zone suffixes included) or "Loopback only"
+  (`127.0.0.0/8`, `::1`, IPv4-mapped loopback, `localhost`); an address the
+  viewer cannot read is "Not classified". Each socket is counted once.
+
+"Other recorded values" lists what is not on the page for the host, not what
+a dedicated renderer read: a value counts as shown when its text appears as
+a whole in the cells or blocks rendered for that host ("0" is not found in
+"10 GiB"), or when the renderer says it shows the value in another form
+(listeners split into columns, container states, an expired certificate in
+words, the SSH scope in the caption, no swap configured).
+
+On a phone, wide tables keep every column and scroll sideways: the host
+column stays in view, the caption wraps to the screen, an edge shade shows
+that more columns are there, and a line above a table of five or more
+columns says how many there are. Short host names never break; long ones
+wrap.
 
 Tests:
 
@@ -315,8 +353,12 @@ Tests:
   timing; legacy and partial reports; Before/After and package delta;
   hostile strings in every field, checked with an HTML parser; a synthetic
   playbook added only through a registry overlay (declared labels, units,
-  statistics, charts, policy title and findings, with and without a
-  `display` block, and unregistered).
+  statistics, charts including category charts, policy title and findings,
+  with and without a `display` block, and unregistered). Every measured
+  value must appear in its own check block. Geometry (zero, tiny, extreme
+  and out-of-axis values), category charts, swap states, bind address
+  classes, timelines with incomplete or inconsistent times, and "Other
+  recorded values" for values read but not shown have their own tests.
 - `tests_web/browser/report.test.mjs`: all 39 reports load without console
   problems or foreign requests and without dangling links; axe-core in both
   themes at 1440, 768, 390 and 320 px with every group open and no
@@ -324,7 +366,9 @@ Tests:
   fragment links into closed and folded groups); hash changes with
   JavaScript; keyboard order and visible focus; CSP and headers; the
   computed styles of 26 report components compared with the approved
-  prototype in both themes.
+  prototype in both themes; on a 390 px phone in both themes, every wide
+  table keeps the host column in view while scrolled, its caption fits the
+  screen, it has an edge shade and a column hint, and axe-core passes.
 
 ## Local accounts (stage 4)
 

@@ -859,6 +859,50 @@ model; details in `sakura_reports_web/README.md`, "Report view (stage 8)".
   names; matrix links named by host, check and state; 24 px targets in
   charts and 44 px matrix cells on phones.
 
+### Review fixes before merge (PR #53)
+
+1. **HTTP 503 in `test_concurrent_sign_ins_and_requests`.** The cause is in
+   stage 5 code, so the fix is a separate pull request (#54). SQLite deletes
+   `-wal` and `-shm` when the last connection closes. When `check_files`
+   caught one of them in that moment, it saw no link left and refused it as
+   unsafe. #54 also makes every 503 log which part refused (account
+   database, report index or report store) and the step. The cause was found
+   with those logs and a reproduction, not from a passing rerun.
+2. **Category values in charts.** A `stacked` or `state` chart of a status,
+   yes or no, or text field used to fail the whole page (500). It now draws
+   one bar per value, counting the hosts that hold it, in the declared order
+   and without colour.
+3. **Swap.** "No swap configured" only for a recorded total of zero.
+   Nothing recorded is "Not recorded", in the table and in the utilisation
+   figure.
+4. **Bind addresses.** Each socket is counted once, as "All interfaces",
+   "Specific address" or "Loopback only" (IPv6, zone suffixes and
+   IPv4-mapped forms included). An unreadable address is "Not classified".
+5. **Timeline.** Only runs with a parseable start and finish, the finish not
+   before the start, are placed. Each row takes its label and duration from
+   its own run. Other runs are named under the chart, and an unparseable time
+   can no longer fail the page.
+6. **Bar geometry.**
+   - Zero draws nothing; any other value keeps a visible minimum.
+   - Stacked segments always fit their row, and short rows are never scaled
+     into nothing.
+   - Values beyond the axis stop at its end.
+   - Missing values are never drawn.
+7. **"Other recorded values".** A value now counts as shown only when its
+   text is in the cells rendered for that host, or when the renderer declares
+   another form (for example listeners split into columns). Reading a value
+   is no longer enough. The fixture test now looks for every value in its
+   own check block.
+8. **Phone tables.** Every column stays, and wide tables scroll sideways:
+   - the host column is sticky;
+   - the caption wraps to the screen;
+   - edge shades show more columns;
+   - a line above tables of five or more columns gives the column count;
+   - short host names never break.
+9. **Tests and CI.** Regression tests for each item, in `test_report_view.py`
+   and in the browser suite's phone test. #54 adds the 503 tests and a CI
+   step that runs 100 concurrency rounds and 60 s of storage churn.
+
 ### Compared with the approved prototype
 
 The browser suite measures 26 report components (title, metadata, verdict
@@ -878,8 +922,9 @@ equal computed styles. Deliberate differences:
 | Hosts beyond 12 shown in full | Quiet hosts fold behind "Show N more hosts with an OK result" | Long reports stay scannable; anchors still land. |
 | Section highlight on fragment navigation | Highlight on the targeted row or measurement only | Highlighting a whole section hid where the link landed. |
 
-Screenshots: `design/sakura-reports/screenshots/stage-8/` (17 views, 23
-files, both themes, desktop and phone, with and without JavaScript); full
+Screenshots: `design/sakura-reports/screenshots/stage-8/` (18 views, 25
+files, both themes, desktop and phone, with and without JavaScript, and a
+wide table scrolled on a phone); full
 pages of 12 reviewed reports in both themes from the CI job `browser`,
 artifact `viewer-screenshots`.
 

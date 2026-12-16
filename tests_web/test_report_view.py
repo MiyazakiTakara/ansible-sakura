@@ -49,6 +49,17 @@ def text(page):
     return re.sub(r"[ \t\r\n]+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", page)))
 
 
+def check_section(page, anchor):
+    """The markup of one check's result block, up to the next check block."""
+    start = page.index(f'<details class="check" id="{anchor}"')
+    end = page.find('<details class="check"', start + 1)
+    return page[start:end if end > 0 else None]
+
+
+# Values a dedicated renderer shows in another form (Seen.shown): parsed into columns or put into words.
+SHOWN_AS = {"Listeners", "Container states", "Scope"}
+
+
 class FixturePageTests(Published):
     """All 37 review fixtures and the 2 scale reports, through publication, the store and HTTP."""
 
@@ -111,15 +122,19 @@ class FixturePageTests(Published):
                 for section in m["results"]:
                     for c in section["checks"]:
                         self.assertIn(f'id="{c["anchor"]}"', page)
+                        # Each value in its own check block, not merely somewhere on the page.
+                        own = text(check_section(page, c["anchor"]))
                         for row in c["rows"]:
-                            for v in row["values"].values():
+                            for key, v in row["values"].items():
                                 if isinstance(v["value"], list):  # a renderer may split entries into columns
                                     for x in v["value"]:
                                         for part in (p for word in str(x).split()
                                                      for p in re.split(r":(?=\d+$)", word.strip("[]"))):
-                                            self.assertIn(WORDS.get(part, part), body)
+                                            self.assertIn(WORDS.get(part, part), own)
+                                elif key in SHOWN_AS or key.startswith("Swap ") or key.endswith(" days remaining"):
+                                    continue  # in words; RendererTests covers these forms
                                 elif v["text"] and v["value"] is not None:
-                                    self.assertIn(v["text"], body, (c["file"], row["host"], v["label"]))
+                                    self.assertIn(v["text"], own, (c["file"], row["host"], v["label"]))
                 for host in m["hosts"]:
                     self.assertIn(host, body)
                 for run in m["execution"]["runs"]:
@@ -240,6 +255,240 @@ class RendererTests(unittest.TestCase):
         self.assertEqual(renderers.gauge(None, "Memory")["t"], "muted")
 
 
+def row_of(host, values, status="OK"):
+    return {"host": host, "label": host, "anchor": f"m-x--{host}", "status": status, "measurement": status,
+            "execution": "complete", "not_run": False, "records": {}, "unreachable": False, "failed": False,
+            "withheld": False, "ambiguous": False, "note": "",
+            "values": {k: {"value": v, "text": t, "label": k, "kind": kind, "levels": [], "severity": None}
+                       for k, (v, t, kind) in values.items()}}
+
+
+class GeometryTests(unittest.TestCase):
+    """Bars and stacked segments: zero draws nothing, small values stay visible, nothing leaves the drawing."""
+
+    def test_segments_with_extreme_proportions_fit_and_stay_visible(self):
+        for parts in ([("a", 1), ("b", 10**9)], [("a", 1)] * 3 + [("b", 10**6)], [("a", 5)] * 40,
+                      [("a", 0), ("b", 3)], [("a", 0.001), ("b", 1)]):
+            for length in (100.0, 50.0, 0.01):
+                with self.subTest(parts=parts[:2], n=len(parts), length=length):
+                    segs = renderers.segments(parts, length)
+                    drawn = [n for _, n in parts if n > 0]
+                    self.assertEqual(len(segs), len(drawn))
+                    self.assertTrue(all(s["w"] >= renderers.MIN_MARK - 0.01 for s in segs))
+                    self.assertLessEqual(segs[-1]["x"] + segs[-1]["w"], 100.01)
+                    for a, b in zip(segs, segs[1:]):
+                        self.assertGreaterEqual(b["x"], a["x"] + a["w"] - 0.01)  # no overlap
+        self.assertEqual(renderers.segments([("a", 0), ("b", None)]), [])
+
+    def test_proportions_are_kept_when_no_segment_is_tiny(self):
+        segs = renderers.segments([("a", 1), ("b", 3)])
+        self.assertAlmostEqual(segs[1]["w"] / segs[0]["w"], 3.0, places=1)
+
+    def test_shorter_rows_are_shorter_and_never_scaled_into_nothing(self):
+        v = renderers.stacked_visual([("big", None, [("c0", 1000)]), ("small", None, [("c0", 1), ("c2", 1)]),
+                                      ("none", None, [("c0", 0)])], [("c0", "A"), ("c2", "B")])
+        big, small, none = v["rows"]
+        self.assertAlmostEqual(big["segs"][0]["w"], 100.0)
+        self.assertEqual(len(small["segs"]), 2)
+        self.assertTrue(all(s["w"] >= renderers.MIN_MARK for s in small["segs"]))
+        self.assertEqual(none["segs"], [])
+        self.assertEqual(none["text"], "0")
+
+    def bars(self, values, unit=None):
+        rows = [{"label": f"h{i}", "value": v, "text": str(v), "goto": None, "severity": None}
+                for i, v in enumerate(values)]
+        return renderers.bar_list({"type": "bar", "rows": rows, "axis": {"unit": unit} if unit else None})["rows"]
+
+    def test_bars_zero_tiny_negative_and_beyond_the_axis(self):
+        zero, tiny, big = self.bars([0, 0.001, 1000])
+        self.assertEqual(zero["w"], 0.0)
+        self.assertGreaterEqual(tiny["w"], renderers.MIN_MARK)
+        self.assertAlmostEqual(big["x"] + big["w"], 100.0)
+        over, under = self.bars([140, -5], unit="%")
+        self.assertLessEqual(over["x"] + over["w"], 100.0)
+        self.assertGreaterEqual(under["x"], 0.0)
+        neg, pos = self.bars([-50, 50])
+        self.assertAlmostEqual(neg["x"] + neg["w"], pos["x"])  # both start at the zero line
+
+    def test_missing_values_are_not_drawn_as_zero(self):
+        rows = self.bars([None, 5])
+        self.assertEqual([r["label"] for r in rows], ["h1"])
+
+    def test_gauge_shows_any_value_above_zero(self):
+        self.assertGreaterEqual(renderers.gauge(0.1, "Disk")["pct"], renderers.MIN_MARK)
+        self.assertEqual(renderers.gauge(0, "Disk")["pct"], 0)
+        self.assertEqual(renderers.gauge(250, "Disk")["pct"], 100)
+
+
+class CategoryChartTests(unittest.TestCase):
+    def figure(self, counts):
+        return {"type": "stacked", "what": "hosts", "categories": [
+            {"value": v, "label": v.title(), "count": n} for v, n in counts]}
+
+    def test_category_values_are_counted_not_ranked(self):
+        v = renderers.visual(self.figure([("active", 3), ("standby", 1), ("failed", 0)]))
+        self.assertEqual(v["kind"], "bars")
+        self.assertEqual([r["text"] for r in v["rows"]], ["3 of 4 hosts", "1 of 4 hosts", "0 of 4 hosts"])
+        self.assertEqual([r["label"] for r in v["rows"]], ["Active", "Standby", "Failed"])  # declared order kept
+        self.assertEqual(v["rows"][2]["w"], 0.0)
+        self.assertTrue(all(r["cls"] == "" for r in v["rows"]))  # no value is coloured as better or worse
+        self.assertAlmostEqual(v["rows"][0]["w"], 75.0)
+
+    def test_state_charts_use_the_same_counts(self):
+        f = self.figure([("True", 1), ("False", 5)]) | {"type": "state"}
+        self.assertEqual(renderers.visual(f)["rows"][1]["text"], "5 of 6 hosts")
+
+    def test_no_values_draw_nothing(self):
+        self.assertEqual(renderers.visual(self.figure([]) | {"categories": [{"value": "x", "label": "X",
+                                                                              "count": 0}]})["rows"], [])
+
+
+class SwapTests(unittest.TestCase):
+    def cell(self, values):
+        return renderers.swap_cell(row_of("h", values))
+
+    def test_no_measurement_is_not_no_swap(self):
+        self.assertEqual(self.cell({})["parts"][0]["v"], "Not recorded")
+        only_total = self.cell({"Swap total MiB": (2048, "2.00 GiB", "count")})
+        self.assertEqual(only_total["parts"][0]["v"], "Not recorded")
+        self.assertEqual(only_total["sub"], "Total 2.00 GiB")
+
+    def test_a_total_of_zero_is_no_swap_configured(self):
+        cell = self.cell({"Swap used MiB": (0, "0 B", "count"), "Swap total MiB": (0, "0 B", "count")})
+        self.assertEqual(cell["v"], "No swap configured")
+
+    def test_used_of_total(self):
+        cell = self.cell({"Swap used MiB": (96, "96 MiB", "count"), "Swap total MiB": (2048, "2.00 GiB", "count")})
+        self.assertEqual(cell["v"], "96 MiB of 2.00 GiB")
+
+    def test_the_utilisation_figure_keeps_the_difference(self):
+        def model(values):
+            row = row_of("h1", {"CPU busy percent": (5, "5.0%", "percent"), **values})
+            return {"results": [{"checks": [{"file": "diagnostyka-rozszerzona.yml", "rows": [row]}]}]}
+        swap = lambda m: renderers.resources_extra(m)["figures"][0]["rows"][0][3]["v"]  # noqa: E731
+        self.assertEqual(swap(model({})), "Not recorded")
+        self.assertEqual(swap(model({"Swap used MiB": (0, "0 B", "count"),
+                                     "Swap total MiB": (0, "0 B", "count")})), "No swap configured")
+        self.assertEqual(swap(model({"Swap used MiB": (512, "512 MiB", "count"),
+                                     "Swap total MiB": (2048, "2.00 GiB", "count")})), "25.0%")
+
+
+class ListenerTests(unittest.TestCase):
+    def test_bind_addresses(self):
+        cases = {"0.0.0.0": "any", "*": "any", "[::]": "any", "::": "any", "[::ffff:0.0.0.0]": "any",
+                 "127.0.0.1": "loopback", "127.0.0.53%lo": "loopback", "[::1]": "loopback", "::1": "loopback",
+                 "localhost": "loopback", "[::ffff:127.0.0.1]": "loopback", "127.255.0.9": "loopback",
+                 "10.0.0.5": "address", "192.168.1.10": "address", "[fe80::1%eth0]": "address",
+                 "[2001:db8::7]": "address", "203.0.113.9": "address",
+                 "": "unknown", "example.internal": "unknown", "[not-an-ip]": "unknown"}
+        for address, kind in cases.items():
+            with self.subTest(address=address):
+                self.assertEqual(renderers.exposure(address), kind)
+
+    def test_ports_figure_counts_each_socket_once(self):
+        row = row_of("h1", {"Listeners": (["tcp 0.0.0.0:22 sshd", "tcp 10.0.0.5:5432 postgres",
+                                            "tcp 127.0.0.1:6379 redis", "udp [::1]:323 chronyd"], "", "texts")})
+        fig = renderers.security_extra({"results": [{"checks": [{"file": "porty-audyt.yml", "rows": [row]}]}]})
+        f = fig["figures"][0]
+        self.assertEqual([h["v"] for h in f["head"]], ["Host", "All interfaces", "Specific address",
+                                                       "Loopback only", "Total"])
+        self.assertEqual([c["v"] for c in f["rows"][0][1:]], ["1", "1", "2", "4"])
+        self.assertEqual([s["n"] for s in f["visual"]["rows"][0]["segs"]], [1, 1, 2])
+
+    def test_ports_table_names_the_exposure(self):
+        row = row_of("h1", {"Listeners": (["tcp 10.0.0.5:5432 postgres"], "", "texts"),
+                            "Listening sockets": (1, "1", "count")})
+        check = {"file": "porty-audyt.yml", "name": "Ports", "rows": [row], "skipped": [], "withheld": {}}
+        table = renderers.render_check(check, {"assessed": True, "finding_anchors": set()})[0]
+        self.assertEqual(table["rows"][0]["cells"][5]["v"], "Specific address")
+
+
+class TimelineTests(unittest.TestCase):
+    def run_(self, rid, start, end, rc=0):
+        return {"run_id": rid, "file": "diagnostyka.yml", "started": start, "finished": end, "rc": rc}
+
+    def model(self, runs):
+        return {"runs": runs, "report": {"target": ""}}
+
+    def test_runs_without_usable_times_are_named_not_placed(self):
+        runs = [self.run_("run-0001", "2026-12-14T07:00:00+00:00", "2026-12-14T07:00:30+00:00"),
+                self.run_("run-0002", None, "2026-12-14T07:01:00+00:00"),
+                self.run_("run-0003", "2026-12-14T07:02:00+00:00", "not a time"),
+                self.run_("run-0004", "2026-12-14T07:05:00+00:00", "2026-12-14T07:04:00+00:00"),
+                self.run_("run-0005", "2026-12-14T07:02:00", "2026-12-14T07:03:00"),  # no time zone
+                self.run_("run-0006", "2026-12-14T07:01:00+00:00", "2026-12-14T07:03:00+00:00", rc=2)]
+        fig = view.timeline(self.model(runs))
+        self.assertEqual([r["name"].split()[0] for r in fig["rows"]], ["run-0001", "run-0006"])
+        self.assertEqual([n.split()[0] for n in fig["not_drawn"]], ["run-0002", "run-0003", "run-0004", "run-0005"])
+        v = renderers.timeline_list(fig)
+        self.assertEqual([(r["label"].split()[0], r["text"]) for r in v["rows"]],
+                         [("run-0001", "30 s"), ("run-0006", "2 min, exit code 2")])
+        # Each label stays with its own times: run-0006 starts after run-0001 and runs longer.
+        first, second = v["rows"]
+        self.assertEqual(first["x"], 0.0)
+        self.assertGreater(second["x"], first["x"])
+        self.assertAlmostEqual(second["x"] + second["w"], 100.0)
+
+    def test_a_zero_length_run_keeps_a_mark(self):
+        fig = view.timeline(self.model([self.run_("run-0001", "2026-12-14T07:00:00+00:00",
+                                                  "2026-12-14T07:00:00+00:00")]))
+        self.assertGreaterEqual(renderers.timeline_list(fig)["rows"][0]["w"], renderers.MIN_MARK)
+
+    def test_labels_match_the_table_in_every_fixture(self):
+        for path in FIXTURES:
+            m = view.build(publish.project(json.loads(path.read_text()), path.stem, published=True))
+            fig = m["execution"]["timeline"]
+            if not fig:
+                continue
+            with self.subTest(path.stem):
+                v = renderers.timeline_list(fig)
+                self.assertEqual([r["label"] for r in v["rows"]], [row[0] for row in fig["table"]["rows"]])
+                self.assertEqual([r["text"].split(",")[0] for r in v["rows"]], [row[3] for row in fig["table"]["rows"]])
+
+
+class DisplayedValueTests(unittest.TestCase):
+    """Other recorded values: what is not on the page for the host, not merely what a renderer read."""
+
+    def setUp(self):
+        self.addCleanup(renderers.DEDICATED.pop, "demo-read.yml", None)
+
+    def render(self, renderer, values):
+        renderers.DEDICATED["demo-read.yml"] = renderer
+        check = {"file": "demo-read.yml", "name": "Demo", "rows": [row_of("h1", values)], "skipped": [],
+                 "withheld": {}}
+        parts = renderers.render_check(check, {"assessed": True, "finding_anchors": set()})
+        extra = [p for p in parts if (p.get("caption") or "").startswith("Other values recorded")]
+        return [k for p in extra for r in p["rows"] for k, _ in r["cells"][1]["items"]]
+
+    def test_a_value_only_read_is_listed(self):
+        def renderer(check, ctx):
+            r = check["rows"][0]
+            hidden = renderers.value(r, "Hidden")  # read for a decision, never shown
+            return [renderers.table(renderers.head("Host", "Shown"),
+                                    [renderers.group(r, [[renderers.host_cell(r),
+                                                          renderers.text(r["values"]["Shown"]["text"] if hidden
+                                                                         else "")]])])]
+        self.assertEqual(self.render(renderer, {"Shown": ("12", "12", "count"), "Hidden": ("x", "x", "text")}),
+                         ["Hidden"])
+
+    def test_a_shown_value_is_not_repeated(self):
+        def renderer(check, ctx):
+            r = check["rows"][0]
+            return [renderers.table(renderers.head("Host", "Both"), [renderers.group(r, [[
+                renderers.host_cell(r), renderers.stack(renderers.num(r["values"]["A"]["text"]),
+                                                        sub="limit " + r["values"]["B"]["text"])]])])]
+        self.assertEqual(self.render(renderer, {"A": (3, "3", "count"), "B": (10, "10 s", "count")}), [])
+
+    def test_a_number_inside_another_number_does_not_count(self):
+        def renderer(check, ctx):
+            r = check["rows"][0]
+            r["values"].get("Zero")
+            return [renderers.table(renderers.head("Host", "Size"), [renderers.group(r, [[
+                renderers.host_cell(r), renderers.num(r["values"]["Size"]["text"])]])])]
+        self.assertEqual(self.render(renderer, {"Size": (10, "10 GiB", "count"), "Zero": (0, "0", "count")}),
+                         ["Zero"])
+
+
 HOSTILE = '"><script>alert(1)</script><img src=x onerror=alert(2)>&amp;'
 
 
@@ -330,10 +579,16 @@ DEMO_POLICY = rules.Policy("demo_heap", "percent", "higher_is_worse", 80, 90, No
 DEMO_ID = "20261214T070030-0123456789ab"
 
 
-def demo_check(with_display=True):
+def demo_check(with_display=True, categories=False):
+    extra_fields = (("Mode", "text"), ("Leader", "bool")) if categories else ()
+    extra_display = {"Mode": Field("Mode", "status", labels=(("active", "Active"), ("standby", "Standby"))),
+                     "Leader": Field("Leader", "bool")} if categories else {}
+    extra_charts = (Chart("stacked", "Mode", "Which mode is each node in?"),
+                    Chart("state", "Leader", "Which node leads?")) if categories else ()
     return registry.Check(
         "application", "operations",
-        fields=(("Queue depth", "count"), ("Heap used percent", "percent"), ("Heap bytes", "count"), ("Role", "text")),
+        fields=(("Queue depth", "count"), ("Heap used percent", "percent"), ("Heap bytes", "count"),
+                ("Role", "text")) + extra_fields,
         patterns=((r"Volume " + registry.PATH + " percent", "percent"),),
         required_ok=("Queue depth", "Heap used percent"),
         display=display("Demo metrics", {
@@ -342,12 +597,14 @@ def demo_check(with_display=True):
             "Heap bytes": Field("Heap size", "bytes"),
             "Role": Field("Role", "text"),
             r"Volume " + registry.PATH + " percent": Field("Volume {match}", "percent"),
+            **extra_display,
         }, stats=(("Heap used percent", "max"), ("Heap used percent", "above"), ("Queue depth", "sum")),
             charts=(Chart("bullet", "Heap used percent", "Which hosts use the most heap?"),
-                    Chart("bar", "Queue depth", "Which hosts have the longest queues?"))) if with_display else None)
+                    Chart("bar", "Queue depth", "Which hosts have the longest queues?")) + extra_charts)
+        if with_display else None)
 
 
-def demo_report(hosts):
+def demo_report(hosts, categories=False):
     events, names = [], [f"app-{i:02d}" for i in range(hosts)]
     for i, host in enumerate(names):
         if i == 3:
@@ -357,6 +614,8 @@ def demo_report(hosts):
         else:
             metrics = {"Queue depth": i, "Heap used percent": 50 + i, "Heap bytes": 2**30 + i, "Role": "primary",
                        "Volume /data percent": 10 + i}
+            if categories:
+                metrics.update({"Mode": "active" if i < 3 else "standby", "Leader": i == 0})
             if i == 5:
                 metrics["Api token"] = "SyntheticSecret-7f3a"  # unregistered: the whole event is withheld
             events.append({"type": "operations", "host": host, "status": "OK", "metrics": metrics})
@@ -379,7 +638,7 @@ class NewPlaybookPageTests(unittest.TestCase):
         self.addCleanup(registry._checks.pop, DEMO, None)
         self.addCleanup(rules._POLICIES.pop, DEMO_POLICY.name, None)
 
-    def page(self, hosts):
+    def page(self, hosts, categories=False):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         source, out = Path(tmp.name) / "src", Path(tmp.name) / "published"
@@ -387,7 +646,7 @@ class NewPlaybookPageTests(unittest.TestCase):
         out.mkdir(mode=0o750)
         os.chmod(out, 0o750)
         path = source / f"{DEMO_ID}.json"
-        path.write_text(json.dumps(demo_report(hosts)))
+        path.write_text(json.dumps(demo_report(hosts, categories)))
         self.assertEqual(publish.publish_file(path, out), "published")
         self.assertNotIn("SyntheticSecret", (out / path.name).read_text())
         store = ReportStore(out, os.getuid(), os.stat(out).st_gid, strict=False)
@@ -419,6 +678,25 @@ class NewPlaybookPageTests(unittest.TestCase):
         self.assertRegex(page, r"Show \d+ more hosts with an OK result")
         self.assertIn("Heap use above threshold", text(page))  # hosts 30 to 39, from the declared policy
         self.assertIn("Review heap sizing and sustained load on the host.", text(page))
+
+    def test_category_charts_count_values_without_a_template_change(self):
+        registry._checks[DEMO] = demo_check(categories=True)
+        for hosts in (6, 40):
+            with self.subTest(hosts=hosts):
+                page = self.page(hosts, categories=True)
+                body = text(page)
+                measured = hosts - 3  # app-03 recorded nothing, app-04 was unreachable, app-05 was withheld
+                self.assertIn("Which mode is each node in?", body)
+                self.assertIn("Which node leads?", body)
+                self.assertIn(f"3 of {measured} hosts", body)  # Active
+                if hosts > 6:
+                    self.assertIn(f"{measured - 3} of {measured} hosts", body)  # Standby
+                self.assertIn(f"1 of {measured} hosts", body)  # Leader: Yes
+                figure = page.split("Which mode is each node in?", 1)[1].split("</figure>", 1)[0]
+                self.assertIn('class="hbars"', figure)
+                self.assertNotIn("hbar-fill err", figure)
+                self.assertIn("Active", figure)
+                self.assertEqual(fragment_links(page) - ids(page) - {"main"}, set())
 
     def test_without_display_the_generic_table_still_shows_the_fields(self):
         registry._checks[DEMO] = demo_check(with_display=False)

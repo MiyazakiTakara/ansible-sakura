@@ -113,6 +113,7 @@ table.data th, table.data td { text-align: left; padding: 9px var(--s3); border-
 table.data thead th { font-size: var(--t-xs); font-weight: 500; color: var(--ink-2); background: var(--surface-2);
   border-bottom-color: var(--line-strong); white-space: nowrap; }
 table.data tbody tr:last-child > * { border-bottom: 0; }
+.scroll-hint { display: none; }
 
 /* ---------------------------------------------------------------- report list */
 .filters-d > summary { display: none; }
@@ -455,6 +456,22 @@ dl.kv.kv-cols { grid-template-columns: max-content 1fr max-content 1fr; }
   dl.kv, dl.kv.kv-cols { grid-template-columns: 1fr; gap: 0; }
   dl.kv dd { margin-bottom: var(--s2); }
   .quiet-fold > summary, .viz-data > summary { min-height: 44px; }
+  /* Wide tables on a phone: every column stays, the table scrolls sideways. The host stays in view,
+     the caption stays readable, and a shade at an edge shows that more columns are there. */
+  .scroll-hint { display: block; margin: 0 0 var(--s1); font-size: var(--t-xs); color: var(--ink-2); }
+  .table-wrap {
+    background:
+      linear-gradient(to right, var(--surface) 40%, transparent) left center / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--surface) 40%, transparent) right center / 32px 100% no-repeat local,
+      linear-gradient(to right, var(--line-strong), transparent) left center / 12px 100% no-repeat scroll,
+      linear-gradient(to left, var(--line-strong), transparent) right center / 12px 100% no-repeat scroll;
+    background-color: var(--surface);
+  }
+  table.data caption .cap { display: block; position: sticky; left: var(--s3); max-width: calc(100vw - 5.5rem); }
+  table.data:has(tbody th.host) tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--surface);
+    box-shadow: inset -1px 0 0 var(--line); }
+  table.data:has(tbody th.host) thead tr > :first-child { background: var(--surface-2); }
+  table.data th.host.long { white-space: normal; overflow-wrap: anywhere; min-width: 9em; max-width: 40vw; }
   .foot { padding: 0 var(--s4); }
   .foot-inner { padding: var(--s4) 0; }
 }

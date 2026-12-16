@@ -28,7 +28,7 @@
 {%- endmacro %}
 
 {% macro td(c) -%}
-{%- if c.t == "host" -%}<th scope="row" class="host"{% if c.id %} id="{{ c.id }}"{% endif %}>{{ c.v }}</th>
+{%- if c.t == "host" -%}<th scope="row" class="host{% if c.get('long') %} long{% endif %}"{% if c.id %} id="{{ c.id }}"{% endif %}>{{ c.v }}</th>
 {%- else -%}{% set tc = c.cls if c.t in ("text", "code") else "" %}<td{% if tc %} class="{{ tc }}"{% endif %}>{{ cell(c) }}</td>{%- endif -%}
 {%- endmacro %}
 
@@ -36,12 +36,16 @@
 <thead><tr>{% for h in head %}<th scope="col"{% if h.num %} class="num"{% endif %}>{% if h.code %}<code>{{ h.v }}</code>{% else %}{{ h.v }}{% endif %}</th>{% endfor %}</tr></thead>
 {%- endmacro %}
 
+{% macro scroll_hint(columns) -%}
+{%- if columns > 4 %}<p class="scroll-hint" aria-hidden="true">{{ columns }} columns: scroll the table sideways to see them all.</p>{% endif -%}
+{%- endmacro %}
+
 {% macro data_table(p, label) -%}
-<div class="table-wrap" tabindex="0" role="region" aria-label="{{ p.caption or p.get('label') or ('Results: ' ~ label) }}"><table class="data">{% if p.caption %}<caption>{{ p.caption }}</caption>{% endif %}
+{{ scroll_hint(p.head | length) }}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ p.caption or p.get('label') or ('Results: ' ~ label) }}"><table class="data">{% if p.caption %}<caption><span class="cap">{{ p.caption }}</span></caption>{% endif %}
 {{ thead(p.head) }}<tbody>{% for r in p.rows %}<tr>{% for c in r.cells %}{{ td(c) }}{% endfor %}</tr>{% endfor %}</tbody></table></div>
 {%- if p.quiet %}
 <details class="quiet-fold"><summary class="btn btn-quiet btn-s">Show {{ p.quiet_hosts }} more hosts with an OK result</summary>
-<div class="table-wrap" tabindex="0" role="region" aria-label="{{ label }}: hosts with an OK result"><table class="data">{{ thead(p.head) }}<tbody>{% for r in p.quiet %}<tr>{% for c in r.cells %}{{ td(c) }}{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{{ scroll_hint(p.head | length) }}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ label }}: hosts with an OK result"><table class="data">{{ thead(p.head) }}<tbody>{% for r in p.quiet %}<tr>{% for c in r.cells %}{{ td(c) }}{% endfor %}</tr>{% endfor %}</tbody></table></div>
 </details>
 {%- endif %}
 {%- endmacro %}
@@ -59,7 +63,7 @@
 {%- endmacro %}
 
 {% macro simple_table(head, rows, caption=None, label="Data table") -%}
-<div class="table-wrap" tabindex="0" role="region" aria-label="{{ caption or label }}"><table class="data">{% if caption %}<caption>{{ caption }}</caption>{% endif %}
+{{ scroll_hint(head | length) }}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ caption or label }}"><table class="data">{% if caption %}<caption><span class="cap">{{ caption }}</span></caption>{% endif %}
 <thead><tr>{% for h in head %}<th scope="col"{% if h is mapping and h.num %} class="num"{% endif %}>{{ h.v if h is mapping else h }}</th>{% endfor %}</tr></thead>
 <tbody>{% for r in rows %}<tr>{% for c in r %}{% if c is mapping %}{{ td(c) }}{% else %}<td{% if c is number %} class="num"{% endif %}>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody></table></div>
 {%- endmacro %}
@@ -96,7 +100,7 @@
   {%- else %}{{ simple_table(f.head, f.rows, label=f.title) }}{% endif %}
   {%- if f.get("missing") %}<p class="chart-note">Not drawn: {% for x in f.get("missing") %}{{ x.label }}{% if x.state %} ({{ STATE_WORD.get(x.state, x.state) | lower }}){% endif %}{{ ", " if not loop.last else "." }}{% endfor %} A missing value is listed, never drawn as zero.</p>{% endif %}
   {%- if f.get("excluded") %}<p class="chart-note">Not drawn, recorded in another unit: {{ f.get("excluded") | map(attribute="label") | join(", ") }}.</p>{% endif %}
-  {%- if f.get("not_drawn") %}<p class="chart-note">Not drawn: {{ f.get("not_drawn") | join(", ") }}. No recorded start or finish time.</p>{% endif %}
+  {%- if f.get("not_drawn") %}<p class="chart-note">Not drawn: {{ f.get("not_drawn") | join(", ") }}. No usable start and finish time recorded.</p>{% endif %}
   {%- if f.get("note") %}<p class="chart-note">{{ f.get("note") }}</p>{% endif %}
 </figure>
 {%- endmacro %}

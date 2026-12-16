@@ -114,6 +114,54 @@ describe("report page", () => {
     await context.close();
   });
 
+  test("phone: wide tables keep every column, the host in view and a readable caption", async () => {
+    for (const scheme of ["light", "dark"]) {
+      const { context, page } = await session(server, { colorScheme: scheme, viewport: { width: 390, height: 844 } });
+      for (const rid of [COMPREHENSIVE, SCALE_COMPREHENSIVE]) {
+        await page.goto(`${server.url}/reports/${rid}`);
+        await openAll(page);
+        const report = await page.evaluate(() => {
+          const out = [];
+          for (const wrap of document.querySelectorAll(".check-body .table-wrap")) {
+            const table = wrap.querySelector("table.data");
+            const host = table.querySelector("tbody th.host");
+            const columns = table.querySelectorAll("thead th").length;
+            if (!host || wrap.scrollWidth <= wrap.clientWidth + 1) continue;
+            const before = host.getBoundingClientRect().left;
+            wrap.scrollLeft = wrap.scrollWidth;
+            const after = host.getBoundingClientRect().left;
+            const cap = table.querySelector("caption .cap");
+            const hint = wrap.previousElementSibling;
+            out.push({
+              columns, cells: table.querySelectorAll("thead th").length,
+              hostStays: Math.abs(after - before) < 1 && after >= wrap.getBoundingClientRect().left - 1,
+              hostVisible: host.getBoundingClientRect().width > 20,
+              capFits: !cap || cap.getBoundingClientRect().right <= window.innerWidth,
+              hint: hint?.classList.contains("scroll-hint") ? getComputedStyle(hint).display !== "none" && hint.textContent : "",
+              shade: getComputedStyle(wrap).backgroundImage.includes("gradient"),
+            });
+            wrap.scrollLeft = 0;
+          }
+          return out;
+        });
+        assert.ok(report.length > 0, `${rid}: a wide table to check`);
+        for (const t of report) {
+          assert.equal(t.hostStays && t.hostVisible, true, `${scheme} ${rid}: the host column stays in view`);
+          assert.equal(t.capFits, true, `${scheme} ${rid}: the caption fits the screen`);
+          assert.equal(t.shade, true, `${scheme} ${rid}: an edge shade shows more columns`);
+          if (t.columns > 4) assert.match(t.hint, new RegExp(`^${t.columns} columns`), `${scheme} ${rid}: hint`);
+        }
+        assert.ok(await overflow(page) <= 1, `${scheme} ${rid}: no page overflow`);
+      }
+      await axe(page, `phone tables, ${scheme}`);
+      await context.close();
+    }
+    const wide = await session(server);
+    await wide.page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
+    assert.equal(await wide.page.locator(".scroll-hint").first().isVisible(), false, "no hint on a wide screen");
+    await wide.context.close();
+  });
+
   test("keyboard: skip link, section links, disclosures and visible focus", async () => {
     const { context, page } = await session(server);
     await page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
