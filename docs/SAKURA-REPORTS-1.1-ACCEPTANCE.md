@@ -27,7 +27,7 @@ DNS or reverse proxy was configured.
 | Gate | Result |
 |---|---|
 | Controller suite (`tests/`) | 515 tests, OK |
-| Viewer suite (`tests_web/`), Python 3.14 and 3.12 | 480 tests, OK (15 skipped here because they need Ansible, a live Keycloak or the CI branch guard; they run in the acceptance and Keycloak runs below) |
+| Viewer suite (`tests_web/`), Python 3.14 and 3.12 | 482 tests, OK (15 skipped here because they need Ansible, a live Keycloak or the CI branch guard; they run in the acceptance and Keycloak runs below) |
 | Extensibility acceptance (stage 9a, real Ansible run) | 44 tests, OK |
 | Concurrency (100 rounds, 60 s storage churn) | OK |
 | Browser (Chromium, Firefox, WebKit; axe-core) | 74 of 74 |
