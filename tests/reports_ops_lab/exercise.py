@@ -45,7 +45,8 @@ def sh(*cmd, user=None, cwd="/", ok=True, env=None, timeout=1800):
     if user:
         base["HOME"] = pwd.getpwnam(user).pw_dir
         base["PATH"] = f"/opt/sakura-lab-ansible/bin:{base['HOME']}/.local/bin:" + SAFE
-        cmd = ("runuser", "-u", user, "--", *cmd)
+        # runuser's PAM session may set its own umask (pam_umask): set the server's usual one inside.
+        cmd = ("runuser", "-u", user, "--", "/bin/sh", "-c", 'umask 022 && exec "$@"', "sh", *cmd)
     base.update(env or {})
     result = subprocess.run(cmd, cwd=cwd, env=base, capture_output=True, text=True, timeout=timeout)
     if ok is not None and (result.returncode == 0) != ok:
@@ -371,6 +372,7 @@ def main():
     parser.add_argument("--lab", required=True)
     args = parser.parse_args()
     check(os.geteuid() == 0, "run as root")
+    os.umask(0o022)  # inherited by every command, as on a server
     lab = Lab(args)
     try:
         run(lab)

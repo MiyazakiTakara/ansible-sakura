@@ -16,6 +16,9 @@ if ! { [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-h
     echo 'Only a disposable GitHub-hosted runner or lab container is supported.' >&2
     exit 1
 fi
+# A server's usual umask. With a group-writable umask install.sh's directories are group-writable
+# and the controller (rightly) refuses them, as it did on the CI runner.
+umask 022
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 base=${1:-origin/main}
 sudo=""
@@ -49,12 +52,13 @@ git init --quiet --bare "$lab/origin.git"
 rgit push --quiet "$lab/origin.git" "$base_rev:refs/heads/main" "$head:refs/heads/lab-head"
 $sudo cp -a "$lab/origin.git" "/home/$ctl/origin.git"
 $sudo chown -R "$ctl:$ctl" "/home/$ctl/origin.git"
-as_ctl() { $sudo runuser -u "$ctl" -- env -i HOME="/home/$ctl" LANG=C.UTF-8 \
-    PATH="/opt/sakura-lab-ansible/bin:/home/$ctl/.local/bin:/usr/bin:/bin" "$@"; }
+# runuser's PAM session may set its own umask (pam_umask): set it again inside.
+as_ctl() { $sudo runuser -u "$ctl" -- /usr/bin/env -i HOME="/home/$ctl" LANG=C.UTF-8 \
+    PATH="/opt/sakura-lab-ansible/bin:/home/$ctl/.local/bin:/usr/bin:/bin" /bin/sh -c 'umask 022 && exec "$@"' sh "$@"; }
 as_ctl git clone --quiet --branch main "/home/$ctl/origin.git" "/home/$ctl/ansible-sakura"
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.name "Sakura lab"
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.email "lab@example.invalid"
 as_ctl bash -c "cd /home/$ctl/ansible-sakura && bash install.sh /home/$ctl/ansible-lab" >/dev/null
 echo "PASS: Sakura Ansible $(rgit rev-parse --short "$base_rev") installed for $ctl"
-$sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 python3 -s "$repo/tests/reports_ops_lab/exercise.py" \
+$sudo bash -c 'umask 022 && exec "$@"' umask env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 python3 -s "$repo/tests/reports_ops_lab/exercise.py" \
     --controller "$ctl" --head "$head" --lab "$lab"
