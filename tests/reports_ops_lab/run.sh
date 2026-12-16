@@ -58,7 +58,8 @@ as_ctl() { $sudo runuser -u "$ctl" -- /usr/bin/env -i HOME="/home/$ctl" LANG=C.U
 as_ctl git clone --quiet --branch main "/home/$ctl/origin.git" "/home/$ctl/ansible-sakura"
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.name "Sakura lab"
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.email "lab@example.invalid"
-as_ctl bash -c "cd /home/$ctl/ansible-sakura && bash install.sh /home/$ctl/ansible-lab" >/dev/null
+$sudo stat -c 'before install: %A %n' "/home/$ctl/ansible-lab" 2>&1 || true
+as_ctl bash -c "cd /home/$ctl/ansible-sakura && bash -x install.sh /home/$ctl/ansible-lab" 2>&1 | grep -E 'umask|mkdir|chmod' || true
 # The controller refuses a working directory that is group- or world-writable: show what we have.
 $sudo stat -c '%A %U:%G %n' "/home/$ctl" "/home/$ctl/ansible-lab"
 echo "umask as $ctl: $(as_ctl sh -c umask)"
