@@ -864,6 +864,29 @@ def configured_directory(store):
     return directory
 
 
+def is_published(store, report_id):
+    """True when ``<report_id>.json`` is in the configured publication directory (stage 10).
+
+    write() creates the final name with link() only after the whole projection is written
+    and synced, so the name exists only for a complete publication. Never raises: a missing
+    configuration, an unsafe directory or any error means "not published".
+    """
+    if not _valid_id(report_id):
+        return False
+    try:
+        directory = configured_directory(store)
+        if directory is None:
+            return False
+        fd = _open_directory(directory)
+        try:
+            info = os.stat(report_id + ".json", dir_fd=fd, follow_symlinks=False)
+        finally:
+            os.close(fd)
+        return stat.S_ISREG(info.st_mode) and info.st_size > 0
+    except Exception:  # noqa: BLE001 - only ever decides whether a link is added
+        return False
+
+
 # Refusals worth retrying later: the destination, not the report, was the problem.
 TRANSIENT = frozenset(("unsafe_directory", "io_error", "internal_error", "invalid_config"))
 MAX_PENDING = 200

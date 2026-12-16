@@ -111,6 +111,71 @@ def smtp_lab(store, lab):
         controller.stop()
 
 
+def smtp_link_lab(store, lab):
+    """Stage 10 over real STARTTLS SMTP: the report link is the only difference, and never stops mail."""
+    import json
+    import sakura_report_link as report_link
+    import sakura_report_publish as publish
+    cert, key = lab / "smtp.crt", lab / "smtp.key"
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    sink = Sink()
+    cfg = store.config()
+    published = lab / "published"
+    published.mkdir(mode=0o750)
+    os.chmod(published, 0o750)
+    controller = Controller(sink, hostname="127.0.0.1", port=cfg["smtp_port"], tls_context=tls,
+                            require_starttls=True, auth_required=True, auth_require_tls=True,
+                            authenticator=lambda *a: AuthResult(success=True))
+    before = len(store.reports())
+    controller.start()
+    try:
+        with patch.dict(os.environ, {"SSL_CERT_FILE": str(cert)}):
+            def private(name, value):
+                path = store.base / name
+                path.write_text(json.dumps(value))
+                os.chmod(path, 0o600)
+
+            private(publish.CONFIG_NAME, {"version": 1, "directory": str(published)})
+            when = core.now()
+            saved = store.save_report({"title": "Lab link", "target": "lab-node", "started": when, "finished": when,
+                                       "status": "OK", "runs": [], "delivery": {"status": "Nie wysłano"}}, cfg)
+            check(saved["delivery"]["status"] == "Wysłano", "Integration off: message not sent")
+            path = store.history / (saved["report_id"] + ".json")
+            private(report_link.CONFIG_NAME, {"version": 1, "base_url": "https://reports.example.invalid"})
+            check(store.resend(path) == "Wysłano", "Integration on: resend not sent")
+            os.chmod(published, 0o777)  # unsafe: publication of the next report fails
+            failed = store.save_report({"title": "Lab link", "target": "lab-node", "started": when, "finished": when,
+                                        "status": "OK", "runs": [], "delivery": {"status": "Nie wysłano"}}, cfg)
+            os.chmod(published, 0o750)
+            check(failed["delivery"]["status"] == "Wysłano", "Failed publication stopped the message")
+        check(len(sink.messages) == 3, "Expected exactly three accepted SMTP messages")
+        parts = []
+        for _, _, body in sink.messages:
+            message = email.message_from_bytes(body, policy=email.policy.default)
+            parts.append((message["Subject"], message.get_body(("plain",)).get_content(),
+                          message.get_body(("html",)).get_content()))
+        url = "https://reports.example.invalid/reports/" + saved["report_id"]
+        off, on, unpublished = parts
+        check(off[0] == on[0] == unpublished[0], "Subject changed")
+        lines = on[1].splitlines()
+        check(lines.count("View full report: " + url) == 1, "Plain text link missing")
+        lines.remove("View full report: " + url)
+        check(lines == off[1].splitlines(), "Plain text differs beyond the link")
+        snippet = ('<p style="margin:0 0 8px"><a href="' + url + '" style="color:#8b3457;font-weight:bold">'
+                   'View full report</a></p>')
+        check(on[2].count(snippet) == 1 and on[2].replace(snippet, "", 1).splitlines() == off[2].splitlines(),
+              "HTML differs beyond the link")
+        check("View full report" not in off[1] + off[2] + unpublished[1] + unpublished[2],
+              "Link without the integration or without publication")
+        check(len(store.reports()) == before + 2, "A resend created a report")
+        print("PASS: verified the report link over STARTTLS SMTP: only difference, absent when unpublished")
+    finally:
+        controller.stop()
+        for name in (publish.CONFIG_NAME, report_link.CONFIG_NAME):
+            (store.base / name).unlink(missing_ok=True)
+
+
 def main():
     lab = Path(os.environ["SAKURA_LAB"])
     root = lab / "work"
@@ -228,6 +293,7 @@ def main():
     check(not api.load()[2], "Removed alias still in inventory")
     print("PASS: rename, failed password rollback and inventory removal retaining encrypted host_vars")
     smtp_lab(store, lab)
+    smtp_link_lab(store, lab)
 
 
 if __name__ == "__main__":

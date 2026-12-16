@@ -540,6 +540,25 @@ existing playbooks, are allowed and only listed. The integration part runs
 the console's own path (`run_manual`, `Store.run_one`, `Store.save_report`)
 in a temporary working directory.
 
+## Links from report e-mail (stage 10)
+
+With the controller's opt-in `report-link.json` (`docs/REPORTING-V2.md`,
+RF-09), report e-mail carries `https://<viewer>/reports/<report_id>`. The
+viewer needs no change for this:
+
+- Without a session, `/reports/<id>` answers 303 to
+  `/login?next=/reports/<id>`. It answers the same way for an ID that does
+  not exist, so the link reveals nothing.
+- Local sign-in and Keycloak (`/auth/oidc/start?next=...`, kept with the
+  one-time `state`) both return to that report. `safe_next` accepts only
+  `/reports` and `/reports/<valid id>`. A query string is dropped, and any
+  other target falls back to `/reports`.
+
+`tests_web/test_email_link.py` opens the controller's own links for every
+reference report (current, historical, failed and partial) through both
+sign-in methods. `test_keycloak_live.py` does the same against a real
+Keycloak.
+
 ## Local accounts (stage 4)
 
 Accounts live in `<data_dir>/accounts.sqlite3` and are managed only with the
