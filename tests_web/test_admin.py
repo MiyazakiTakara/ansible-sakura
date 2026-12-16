@@ -8,6 +8,8 @@ settings validation, and that a backup holds no session, token or readable secre
 import ast
 import grp
 import io
+import re
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -236,6 +238,22 @@ class BackupTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def test_a_damaged_database_is_named_and_never_half_backed_up(self):
+        """Stage 12 audit: a damaged database stops a backup with a way out, and leaves no partial backup."""
+        damaged = Path(self.tmp.name) / "damaged"
+        damaged.mkdir()
+        (damaged / "accounts.sqlite3").write_bytes(b"not a database" * 200)
+        with mock.patch.object(admin, "L", admin.Layout(self.tmp.name)) as layout:
+            layout.data = damaged
+            with self.assertRaisesRegex(admin.DamagedDatabase, "restore a backup.*--no-backup"):
+                admin.create_backup()
+            self.assertEqual(admin.backup_ids(), [])
+            self.assertEqual([p.name for p in self.layout.backups.iterdir()], [])
+            ident = admin.create_backup(with_database=False)
+        manifest = admin.verify_backup(ident)
+        self.assertNotIn("accounts.sqlite3.enc", manifest["files"])
+        self.assertIsNone(manifest["db_schema"])
+
     def test_backup_is_encrypted_and_holds_no_session_or_token(self):
         ident = admin.create_backup()
         folder = self.layout.backups / ident
@@ -282,6 +300,13 @@ class BackupTests(unittest.TestCase):
             for _ in range(13):
                 idents.append(admin.create_backup())
         self.assertEqual(admin.backup_ids(), sorted(idents, reverse=True)[:admin.KEEP_BACKUPS])
+
+    def test_a_backup_made_in_the_same_second_as_others_is_never_the_one_pruned(self):
+        with mock.patch.object(admin, "now_stamp", return_value="20261216T000000"):
+            for _ in range(admin.KEEP_BACKUPS * 2):
+                newest = admin.create_backup()
+                self.assertIn(newest, admin.backup_ids())
+                self.assertLessEqual(len(admin.backup_ids()), admin.KEEP_BACKUPS)
 
 
 class CommandLineTests(unittest.TestCase):
@@ -338,7 +363,8 @@ class LockAndUndoTests(unittest.TestCase):
             pass  # released
 
     def test_locked_commands(self):
-        self.assertEqual(admin.LOCKED, {"install", "update", "rollback", "restore", "disable", "uninstall", "start"})
+        self.assertEqual(admin.LOCKED, {"install", "update", "rollback", "restore", "disable", "uninstall", "start",
+                                        "email-link"})
         calls = []
         with mock.patch.object(admin, "need_root"), \
                 mock.patch.object(admin, "admin_lock", side_effect=lambda: calls.append("lock") or
@@ -581,3 +607,127 @@ class PublicationSwitchTests(unittest.TestCase):
             with self.assertRaises(admin.Failure):
                 admin.start(None)
         self.assertNotIn("sakura", [c[0] for c in self.calls])
+
+
+class RestoreTransactionTests(unittest.TestCase):
+    """Stage 12 audit: restore is undone when the service does not come back, and recovers a damaged database."""
+
+    def setUp(self):
+        BackupTests.setUp(self)
+        self.layout.config.write_text(admin.render_config(settings()))  # now with this layout's data directory
+        release = self.layout.releases / "aaaaaaaaaaaa-20261201T000000"
+        release.mkdir(parents=True)
+        admin.link(Path("releases") / release.name, self.layout.current)
+        self.ident = admin.create_backup()
+        self.events = []
+        patches = [mock.patch.object(admin, "need_root"),
+                   mock.patch.object(admin, "load_settings", return_value=settings()),
+                   mock.patch.object(admin, "restored_settings_problems", return_value=[]),
+                   mock.patch.object(admin, "uid", return_value=os.getuid()),
+                   mock.patch.object(admin, "gid", return_value=os.getgid()),
+                   mock.patch.object(admin, "check_release", side_effect=self.check),
+                   mock.patch.object(admin, "systemctl", side_effect=lambda *a, **k: self.events.append(a)),
+                   mock.patch("sys.stdout", new=io.StringIO())]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.db = self.layout.data / "accounts.sqlite3"
+
+    def check(self, release, config):
+        text = Path(config).read_text()
+        data = re.search(r'data_dir = "([^"]+)"', text).group(1)
+        self.events.append(("checked with", data))
+        with closing(sqlite3.connect(Path(data) / "accounts.sqlite3")) as db:
+            db.execute("SELECT count(*) FROM users").fetchone()
+        return True, "ready"
+
+    def users(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            return [row[0] for row in db.execute("SELECT name FROM users ORDER BY name")]
+
+    def test_the_backup_is_checked_with_its_own_database(self):
+        with mock.patch.object(admin, "healthy", return_value=True):
+            admin.restore(mock.Mock(backup_id=self.ident, confirm="RESTORE"))
+        checked = [e[1] for e in self.events if e[0] == "checked with"]
+        self.assertEqual(len(checked), 1)
+        self.assertNotEqual(checked[0], str(self.layout.data))
+        self.assertFalse(Path(checked[0]).exists())
+
+    def test_a_restore_whose_service_does_not_come_back_is_undone(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("INSERT INTO users VALUES ('bob', 'x')")
+            db.commit()
+        config = self.layout.config.read_bytes()
+        with mock.patch.object(admin, "healthy", side_effect=[False, True]):
+            with self.assertRaisesRegex(admin.Failure, "restore failed and was undone; the service runs as before"):
+                admin.restore(mock.Mock(backup_id=self.ident, confirm="RESTORE"))
+        self.assertEqual(self.users(), ["alice", "bob"])
+        self.assertEqual(self.layout.config.read_bytes(), config)
+        self.assertEqual(sorted(p.name for p in self.layout.data.iterdir() if p.name.startswith(".")), [])
+        self.assertEqual(self.events[-1], ("start", admin.UNIT))
+
+    def test_a_damaged_database_is_replaced_and_kept_aside(self):
+        for extra in ("-wal", "-shm"):
+            Path(str(self.db) + extra).unlink(missing_ok=True)
+        self.db.write_bytes(b"not a database" * 200)
+        with mock.patch.object(admin, "healthy", return_value=True):
+            admin.restore(mock.Mock(backup_id=self.ident, confirm="RESTORE"))
+        self.assertEqual(self.users(), ["alice"])
+        kept = list(self.layout.data.glob("accounts.sqlite3.damaged-*"))
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0].read_bytes(), b"not a database" * 200)
+        self.assertEqual(kept[0].stat().st_mode & 0o777, 0o600)
+        # Two backups made in the same second have no reliable order, so find it by its reason.
+        made = [admin.verify_backup(i) for i in admin.backup_ids() if i != self.ident]
+        self.assertEqual([(m["reason"], "accounts.sqlite3.enc" in m["files"]) for m in made],
+                         [("before restore", False)])
+
+
+class EmailLinkTests(unittest.TestCase):
+    """Stage 12: the e-mail link alone can be withdrawn, and 'start' keeps that choice."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.layout = admin.Layout(self.tmp.name)
+        self.layout.install.parent.mkdir(parents=True)
+        self.layout.install.write_text(json.dumps({**settings(email_link=True), "version": 1}))
+        self.calls, self.origin = [], "https://reports.example.org"
+
+        def controller(s, *argv, **k):
+            self.calls.append(argv)
+            if argv[:2] == ("publication", "link"):
+                self.origin = argv[3] if argv[2] == "on" else None
+
+        patches = [mock.patch.object(admin, "L", self.layout), mock.patch.object(admin, "need_root"),
+                   mock.patch.object(admin, "write_file", side_effect=lambda p, d, m, *a: Path(p).write_text(d)),
+                   mock.patch.object(admin, "controller_command", side_effect=controller),
+                   mock.patch.object(admin, "publication_state",
+                                     side_effect=lambda s: ("/var/lib/sakura-reports-publication", self.origin)),
+                   mock.patch.object(admin, "systemctl"), mock.patch("sys.stdout", new=io.StringIO())]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def recorded(self):
+        return json.loads(self.layout.install.read_text())["email_link"]
+
+    def test_off_is_kept_by_start_and_on_needs_a_healthy_viewer(self):
+        admin.email_link(mock.Mock(action="off"))
+        self.assertEqual((self.calls, self.origin, self.recorded()), ([("publication", "link", "off")], None, False))
+        self.assertEqual(admin.email_link(mock.Mock(action="status")), 0)
+        self.calls.clear()
+        with mock.patch.object(admin, "healthy", return_value=True):
+            admin.start(None)
+        self.assertEqual((self.calls, self.origin), ([], None))
+        with mock.patch.object(admin, "healthy", return_value=False):
+            with self.assertRaisesRegex(admin.Failure, "would lead nowhere"):
+                admin.email_link(mock.Mock(action="on"))
+        self.assertFalse(self.recorded())
+        with mock.patch.object(admin, "healthy", return_value=True):
+            admin.email_link(mock.Mock(action="on"))
+        self.assertEqual((self.origin, self.recorded()), ("https://reports.example.org", True))
+
+    def test_status_reports_a_mismatch(self):
+        self.origin = None
+        self.assertEqual(admin.email_link(mock.Mock(action="status")), 1)

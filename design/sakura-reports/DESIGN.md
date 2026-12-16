@@ -481,7 +481,7 @@ respected, print stylesheet hides chrome.
 
 ## 9. Decisions and their state
 
-State after the second visual review (iteration 2):
+State after the second visual review (iteration 2), with D5 and D7 updated at Release Candidate acceptance (2026-12-16):
 
 | # | Decision | State |
 |---|---|---|
@@ -489,9 +489,9 @@ State after the second visual review (iteration 2):
 | D2 | Visual direction: Sakura plum accent, mauve-grey neutrals, IBM Plex, flat panels | Accepted |
 | D3 | Separate "Report status", "Highest finding" and "Coverage" in the verdict band | Accepted |
 | D4 | Group findings by rule and severity, link each to its measurement | Accepted |
-| D5 | One shared engine, Apache ECharts 6.1.0, reduced local SVG build (213 KB gzip); inline meters stay CSS | Accepted on condition of the dependency check. Check done in iteration 3 (`tools/echarts/README.md`): echarts 6.1.0 Apache-2.0, zrender 6.1.0 BSD-3-Clause, tslib 2.3.0 0BSD; `npm audit` 0; no open advisory for these versions; build reproducible byte for byte; licences shipped with the bundle. Awaiting confirmation |
+| D5 | One shared engine, Apache ECharts 6.1.0, reduced local SVG build (213 KB gzip); inline meters stay CSS | Accepted on condition of the dependency check. Check done in iteration 3 (`tools/echarts/README.md`): echarts 6.1.0 Apache-2.0, zrender 6.1.0 BSD-3-Clause, tslib 2.3.0 0BSD; `npm audit` 0; no open advisory for these versions; build reproducible byte for byte; licences shipped with the bundle. Accepted by the owner (Release Candidate acceptance, 2026-12-16) |
 | D6 | Check display names (`core.js`) and finding titles (`S.RULES`) | Accepted |
-| D7 | Add `assessment.thresholds` (additive, rules v4) instead of a UI-side table | Open: technical analysis is the first stage of `IMPLEMENTATION-PLAN.md` |
+| D7 | Thresholds and direction come from the saved assessment, not a UI-side table | Accepted: [ADR 0001](../../docs/adr/0001-d7-threshold-policies.md) (named threshold policies, rules v4, historical assessments kept as saved and never recalculated), accepted 2026-12-14; confirmed by the owner at Release Candidate acceptance, 2026-12-16 |
 | D8 | List page size: 25 in production (15 in the prototype to show paging) | Accepted |
 | D9 | Production renders server-side (Jinja2) with progressive JS only for filters and disclosure; the prototype's client rendering is for review only | Accepted |
 | D10 | Real paths `/reports/<id>`; the prototype uses `#/reports/<id>` only to run from files | Accepted |
