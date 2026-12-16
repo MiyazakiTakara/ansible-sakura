@@ -8,6 +8,7 @@ backup and restore without sessions, disable, uninstall, purge, and a full resto
 fresh installation.
 """
 import argparse
+import grp
 import http.client
 import json
 import os
@@ -467,11 +468,11 @@ def run(lab):
     check(lab.reports("user", "list").stdout == users, "a refused restore changed the accounts")
     unusable = lab.tamper(ident, database_sql="CREATE TABLE lab_unexpected (x);")
     result = lab.reports("restore", unusable, "--confirm", "RESTORE", ok=False)
-    check("restore failed and was undone; the service runs as before" in result.stderr, result.stdout + result.stderr)
+    check("the viewer refuses the backup, nothing was changed" in result.stderr, result.stdout + result.stderr)
     check(lab.reports("user", "list").stdout == users, "a failed restore changed the accounts")
     check(Path("/etc/sakura-reports/config.toml").read_text() == config_now, "a failed restore changed the config")
     check(lab.sign_in("alice")[0] == 303, "sign-in after the failed restore")
-    step("restore: a mismatched backup is refused untouched; a restore the viewer rejects is undone")
+    step("restore: a mismatched backup, and one whose database the viewer rejects, are refused untouched")
 
     # 10. Disable: the controller keeps working, nothing is lost.
     settings_before = {p.name: p.read_bytes() for p in (lab.root / ".sakura-automation").glob("*.json")
@@ -525,6 +526,150 @@ def run(lab):
     check(lab.controller_settings() == (True, True), "publication and link after the reinstall")
     step("uninstall turns publication off and keeps data, reports and settings; purge, fresh install, full restore")
 
+    failure_drills(lab, published)
+
+
+def failure_drills(lab, published):
+    """Stage 12: the application, its database, Keycloak and SMTP fail; Sakura Ansible goes on."""
+    report = "/reports/" + published[0]
+
+    # 18. The application crashes: systemd starts it again; reports go on meanwhile.
+    before = lab.main_pid()
+    sh("systemctl", "kill", "--signal=SIGKILL", "sakura-reports.service")
+    saved = lab.save_reports(1, title="During a crash")
+    check(lab.link_for(saved[0]).endswith(saved[0]), "a link while the viewer is down")
+    for _ in range(30):
+        time.sleep(1)
+        pid = lab.main_pid()
+        if pid not in ("0", before) and sh("python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8470/healthz', timeout=2)",
+                                                   ok=None).returncode == 0:
+            break
+    check(lab.main_pid() not in ("0", before), "systemd did not start the viewer again")
+    check(lab.sign_in("alice")[0] == 303 and lab.https("GET", "/reports/" + saved[0])[0] == 200, "after the restart")
+    step("application crash (SIGKILL): systemd restarts it; the report saved meanwhile is published and linked")
+
+    # 19. The accounts database is locked, then damaged: 503 and never a report; restore recovers it.
+    good = re.search(r"Verified backup: (\S+)", lab.reports("backup").stdout).group(1)
+    holder = subprocess.Popen(["runuser", "-u", "sakura-reports", "--", "python3", "-c",
+                               "import sqlite3, time; c = sqlite3.connect('/var/lib/sakura-reports/accounts.sqlite3', "
+                               "isolation_level=None); c.execute('BEGIN EXCLUSIVE'); print('locked', flush=True); "
+                               "time.sleep(25)"], stdout=subprocess.PIPE, text=True)
+    check(holder.stdout.readline().strip() == "locked", "exclusive lock")
+    try:
+        status, _, page = lab.https("GET", report)
+        check(status == 503 and "Sign-in unavailable" in page, f"locked database: {status}")
+    finally:
+        holder.terminate()
+        holder.wait()
+    check(lab.sign_in("alice")[0] == 303, "sign-in once the lock is gone")
+    sh("systemctl", "stop", "sakura-reports.service")
+    db = Path("/var/lib/sakura-reports/accounts.sqlite3")
+    for extra in ("-wal", "-shm"):
+        Path(str(db) + extra).unlink(missing_ok=True)
+    db.write_bytes(b"lab: not a database" * 512)
+    sh("systemctl", "start", "sakura-reports.service", ok=None)
+    time.sleep(8)  # longer than RestartSec: a restart loop would show here
+    # The viewer refuses to start on a database it cannot verify (exit 2), and systemd does not retry it.
+    state = sh("systemctl", "show", "sakura-reports.service", "-p", "ActiveState", "-p", "ExecMainStatus",
+               "-p", "NRestarts").stdout
+    check("ActiveState=failed" in state and "ExecMainStatus=2" in state and "NRestarts=0" in state, state)
+    for path in (report, "/login"):
+        status, _, page = lab.https("GET", path)
+        check(status == 502 and "lab-node" not in page and "Before update" not in page, f"{path}: {status}")
+    check("FAIL" in lab.reports("check", ok=False).stdout, "check must report the damaged database")
+    result = lab.reports("backup", ok=False)
+    check("cannot be backed up" in result.stderr and "--no-backup" in result.stderr, result.stderr)
+    fresh = lab.save_reports(1, title="Damaged accounts")
+    check(lab.link_for(fresh[0]).endswith(fresh[0]), "the controller with a damaged viewer database")
+    out = lab.reports("restore", good, "--confirm", "RESTORE").stdout
+    check("cannot be read, so it is not backed up" in out, out)
+    kept = list(Path("/var/lib/sakura-reports").glob("accounts.sqlite3.damaged-*"))
+    check(len(kept) == 1 and kept[0].stat().st_uid == 0 and (kept[0].stat().st_mode & 0o777) == 0o600, str(kept))
+    kept[0].unlink()
+    check(lab.sign_in("alice")[0] == 303 and lab.https("GET", "/reports/" + fresh[0])[0] == 200, "after the restore")
+    check("All checks passed." in lab.reports("check").stdout, "check after the restore")
+    step("accounts database locked (503, then normal) and damaged (the viewer refuses to start, no restart loop, "
+         "backup refused with a way out, restore recovers it); the controller unaffected")
+
+    # 20. Keycloak cannot be reached: Keycloak sign-in fails cleanly, local accounts still sign in.
+    config = Path("/etc/sakura-reports/config.toml")
+    original = config.read_text()
+    secret = Path("/etc/sakura-reports/oidc-client-secret")
+    secret.write_text("lab-client-secret-not-real\n")
+    os.chown(secret, pwd.getpwnam("sakura-reports").pw_uid, grp.getgrnam("sakura-reports").gr_gid)
+    os.chmod(secret, 0o400)
+    config.write_text(original.replace('methods = ["local"]', 'methods = ["local", "oidc"]') + textwrap.dedent("""
+        [oidc]
+        issuer = "https://sso.lab.invalid/realms/lab"
+        client_id = "sakura-reports"
+        client_secret_file = "/etc/sakura-reports/oidc-client-secret"
+        required_role = "sakura-reports-viewer"
+        recheck_minutes = 5
+    """))
+    try:
+        lab.reports("restart")
+        lab.cookies = {}  # signed out
+        status, _, page = lab.https("GET", "/login?next=" + report)
+        check(status == 200 and "/auth/oidc/start" in page, "sign-in page offers Keycloak")
+        status, headers, _ = lab.https("GET", "/auth/oidc/start?next=" + report)
+        check(status == 303 and "error=sso_failed" in headers.get("location", ""), f"{status} {headers}")
+        status, _, page = lab.https("GET", headers["location"])
+        check(status == 200 and "sso.lab.invalid" not in page, "the failure page names no provider detail")
+        status, location = lab.sign_in("alice", next_path=report)
+        check((status, location) == (303, report), f"local sign-in while Keycloak is down: {status} {location}")
+        check(lab.https("GET", report)[0] == 200, "the report while Keycloak is down")
+    finally:
+        config.write_text(original)
+        secret.unlink(missing_ok=True)
+        lab.reports("restart")
+    check("All checks passed." in lab.reports("check").stdout, "check after the Keycloak drill")
+    step("Keycloak unreachable: Keycloak sign-in returns to the sign-in page, local accounts and reports work")
+
+    # 21. SMTP fails: the report is saved, published and keeps its ID; the message, sent later, has the link.
+    code = textwrap.dedent("""
+        import smtplib
+        cfg = {**store.config(), "sender": "sakura@lab.invalid", "recipients": "ops@lab.invalid",
+               "smtp_host": "127.0.0.1", "smtp_port": 9, "smtp_tls": "starttls", "smtp_user": "", "smtp_password": ""}
+        path = store.history / (sys.argv[1] + ".json")
+        status = store.deliver(path, store.load_report(path), cfg)
+        sent = []
+        class Sink:  # stands in for the SMTP server: the message is captured, never sent
+            def __init__(self, *a, **k): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def ehlo(self, *a): pass
+            def starttls(self, **k): pass
+            def login(self, *a): pass
+            def send_message(self, message): sent.append(message); return {}
+        smtplib.SMTP = Sink
+        again = store.deliver(path, store.load_report(path), cfg, retry=True)
+        text = sent[0].get_body(("plain",)).get_content()
+        html = sent[0].get_body(("html",)).get_content()
+        print(json.dumps([status, again, store.load_report(path)["report_id"], text, html]))
+    """)
+    target = lab.save_reports(1, title="SMTP drill")[0]
+    status, again, ident, text, html = json.loads(lab.controller_python(code, target).stdout)
+    check(status.startswith("Błąd wysyłki") and again == "Wysłano" and ident == target, f"{status} {again} {ident}")
+    url = f"https://{DOMAIN}/reports/{target}"
+    check(url in text and f'href="{url}"' in html, "the link in both parts of the message")
+    check(lab.sign_in("alice", next_path="/reports/" + target)[1] == "/reports/" + target, "the e-mail link")
+    step("SMTP unreachable: delivery fails and is recorded, the report stays published; the retry keeps the ID "
+         "and carries the link")
+
+    # 22. Withdrawing only the e-mail link: publication and the viewer stay; restart and start keep it off.
+    out = lab.reports("email-link", "off").stdout
+    check("Recorded in install.json" in out and lab.controller_settings() == (True, False), out)
+    lab.reports("disable")
+    lab.reports("start")
+    later = lab.save_reports(1, title="Link withdrawn")
+    check(lab.link_for(later[0]) == "None", "start brought the withdrawn link back")
+    check((Path("/var/lib/sakura-reports-publication") / (later[0] + ".json")).is_file(), "still published")
+    check(lab.reports("email-link", "status").returncode == 0, "status agrees")
+    check("All checks passed." in lab.reports("check").stdout, "check with the link off")
+    lab.reports("email-link", "on")
+    check(lab.link_for(later[0]).endswith(later[0]), "link on again")
+    step("e-mail link withdrawn on its own: publication and the viewer stay, disable and start keep it off; on again")
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -541,7 +686,7 @@ def main():
         print("FAIL:", error, flush=True)
         print(sh("journalctl", "-u", "sakura-reports.service", "--no-pager", "-n", "40", ok=None).stdout)
         return 1
-    print("All stage 11 lab steps passed.")
+    print("All stage 11 and 12 lab steps passed.")
     return 0
 
 

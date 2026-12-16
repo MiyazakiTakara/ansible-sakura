@@ -160,6 +160,7 @@ As root (`sudo`):
 | `backup [create]`, `backup list`, `backup verify [ID]` | Viewer backups (below). |
 | `restore ID --confirm RESTORE` | Restore a viewer backup. |
 | `disable` | Stop the service, disable it at boot, and turn publication and the e-mail link off for the controller. Nothing is deleted. `start` (or `install`) turns them on again. |
+| `email-link status\|on\|off` | The "View full report" link in e-mail alone. `off` removes it and records the choice in `install.json`, so `start` and `install` keep it off; publication and the viewer stay. `on` needs a healthy viewer. `status` exits 1 when the controller disagrees with `install.json`. |
 | `uninstall --confirm UNINSTALL [--purge] [--no-backup]` | Remove the viewer (below). |
 
 Run by root as another account (`runuser`), so each touches only what that
@@ -174,7 +175,7 @@ account owns:
 | `publication repair-register --confirm REPAIR` | controller | Replaces a damaged removal register with one rebuilt from the 410 markers and the queue; the damaged file is kept beside it. |
 
 `install`, `update`, `rollback`, `backup` (create), `restore`, `disable`,
-`start` and `uninstall` take one administrative lock
+`start`, `email-link` and `uninstall` take one administrative lock
 (`/run/sakura-reports-admin.lock`). A second one started meanwhile stops at
 once with "another sakura-reports operation is running"; `status`, `check`,
 `logs` and the account and publication commands do not wait for it.
@@ -267,7 +268,8 @@ installation:
 - with Keycloak, a client secret is in the backup or installed;
 - the installed unit is the one `install.json` describes;
 - its database schema is one this release supports;
-- the current release starts with the backup's configuration.
+- the current release starts with the backup's configuration and its
+  database, checked in a scratch copy (never with the live database).
 
 A backup that fails any of these is refused and nothing changes. Otherwise
 restore makes a backup of the current state, stops the service, replaces the
@@ -277,6 +279,22 @@ checks health. If that fails, the previous database, configuration and
 secret are put back and the service starts as before. Everyone signs in
 again after a restore: no session or token is ever restored. If the
 installation is gone, install first with the same options, then restore.
+
+**A damaged accounts database.** The viewer refuses to start on a database it
+cannot verify (exit status 2, not retried), so the proxy answers 502 and no
+report is shown; Sakura Ansible goes on saving, publishing and linking.
+`backup` then refuses with "the accounts database cannot be backed up" and
+names the way out. Restore the newest good backup:
+
+```bash
+sudo sakura-reports backup list
+sudo sakura-reports restore 20261216T115210-3601c97d --confirm RESTORE
+```
+
+The damaged file cannot be backed up, so restore keeps it as
+`/var/lib/sakura-reports/accounts.sqlite3.damaged-<time>` (root, 0600) and
+backs up the rest first. Remove that file once it is no longer needed.
+Accounts changed after the backup was made must be changed again.
 
 A full recovery of the host: recover the controller (`sakura backup`
 procedure in the main README), install the viewer, put back `backup.key` and
@@ -387,7 +405,19 @@ and `SAKURA_OPS_LAB_CONTAINER=1`). It never runs elsewhere. Steps:
     them back on;
 17. uninstalls (publication off; data, reports and other controller files
     unchanged), reinstalls, purges, installs fresh and restores the last
-    backup in full.
+    backup in full;
+18. kills the viewer (SIGKILL): systemd starts it again, and a report saved
+    meanwhile is published and linked;
+19. locks the accounts database (503, then normal again), then damages it:
+    the viewer refuses to start without a restart loop, backup refuses with a
+    way out, the controller keeps working, and restore recovers it;
+20. points Keycloak sign-in at an unreachable provider: Keycloak sign-in
+    returns to the sign-in page, local accounts and reports still work;
+21. sends a report's e-mail to an unreachable SMTP server: the failure is
+    recorded, the report stays published, and the retry keeps the ID and
+    carries the link (the second attempt is captured, not sent);
+22. withdraws the e-mail link alone: publication and the viewer stay, and
+    `disable` and `start` keep the link off.
 
 `tests_web/test_admin.py` covers the rendered unit, configuration and Nginx
 example, settings validation, the release's module closure, backup

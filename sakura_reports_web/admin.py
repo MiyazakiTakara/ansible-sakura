@@ -9,6 +9,7 @@ Three kinds of command, each run by the account that owns what it changes:
         sakura-reports update [--revision REV] | rollback [--with-backup ID]
         sakura-reports backup [create | list | verify [ID]] | restore ID --confirm RESTORE
         sakura-reports disable | uninstall --confirm UNINSTALL [--purge] [--no-backup]
+        sakura-reports email-link status|on|off
     as the service account (root is switched to it):
         sakura-reports user add|list|passwd|disable|enable|delete|audit ...
     as the controller account (root is switched to it):
@@ -88,6 +89,10 @@ SAFE_NAME = re.compile(r"/[A-Za-z0-9._/+-]{1,240}")
 
 class Failure(Exception):
     """Exit 1 with this message."""
+
+
+class DamagedDatabase(Failure):
+    """The live accounts database cannot be copied: it is damaged or not a database."""
 
 
 class Layout:
@@ -955,6 +960,31 @@ def start(args):
     return 0
 
 
+def email_link(args):
+    """The "View full report" link in e-mail, on or off, recorded in install.json so that 'start'
+    and 'install' keep the choice. Publication itself is not changed by 'off'."""
+    need_root()
+    settings = load_settings()
+    wanted = "https://" + settings["domain"]
+    directory, origin = publication_state(settings)
+    if args.action == "status":
+        say(f"E-mail link: {'on' if settings.get('email_link') else 'off'} in install.json; the controller "
+            f"{'adds ' + origin + '/reports/<report ID>' if origin else 'adds no link'}; publication "
+            f"{'on for ' + directory if directory else 'off'}.")
+        return 0 if bool(settings.get("email_link")) == (origin == wanted) else 1
+    record = {**settings, "email_link": args.action == "on"}
+    if args.action == "on":
+        require(healthy(), "the viewer is not healthy, so a link would lead nowhere; see 'sakura-reports status'")
+        enable_publication(record)
+    elif origin is not None:
+        controller_command(settings, "publication", "link", "off")
+    write_file(L.install, json.dumps(record, indent=1, sort_keys=True) + "\n", 0o644)
+    say("E-mail link " + ("on: " + wanted + "/reports/<report ID>" if args.action == "on" else
+                          "off. Messages are sent exactly as before, without the link; publication is unchanged.")
+        + " Recorded in install.json.")
+    return 0
+
+
 def stop(args):
     need_root()
     systemctl("stop", UNIT)
@@ -1140,7 +1170,8 @@ def _snapshot_db(target):
         require(db.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "the database copy failed its check")
 
 
-def create_backup(reason="manual"):
+def create_backup(reason="manual", with_database=True):
+    """A verified, encrypted backup. Raises DamagedDatabase when the live database cannot be copied."""
     fernet, fingerprint = _fernet()
     ident = now_stamp() + "-" + secrets.token_hex(4)
     staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=L.backups))
@@ -1155,11 +1186,17 @@ def create_backup(reason="manual"):
         add("config.toml", L.config.read_bytes())
         add("install.json", L.install.read_bytes())
         schema = None
-        if (L.data / "accounts.sqlite3").exists():
+        if with_database and (L.data / "accounts.sqlite3").exists():
             with tempfile.TemporaryDirectory(dir=L.backups) as tmp:
                 copy = Path(tmp) / "accounts.sqlite3"
-                _snapshot_db(copy)
-                schema = db_schema(copy)
+                try:
+                    _snapshot_db(copy)
+                    schema = db_schema(copy)
+                except (sqlite3.DatabaseError, Failure) as error:
+                    raise DamagedDatabase(
+                        f"the accounts database cannot be backed up ({type(error).__name__}: {error}); restore a "
+                        "backup with 'sakura-reports restore ID --confirm RESTORE', or uninstall with --no-backup"
+                    ) from None
                 add("accounts.sqlite3.enc", fernet.encrypt(copy.read_bytes()))
         if L.secret.exists():
             add("oidc-client-secret.enc", fernet.encrypt(L.secret.read_bytes()))
@@ -1174,7 +1211,8 @@ def create_backup(reason="manual"):
         shutil.rmtree(staging, ignore_errors=True)
         raise
     verify_backup(ident)
-    for old in backup_ids()[KEEP_BACKUPS:]:
+    # IDs from the same second have no reliable order: the backup just made is never pruned.
+    for old in [i for i in backup_ids() if i != ident][KEEP_BACKUPS - 1:]:
         shutil.rmtree(L.backups / old)
     return ident
 
@@ -1229,6 +1267,28 @@ def _manifest(ident):
         return verify_backup(ident)
     except (Failure, OSError, ValueError, KeyError, TypeError):
         return {}
+
+
+def _check_restored(config_text, staged):
+    """The current release started as a check with the backup's configuration and, when the backup has
+    one, its database: never with the live database, which may be the damaged thing being replaced."""
+    scratch = Path(tempfile.mkdtemp(prefix=".sakura-reports-restore-check-", dir=L.data.parent))
+    try:
+        os.chown(scratch, uid(ACCOUNT), gid(ACCOUNT))
+        os.chmod(scratch, 0o700)
+        data_line = f"data_dir = {toml_string(L.data)}"
+        require(config_text.count(data_line) == 1, "the backup's configuration names another data directory")
+        if staged is not None:
+            copy = scratch / "accounts.sqlite3"
+            shutil.copyfile(staged, copy)
+            os.chown(copy, uid(ACCOUNT), gid(ACCOUNT))
+            os.chmod(copy, 0o600)
+            config_text = config_text.replace(data_line, f"data_dir = {toml_string(scratch)}")
+        candidate = scratch / "config.toml"
+        write_file(candidate, config_text, 0o640, 0, gid(ACCOUNT))
+        return check_release(L.current.resolve(), candidate)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def _staged_database(ident):
@@ -1336,9 +1396,18 @@ def restore(args):
     candidate = L.etc / (".config.restore-" + secrets.token_hex(4))
     try:
         write_file(candidate, config, 0o640, 0, gid(ACCOUNT))
-        ok, detail = check_release(L.current.resolve(), candidate)
-        require(ok, "the viewer refuses the backup's configuration: " + detail)
-        before = create_backup(reason="before restore") if (L.data / "accounts.sqlite3").exists() else None
+        ok, detail = _check_restored(config.decode("utf-8", "replace"), staged)
+        require(ok, "the viewer refuses the backup, nothing was changed: " + detail)
+        damaged = None
+        try:
+            before = create_backup(reason="before restore") if (L.data / "accounts.sqlite3").exists() else None
+        except DamagedDatabase as error:
+            # Recovery from a damaged database: it cannot be backed up, so it is kept as it is instead.
+            require(staged is not None, str(error))
+            damaged = L.data / ("accounts.sqlite3.damaged-" + now_stamp())
+            say("The current accounts database cannot be read, so it is not backed up; it is kept as "
+                f"{damaged} (root only).")
+            before = create_backup(reason="before restore", with_database=False)
         if before:
             say("Current state saved first: " + before)
         aside = {}
@@ -1377,8 +1446,13 @@ def restore(args):
             raise Failure("restore failed and was undone; " + ("the service runs as before" if back else
                           "the service is not healthy, see 'sakura-reports logs'")
                           + (f". Backup {before} holds the state before the restore." if before else "")) from None
-        for kept in aside.values():
-            kept.unlink(missing_ok=True)
+        for live, kept in aside.items():
+            if damaged is not None and live == L.data / "accounts.sqlite3":
+                os.chown(kept, 0, 0)
+                os.chmod(kept, 0o600)
+                os.replace(kept, damaged)
+            else:
+                kept.unlink(missing_ok=True)
     finally:
         candidate.unlink(missing_ok=True)
         if staged is not None:
@@ -1478,6 +1552,8 @@ def parser():
     sub.add_parser("check", help="verify files, isolation, configuration and health; needs root")
     for name in ("start", "stop", "restart", "disable"):
         sub.add_parser(name)
+    el = sub.add_parser("email-link", help="the e-mail link on or off, kept by start and install")
+    el.add_argument("action", choices=("status", "on", "off"))
     rb = sub.add_parser("rollback", help="switch to the previous release")
     rb.add_argument("--with-backup", help="also restore this backup's accounts, when the database schema requires it")
     lg = sub.add_parser("logs")
@@ -1504,10 +1580,10 @@ def parser():
     return p
 
 
-LOCKED = frozenset(("install", "update", "rollback", "restore", "disable", "uninstall", "start"))
+LOCKED = frozenset(("install", "update", "rollback", "restore", "disable", "uninstall", "start", "email-link"))
 COMMANDS = {"install": install, "status": status, "check": check, "start": start, "stop": stop,
             "restart": restart, "disable": disable, "logs": logs, "update": update, "rollback": rollback,
-            "backup": backup, "restore": restore, "uninstall": uninstall}
+            "backup": backup, "restore": restore, "uninstall": uninstall, "email-link": email_link}
 
 
 def main(argv=None):

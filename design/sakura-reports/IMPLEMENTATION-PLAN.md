@@ -1178,9 +1178,41 @@ Tests:
 
 | Area | Tests |
 |---|---|
-| Life cycle as root | `tests/reports_ops_lab/` (`reports-operations` job, 17 steps): update of an existing Sakura Ansible installation, a failed install undone, install twice, sandbox and namespace visibility, Nginx over HTTPS, accounts, e-mail link through sign-in, viewer killed while the controller publishes, retention with 410 and rebuild, an older controller backup recovered, a damaged register, update, failed update with automatic rollback, a schema-migrating release rolled back with its database, the administrative lock, manual rollback, backup and restore without sessions, mismatched and failing restores, disable and uninstall turning publication off, purge and full restore. |
+| Life cycle as root | `tests/reports_ops_lab/` (`reports-operations` job, 17 steps at stage 11, 22 from stage 12): update of an existing Sakura Ansible installation, a failed install undone, install twice, sandbox and namespace visibility, Nginx over HTTPS, accounts, e-mail link through sign-in, viewer killed while the controller publishes, retention with 410 and rebuild, an older controller backup recovered, a damaged register, update, failed update with automatic rollback, a schema-migrating release rolled back with its database, the administrative lock, manual rollback, backup and restore without sessions, mismatched and failing restores, disable and uninstall turning publication off, purge and full restore. |
 | Without root | `tests_web/test_admin.py`: rendered configuration accepted by the viewer, unit hardening and independence, no fixed address, Nginx example, settings refusals, release module closure, standard-library-only admin, backup encryption and cleaning, tamper detection, backup count. |
 | Controller | `tests/test_publication_ops.py`: withdraw, the register at full capacity (100 000 IDs) and 5000 markers, every kind of damage, the queue, repair, older registers, the retry queue, rebuild (missing, invalid, stale, orphans), settings. `tests/test_backup.py`: the files backed up and checked, and the live register merged into an older recovered backup. |
+
+## Stage 12 as built: final acceptance and release preparation
+
+Audit: `docs/SAKURA-REPORTS-1.1-ACCEPTANCE.md`. Readiness for the owner:
+`docs/SAKURA-REPORTS-1.1-READINESS.md`.
+
+- **Defects found and fixed.** A damaged accounts database could not be
+  restored, because restore first backs up the current state; it is now kept
+  aside (`accounts.sqlite3.damaged-<time>`, root 0600) and the rest is backed
+  up (`DamagedDatabase`). The restore pre-check ran the viewer against the
+  live database; it now runs the current release with the backup's
+  configuration and database in a scratch directory (`_check_restored`).
+  Withdrawing only the e-mail link was undone by the next `start`; the new
+  `sakura-reports email-link status|on|off` records the choice in
+  `install.json`. Backups made in the same second had no reliable order, so
+  pruning could remove the one just made; it never does now.
+- **Evidence gaps closed.** `tests_web/test_every_check.py` renders every one
+  of the 43 registered checks (the fixtures hold 25): values that follow each
+  contract are published whole and every field is shown.
+  `tests_web/test_docs_commands.py` parses every command shown in the
+  operator documents with the parser that runs it.
+- **Failure drills on real systemd** (lab steps 18 to 22): the viewer killed
+  and restarted, the accounts database locked and damaged, Keycloak
+  unreachable, SMTP unreachable and the retry, and the e-mail link withdrawn
+  alone.
+- **Documents.** Production deployment (`docs/SAKURA-REPORTS-DEPLOYMENT.md`),
+  withdrawal in five levels (`docs/SAKURA-REPORTS-ROLLBACK.md`), the manual
+  acceptance checklist (`docs/SAKURA-REPORTS-MANUAL-ACCEPTANCE.md`, every row
+  "Not run") and release notes (`docs/SAKURA-REPORTS-1.1-RELEASE-NOTES.md`).
+- **Not done in this stage, by design.** No production deployment, no
+  production Keycloak, DNS or proxy, no manual checks, and no change to
+  DESIGN.md decisions D5 and D7 without the owner.
 
 ## Order and dependencies
 
