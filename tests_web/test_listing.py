@@ -683,7 +683,7 @@ class ReviewFixTests(unittest.TestCase):
 
     def test_commands_in_messages_parse_with_the_real_command_lines(self):
         import sakura_cli
-        from sakura_reports_web import cli as web_cli
+        from sakura_reports_web import admin, cli as web_cli
         sources = list((PACKAGE / "templates").glob("*.html")) + list(PACKAGE.glob("*.py"))
         found = []
         for path in sources:
@@ -692,8 +692,19 @@ class ReviewFixTests(unittest.TestCase):
                 command = next(c for c in command if c)
                 found.append((path.name, command))
                 words = command.split()
-                parser = web_cli._parser() if words[0] == "sakura-reports" else sakura_cli.parser()
+                # The installed sakura-reports routes "user" to the account commands, "publication" to the
+                # controller's and everything else to the administration commands (stage 11).
+                if words[0] != "sakura-reports":
+                    parser = sakura_cli.parser()
+                elif words[1] == "user":
+                    parser = web_cli._parser()
+                elif words[1] == "publication":
+                    parser, words = sakura_cli.parser(), ["sakura"] + words[1:]
+                else:
+                    parser = admin.parser()
                 with self.subTest(command=command, file=path.name):
+                    if words[1:] == ["install"]:  # named as the command; its required options follow
+                        words += ["--controller-user", "ops", "--controller-root", "/srv/lab", "--domain", "a.example"]
                     if words[-1] in ("NAME", "add"):  # "user add" names the command; the account name follows
                         words = words + (["someone"] if words[-1] == "add" else [])
                         words = [w if w != "NAME" else "someone" for w in words]
@@ -703,6 +714,7 @@ class ReviewFixTests(unittest.TestCase):
                         self.fail(f"{path.name}: {command!r} is not a valid command")
         self.assertIn(("reports.html", "sakura reports run health --target linux"), found)
         self.assertIn(("login.html", "sakura-reports user add"), found)
+        self.assertIn(("admin.py", "sakura-reports rollback"), found)
 
     def test_search_has_a_visible_button(self):
         with tempfile.TemporaryDirectory() as tmp:

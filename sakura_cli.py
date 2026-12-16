@@ -495,6 +495,8 @@ def parser():
     reset = config_sub.add_parser("reset", help="remove a Sakura-managed parameter")
     reset.add_argument("host")
     reset.add_argument("key")
+    from sakura_publication import add_arguments as publication_arguments
+    publication_arguments(sub)
     housekeeping = sub.add_parser("housekeeping", help="manage SMTP password storage, report retention and retries")
     actions = housekeeping.add_subparsers(dest="action", required=True)
     actions.add_parser("status", help="show policy and counts without exposing credentials")
@@ -644,6 +646,9 @@ def main(root, inventory_api, argv=None):
         return command(store, inventory_api, args)
     if args.command == "housekeeping":
         from sakura_report_lifecycle import command
+        return command(store, args)
+    if args.command == "publication":
+        from sakura_publication import command
         return command(store, args)
     if args.command == "config":
         configuration_command(store, args)

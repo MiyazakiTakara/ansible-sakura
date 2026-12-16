@@ -1123,6 +1123,51 @@ Tests:
 | Real Keycloak | `test_keycloak_live.py` follows the e-mail link through Keycloak 25.0.6 and back to the report. |
 | Real SMTP | `tests/lab/exercise.py` (`ssh-smtp` job), over authenticated STARTTLS. Three messages: link off, link on (Resend), and a failed publication. Only the link differs, and it is absent when unpublished. |
 
+## Stage 11 as built: installation, operations and life cycle
+
+Operator reference: `docs/SAKURA-REPORTS-OPERATIONS.md`.
+
+- **Privilege split.** `sakura_reports_web/admin.py` (standard library only,
+  so the first install needs no virtual environment) is the root command
+  `sakura-reports`. It runs account commands (`user ...`) as the service
+  account and publication commands (`publication ...`) as the controller
+  account with `runuser`, each with a minimal environment. The repository
+  script `sakura_reports_web/sakura-reports` starts `install` and afterwards
+  forwards to the installed command.
+- **Isolation.** System account and group `sakura-reports` (no shell, no
+  other groups). Releases are `git archive` copies of the viewer and its six
+  modules (the import closure, pinned by a test), with a venv per lock hash.
+  The unit is sandboxed (exposure 1.1 by `systemd-analyze security`),
+  listens on loopback, hides the controller's directories and the backup key,
+  blocks outbound traffic with local sign-in, and has no dependency on any
+  Sakura Ansible unit.
+- **Controller side.** `sakura_publication.py`: `sakura publication
+  status|retry|rebuild|enable|disable|link`. Retention
+  (`sakura_report_lifecycle.prune_locked`) withdraws pruned reports: ledger
+  `publication-removed.json` first, then a `.removed` marker (HTTP 410) and
+  the copy removed. Markers and ledger are bounded (365 days, 5000 IDs).
+  Rebuild never publishes a ledger ID. Controller backups add
+  `publish.json`, `report-link.json` and the ledger, with shape checks on
+  recovery.
+- **Viewer backups.** Fernet-encrypted copy of the accounts database without
+  sessions, Keycloak sessions, refresh tokens, pending sign-ins or throttle
+  rows, plus the encrypted OIDC secret, configuration and a SHA-256
+  manifest. Restore ends every session.
+- **Update.** Idempotent per revision; backup, release check as the service
+  account before switching, health check, automatic rollback; manual
+  `rollback`. Install is idempotent and refuses changed settings.
+- **Removal.** `disable` stops; `uninstall` removes the program and keeps
+  data; `--purge` also removes configuration, accounts and the service
+  account. Backups, the key and everything of the controller stay.
+
+Tests:
+
+| Area | Tests |
+|---|---|
+| Life cycle as root | `tests/reports_ops_lab/` (`reports-operations` job): update of an existing Sakura Ansible installation, install twice, sandbox and namespace visibility, Nginx over HTTPS, accounts, e-mail link through sign-in, viewer killed while the controller publishes, retention with 410 and rebuild, update, failed update with automatic rollback, manual rollback, backup and restore without sessions, disable, uninstall, purge and full restore. |
+| Without root | `tests_web/test_admin.py`: rendered configuration accepted by the viewer, unit hardening and independence, no fixed address, Nginx example, settings refusals, release module closure, standard-library-only admin, backup encryption and cleaning, tamper detection, backup count. |
+| Controller | `tests/test_publication_ops.py`: withdraw, ledger bounds, rebuild (missing, invalid, stale, orphans, ledger), settings. `tests/test_backup.py`: the three files backed up and checked. |
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

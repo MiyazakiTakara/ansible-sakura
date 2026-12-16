@@ -97,11 +97,17 @@ def prune_candidates(cfg, rows, at):
             if finished < cutoff and report["delivery"]["status"] in ("Wysłano", "Nie wysłano")]
 
 
-def prune_locked(cfg, rows, at, apply=False):
+def prune_locked(cfg, rows, at, apply=False, store=None):
     candidates = prune_candidates(cfg, rows, at)
     if apply:
+        removed = []
         for path in candidates:
             path.unlink()
+            removed.append(path.stem)
+        if store is not None and removed:
+            # Stage 11: a removed report is withdrawn from publication (410). Never raises.
+            import sakura_publication
+            sakura_publication.withdraw(store, removed)
     return len(candidates)
 
 
@@ -116,7 +122,7 @@ def maintain(store, *, wait_for_lock=0):
         at = utcnow()
         attempted, sent = retry_locked(store, cfg, rows, at)
         rows, skipped = report_rows(store)
-        removed = prune_locked(cfg, rows, at, apply=True)
+        removed = prune_locked(cfg, rows, at, apply=True, store=store)
         print(f"Housekeeping: retried {attempted}, sent {sent}, pruned {removed}, skipped {skipped} unsafe/invalid reports.")
 
 
@@ -165,7 +171,7 @@ def command(store, args):
         elif args.action == "prune":
             if args.apply != (args.confirm == "PRUNE"):
                 raise ValueError("Pruning requires --apply --confirm PRUNE.")
-            count = prune_locked(cfg, rows, at, apply=args.apply)
+            count = prune_locked(cfg, rows, at, apply=args.apply, store=store)
             print(("Removed: " if args.apply else "Would remove: ") + str(count) +
                   f" reports. Unsafe or invalid skipped: {skipped}.")
         return 0

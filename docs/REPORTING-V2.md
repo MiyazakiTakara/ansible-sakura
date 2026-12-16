@@ -428,5 +428,7 @@ SMTP configuration are unchanged. With the file absent, all 39 reference
 reports produce messages identical to the code before stage 10. A test
 compares them with SHA-256 fingerprints in
 `tests/data/email-before-stage-10.json`, made by `tests/email_snapshot.py`.
-Backups do not include this file or `publish.json`; stage 11 covers
-operations.
+Controller backups (`sakura backup`) include this file, `publish.json` and
+the publication ledger `publication-removed.json` (stage 11). Published
+copies are rebuilt from stored reports with `sakura publication rebuild`;
+see `docs/SAKURA-REPORTS-OPERATIONS.md`.

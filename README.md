@@ -424,7 +424,9 @@ verify the fleet before enabling schedules.
 Snapshots live in ~/sakura-backups/managed, outside the working directory.
 They include inventory, ansible.cfg, host_vars, group_vars, local playbook
 copies and tasks, sudo verification stamps, settings, reports, profiles,
-saved jobs and managed systemd units/state as recovery evidence. They exclude
+saved jobs and managed systemd units/state as recovery evidence, and the
+report viewer's publication settings (`publish.json`, `report-link.json`,
+`publication-removed.json`; published copies are rebuilt, not backed up). They exclude
 private SSH keys, Vault key, global known_hosts, transient runs, historical
 inventory backups and arbitrary files outside the allowlist. Keep keys and
 trusted host identities separately. The known Sakura Vault files must be

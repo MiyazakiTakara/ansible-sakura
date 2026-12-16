@@ -72,6 +72,36 @@ class BackupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Destination"):
             backup.restore(self.store, m["id"], dest)
 
+    def test_publication_settings_and_ledger_are_backed_up_and_checked(self):
+        # Stage 11 (issue #41): publish.json, report-link.json and the retention ledger.
+        files = {"publish.json": {"version": 1, "directory": "/var/lib/sakura-reports-publication"},
+                 "report-link.json": {"version": 1, "base_url": "https://reports.example.org"},
+                 "publication-removed.json": {"version": 1, "removed": {"20261101T000000-0123456789ab":
+                                                                        "2026-12-01T00:00:00+00:00"}}}
+        for name, value in files.items():
+            core.atomic_json(self.store.base / name, value)
+        m = backup.create(self.store)
+        for name in files:
+            self.assertIn("data/.sakura-automation/" + name, m["files"])
+            self.assertEqual((backup.choose(self.store) / "data/.sakura-automation" / name).stat().st_mode & 0o777,
+                             0o600)
+        dest = self.home / "recovered"
+        with patch("sakura_jobs.inventory_targets", return_value=({"linux"}, {"node"})):
+            backup.restore(self.store, m["id"], dest)
+        for name, value in files.items():
+            self.assertEqual(json.loads((dest / ".sakura-automation" / name).read_text()), value)
+        for name, broken in (("publish.json", {"version": 1, "directory": "relative"}),
+                             ("report-link.json", {"version": 1, "base_url": "http://reports.example.org"}),
+                             ("publication-removed.json", {"version": 1, "removed": {"x": 1}})):
+            with self.subTest(file=name):
+                core.atomic_json(self.store.base / name, broken)
+                m = backup.create(self.store)
+                with patch("sakura_jobs.inventory_targets", return_value=({"linux"}, {"node"})):
+                    with self.assertRaisesRegex(ValueError, "recovered"):
+                        backup.restore(self.store, m["id"], self.home / ("bad-" + name))
+                self.assertFalse((self.home / ("bad-" + name)).exists())
+                core.atomic_json(self.store.base / name, files[name])
+
     def test_corruption_and_extra_files(self):
         m = backup.create(self.store)
         path = backup.choose(self.store, m["id"])
