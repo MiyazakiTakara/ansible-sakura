@@ -89,7 +89,19 @@ ENDED_SQL = "(expires_at <= ? OR last_seen + ? <= ?)"
 
 
 class Unavailable(Exception):
-    """The account database cannot be used: fail closed."""
+    """The account database cannot be used: fail closed.
+
+    ``stage`` and ``reason`` say where and why (see ``accounts.storage_error``):
+    safe to log, never a path, a statement, a token or an account name.
+    """
+
+    def __init__(self, stage="query", reason=""):
+        super().__init__(f"{stage}: {reason}" if reason else stage)
+        self.stage, self.reason = stage, reason
+
+    @classmethod
+    def of(cls, error):
+        return cls(*acc.storage_error(error))
 
 
 @dataclass(frozen=True)
@@ -152,7 +164,7 @@ class SessionManager:
         try:
             return acc.AccountStore.open(self.data_dir)
         except (acc.UnsafeStorage, sqlite3.Error, OSError) as error:
-            raise Unavailable(type(error).__name__) from None
+            raise Unavailable.of(error) from None
 
     def check(self):
         """Used at start: the database must open and match the schema. Also cleans up."""
@@ -163,7 +175,7 @@ class SessionManager:
             with self.open() as store:
                 return work(store)
         except sqlite3.Error as error:
-            raise Unavailable(type(error).__name__) from None
+            raise Unavailable.of(error) from None
 
     def ended(self, last_seen, expires_at, now):
         """The one expiry rule (ENDED_SQL is the same rule for cleanup)."""
