@@ -72,7 +72,7 @@ class WithdrawTests(Controller):
         self.assertEqual(ops.withdraw(self.store, ids[:2]), 0)  # idempotent
         self.assertEqual(self.state(ids[0]), REMOVED)
 
-    def test_markers_and_ledger_stay_bounded(self):
+    def test_the_register_is_lasting_and_the_410_markers_are_bounded(self):
         now = dt.datetime(2026, 12, 16, tzinfo=dt.timezone.utc)
         old = [f"20240101T0000{i:02d}-{i:012x}" for i in range(5)]
         with patch.object(ops, "MAX_MARKERS", 8):
@@ -81,10 +81,49 @@ class WithdrawTests(Controller):
             recent = [f"20261201T0000{i:02d}-{i:012x}" for i in range(10)]
             for i, report_id in enumerate(recent):
                 ops.withdraw(self.store, [report_id], now=now + dt.timedelta(minutes=i))
-            kept = set(ops.ledger(self.store))
-            self.assertEqual(kept, set(recent[-8:]))  # older than MARKER_DAYS gone, then the newest 8
-            self.assertEqual({p.name[:-8] for p in self.published.glob("*.removed")}, kept)
+            # The register keeps every removal; markers only the newest 8 within MARKER_DAYS.
+            self.assertEqual(set(ops.ledger(self.store)), set(old) | set(recent))
+            self.assertEqual({p.name[:-8] for p in self.published.glob("*.removed")}, set(recent[-8:]))
             self.assertEqual(self.state(old[0]), MISSING)  # 404 once the marker is gone
+        # Even without its marker, a registered report is never published again.
+        source = json.loads(Path(FIXTURES[0]).read_text())
+        stem = Path(FIXTURES[0]).stem
+        ops.withdraw(self.store, [stem], now=now - dt.timedelta(days=ops.MARKER_DAYS + 5))
+        (self.published / (stem + ".removed")).unlink(missing_ok=True)
+        self.stored(FIXTURES[:1])
+        self.assertIn(stem, ops.plan(self.store, now)["withheld"])
+        ops.rebuild(self.store, now=now)
+        self.assertEqual(self.state(stem), MISSING)
+        self.assertIsInstance(source, dict)
+
+    def test_full_capacity(self):
+        """5000 markers and a register at its declared capacity are read, written and trimmed."""
+        now = dt.datetime(2026, 12, 16, tzinfo=dt.timezone.utc)
+        start = now - dt.timedelta(days=300)
+        ids = [f"20260101T{i // 3600:02d}{i // 60 % 60:02d}{i % 60:02d}-{i:012x}" for i in range(ops.MAX_MARKERS + 50)]
+        ops.withdraw(self.store, ids[:ops.MAX_MARKERS], now=start)
+        self.assertEqual(len(list(self.published.glob("*.removed"))), ops.MAX_MARKERS)
+        self.assertEqual(len(ops.ledger(self.store)), ops.MAX_MARKERS)
+        ops.withdraw(self.store, ids[ops.MAX_MARKERS:], now=start + dt.timedelta(days=1))
+        self.assertEqual(len(list(self.published.glob("*.removed"))), ops.MAX_MARKERS)
+        self.assertEqual(len(ops.ledger(self.store)), ops.MAX_MARKERS + 50)
+        # The whole declared capacity: MAX_REMOVED IDs fit the size limit and read back exactly.
+        full = {f"{20200101 + i // 1000000:08d}T{i // 10000 % 100:02d}{i // 100 % 100:02d}{i % 100:02d}-{i:012x}":
+                (now - dt.timedelta(seconds=i)).isoformat(timespec="seconds") for i in range(ops.MAX_REMOVED)}
+        ops._save_ledger(self.store, full)
+        path = self.store.base / ops.LEDGER_NAME
+        self.assertLessEqual(path.stat().st_size, ops.MAX_REGISTER_BYTES)
+        self.assertEqual(ops.ledger(self.store), full)
+        newer = "20991231T235959-ffffffffffff"
+        ops._save_ledger(self.store, {**full, newer: (now + dt.timedelta(days=1)).isoformat(timespec="seconds")})
+        kept = ops.ledger(self.store)
+        self.assertEqual(len(kept), ops.MAX_REMOVED)
+        self.assertIn(newer, kept)
+        self.assertNotIn(max(full, key=lambda k: (now - dt.datetime.fromisoformat(full[k]))), kept)  # oldest left
+        with open(path, "a") as stream:
+            stream.write(" " * (ops.MAX_REGISTER_BYTES - path.stat().st_size + 1))
+        with self.assertRaisesRegex(ops.RegisterDamaged, "larger than"):
+            ops.ledger(self.store)
 
     def test_never_raises_and_still_records_without_a_usable_directory(self):
         os.chmod(self.published, 0o777)
@@ -93,9 +132,137 @@ class WithdrawTests(Controller):
         os.chmod(self.published, 0o750)
         (self.store.base / publish.CONFIG_NAME).unlink()
         self.assertEqual(ops.withdraw(self.store, [Path(FIXTURES[1]).stem, "not an id"]), 0)
-        (self.store.base / ops.LEDGER_NAME).write_text("{broken")
-        self.assertEqual(ops.ledger(self.store), {})
-        self.assertEqual(ops.withdraw(self.store, [Path(FIXTURES[2]).stem]), 0)
+
+
+class DamagedRegisterTests(Controller):
+    """Stage 11 review: a damaged register is never taken as empty."""
+
+    def damage(self, text="{broken"):
+        path = self.store.base / ops.LEDGER_NAME
+        path.write_text(text)
+        os.chmod(path, 0o600)
+        return path
+
+    def test_every_kind_of_damage_is_refused(self):
+        valid = {"version": 2, "removed": {"20261101T000000-0123456789ab": "2026-12-01T00:00:00+00:00"}}
+        cases = ["{broken", "", "[]", json.dumps({**valid, "version": 1}), json.dumps({**valid, "extra": 1}),
+                 json.dumps({"version": 2, "removed": {"x": "2026-12-01T00:00:00+00:00"}}),
+                 json.dumps({"version": 2, "removed": {"20261101T000000-0123456789ab": "yesterday"}}),
+                 json.dumps({"version": 2, "removed": {"20261101T000000-0123456789ab": "2026-12-01T00:00:00"}}),
+                 '{"version": 2, "version": 2, "removed": {}}', "\xff"]
+        for text in cases:
+            with self.subTest(text=text[:40]):
+                self.damage(text)
+                with self.assertRaises(ops.RegisterDamaged):
+                    ops.ledger(self.store)
+        path = self.damage(json.dumps(valid))
+        self.assertEqual(len(ops.ledger(self.store)), 1)
+        for mode in (0o640, 0o644):
+            os.chmod(path, mode)
+            with self.assertRaisesRegex(ops.RegisterDamaged, "mode 600"):
+                ops.ledger(self.store)
+        os.chmod(path, 0o600)
+        os.link(path, self.tmp / "second-name")
+        with self.assertRaisesRegex(ops.RegisterDamaged, "regular file"):
+            ops.ledger(self.store)
+        os.unlink(self.tmp / "second-name")
+        path.unlink()
+        path.symlink_to(self.tmp / "elsewhere.json")
+        with self.assertRaises(ops.RegisterDamaged):
+            ops.ledger(self.store)
+
+    def test_withdraw_queues_keeps_the_damaged_file_and_still_answers_410(self):
+        ids = self.stored(FIXTURES[:3])
+        for path in FIXTURES[:3]:
+            publish.publish_file(path, self.published)
+        damaged = self.damage()
+        self.assertEqual(ops.withdraw(self.store, ids[:2]), 2)
+        self.assertEqual(damaged.read_text(), "{broken")
+        self.assertEqual(set(ops.queued_removals(self.store)), set(ids[:2]))
+        self.assertEqual([self.state(x) for x in ids], [REMOVED, REMOVED, OK])
+
+    def test_rebuild_retry_refuse_and_status_reports_it(self):
+        ids = self.stored(FIXTURES[:3])
+        self.damage()
+        for argv in (("publication", "rebuild", "--apply", "--confirm", "REBUILD"), ("publication", "retry")):
+            with self.subTest(argv=argv), self.assertRaisesRegex(ValueError, "refused: a damaged removal register"):
+                self.run_cli(*argv)
+        self.assertEqual(list(self.published.iterdir()), [])
+        code, out = self.run_cli("publication", "status")
+        self.assertEqual(code, 1)
+        self.assertIn("Removal register: DAMAGED", out)
+        self.assertEqual(self.state(ids[0]), MISSING)
+
+    def test_saving_and_sending_are_not_affected(self):
+        self.damage()
+        report = json.loads(Path(FIXTURES[0]).read_text())
+        report.pop("report_id", None)
+        report.pop("delivery", None)
+        with patch("sakura_console.smtplib.SMTP") as smtp:
+            cfg = {**DEFAULTS, "smtp_host": "mail.example.org", "smtp_tls": "starttls",
+                   "sender": "sakura@example.org", "recipients": "ops@example.org"}
+            saved = self.store.save_report(report, cfg)
+        self.assertTrue(smtp.return_value.send_message.called)
+        self.assertEqual(self.state(saved["report_id"]), OK)
+
+    def test_repair_rebuilds_the_register_from_markers_and_queue(self):
+        ids = self.stored(FIXTURES[:4])
+        ops.withdraw(self.store, ids[:2])
+        damaged = self.damage()
+        ops.withdraw(self.store, ids[2:3])  # queued
+        with self.assertRaisesRegex(ValueError, "--confirm REPAIR"):
+            self.run_cli("publication", "repair-register")
+        code, out = self.run_cli("publication", "repair-register", "--confirm", "REPAIR")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(set(ops.ledger(self.store)), set(ids[:3]))
+        self.assertFalse((self.store.base / ops.QUEUE_NAME).exists())
+        self.assertEqual([p.read_text() for p in damaged.parent.glob(ops.LEDGER_NAME + ".damaged-*")], ["{broken"])
+        with self.assertRaisesRegex(ValueError, "nothing to repair"):
+            self.run_cli("publication", "repair-register", "--confirm", "REPAIR")
+        ops.rebuild(self.store)
+        self.assertEqual([self.state(x) for x in ids], [REMOVED, REMOVED, REMOVED, OK])
+
+
+class OlderStateTests(Controller):
+    """Stage 11 review: an older register or a queued publication never brings a removed report back."""
+
+    def test_markers_unknown_to_an_older_register_are_recorded_not_overwritten(self):
+        ids = self.stored()
+        ops.withdraw(self.store, ids[:3])
+        before = (self.store.base / ops.LEDGER_NAME).read_bytes()
+        ops.withdraw(self.store, ids[3:5])
+        (self.store.base / ops.LEDGER_NAME).write_bytes(before)  # an older backup's register
+        state = ops.plan(self.store)
+        self.assertEqual(sorted(state["markers_unrecorded"]), sorted(ids[3:5]))
+        counts = ops.rebuild(self.store)
+        self.assertEqual(counts["recorded"], 2)
+        self.assertEqual(set(ops.ledger(self.store)), set(ids[:5]))
+        for report_id in ids:
+            self.assertEqual(self.state(report_id), REMOVED if report_id in ids[:5] else OK)
+
+    def test_a_queued_publication_of_a_removed_report_is_dropped(self):
+        ids = self.stored(FIXTURES[:2])
+        os.chmod(self.published, 0o777)  # transient refusal: both are queued
+        for path in FIXTURES[:2]:
+            publish.after_save(self.store, {**json.loads(Path(path).read_text()), "report_id": Path(path).stem})
+        os.chmod(self.published, 0o750)
+        self.assertEqual(publish._load_pending(self.store), ids)
+        ops.withdraw(self.store, ids[:1])
+        self.assertEqual(publish._load_pending(self.store), ids[1:])
+        pending, _ = ops.retry(self.store)
+        self.assertEqual(pending, [])
+        self.assertEqual([self.state(x) for x in ids], [REMOVED, OK])
+
+    def test_publication_itself_refuses_an_id_with_a_marker(self):
+        ids = self.stored(FIXTURES[:1])
+        ops.withdraw(self.store, ids)
+        with self.assertRaises(publish.Refused) as refused:
+            publish.publish_file(FIXTURES[0], self.published)
+        self.assertEqual(refused.exception.code, "withdrawn")
+        self.assertEqual(publish.after_save(self.store, {**json.loads(Path(FIXTURES[0]).read_text()),
+                                                         "report_id": ids[0]}), "refused:withdrawn")
+        self.assertEqual(self.state(ids[0]), REMOVED)
+
 
     def test_housekeeping_retention_withdraws_published_reports(self):
         ids = self.stored()

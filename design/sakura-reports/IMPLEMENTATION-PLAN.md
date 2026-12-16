@@ -1143,30 +1143,44 @@ Operator reference: `docs/SAKURA-REPORTS-OPERATIONS.md`.
   Sakura Ansible unit.
 - **Controller side.** `sakura_publication.py`: `sakura publication
   status|retry|rebuild|enable|disable|link`. Retention
-  (`sakura_report_lifecycle.prune_locked`) withdraws pruned reports: ledger
-  `publication-removed.json` first, then a `.removed` marker (HTTP 410) and
-  the copy removed. Markers and ledger are bounded (365 days, 5000 IDs).
-  Rebuild never publishes a ledger ID. Controller backups add
-  `publish.json`, `report-link.json` and the ledger, with shape checks on
-  recovery.
+  (`sakura_report_lifecycle.prune_locked`) withdraws pruned reports: the
+  lasting removal register `publication-removed.json` first (up to 100 000
+  IDs), then the retry queue entry is dropped, a `.removed` marker written
+  (HTTP 410) and the copy removed. Markers are bounded separately (365 days,
+  5000 IDs) and block publication of their ID in `write()` itself. Rebuild
+  and retry never publish a registered ID, and refuse while the register is
+  damaged (withdrawals are then queued); `repair-register` rebuilds it from
+  the markers. Controller backups add `publish.json`, `report-link.json`, the
+  register and its queue; recovery merges the live register in.
 - **Viewer backups.** Fernet-encrypted copy of the accounts database without
   sessions, Keycloak sessions, refresh tokens, pending sign-ins or throttle
   rows, plus the encrypted OIDC secret, configuration and a SHA-256
   manifest. Restore ends every session.
 - **Update.** Idempotent per revision; backup, release check as the service
-  account before switching, health check, automatic rollback; manual
-  `rollback`. Install is idempotent and refuses changed settings.
-- **Removal.** `disable` stops; `uninstall` removes the program and keeps
-  data; `--purge` also removes configuration, accounts and the service
-  account. Backups, the key and everything of the controller stay.
+  account before switching, health check; automatic rollback on any failure
+  while switching, including exceptions and interruptions, with the
+  pre-update database put back when the schema changed. Manual `rollback`
+  refuses a newer schema unless given `--with-backup`.
+- **Install and restore are transactional.** Install undoes everything a
+  failed run changed and turns publication and the link on only after the
+  health check. Restore checks the backup against `install.json`, the unit,
+  the sign-in settings and the viewer's own configuration check before
+  changing anything, and puts the previous state back if the service does
+  not become healthy. One administrative lock serialises install, update,
+  rollback, backup, restore, start, disable and uninstall.
+- **Removal.** `stop` only stops; `disable` also turns publication and the
+  e-mail link off (`start` turns them on); `uninstall` does the same, removes
+  the program and keeps data; `--purge` also removes configuration, accounts
+  and the service account. Backups, the key, stored reports and every other
+  controller setting stay.
 
 Tests:
 
 | Area | Tests |
 |---|---|
-| Life cycle as root | `tests/reports_ops_lab/` (`reports-operations` job): update of an existing Sakura Ansible installation, install twice, sandbox and namespace visibility, Nginx over HTTPS, accounts, e-mail link through sign-in, viewer killed while the controller publishes, retention with 410 and rebuild, update, failed update with automatic rollback, manual rollback, backup and restore without sessions, disable, uninstall, purge and full restore. |
+| Life cycle as root | `tests/reports_ops_lab/` (`reports-operations` job, 17 steps): update of an existing Sakura Ansible installation, a failed install undone, install twice, sandbox and namespace visibility, Nginx over HTTPS, accounts, e-mail link through sign-in, viewer killed while the controller publishes, retention with 410 and rebuild, an older controller backup recovered, a damaged register, update, failed update with automatic rollback, a schema-migrating release rolled back with its database, the administrative lock, manual rollback, backup and restore without sessions, mismatched and failing restores, disable and uninstall turning publication off, purge and full restore. |
 | Without root | `tests_web/test_admin.py`: rendered configuration accepted by the viewer, unit hardening and independence, no fixed address, Nginx example, settings refusals, release module closure, standard-library-only admin, backup encryption and cleaning, tamper detection, backup count. |
-| Controller | `tests/test_publication_ops.py`: withdraw, ledger bounds, rebuild (missing, invalid, stale, orphans, ledger), settings. `tests/test_backup.py`: the three files backed up and checked. |
+| Controller | `tests/test_publication_ops.py`: withdraw, the register at full capacity (100 000 IDs) and 5000 markers, every kind of damage, the queue, repair, older registers, the retry queue, rebuild (missing, invalid, stale, orphans), settings. `tests/test_backup.py`: the files backed up and checked, and the live register merged into an older recovered backup. |
 
 ## Order and dependencies
 

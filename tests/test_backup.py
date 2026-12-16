@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -76,7 +78,7 @@ class BackupTests(unittest.TestCase):
         # Stage 11 (issue #41): publish.json, report-link.json and the retention ledger.
         files = {"publish.json": {"version": 1, "directory": "/var/lib/sakura-reports-publication"},
                  "report-link.json": {"version": 1, "base_url": "https://reports.example.org"},
-                 "publication-removed.json": {"version": 1, "removed": {"20261101T000000-0123456789ab":
+                 "publication-removed.json": {"version": 2, "removed": {"20261101T000000-0123456789ab":
                                                                         "2026-12-01T00:00:00+00:00"}}}
         for name, value in files.items():
             core.atomic_json(self.store.base / name, value)
@@ -92,7 +94,8 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(json.loads((dest / ".sakura-automation" / name).read_text()), value)
         for name, broken in (("publish.json", {"version": 1, "directory": "relative"}),
                              ("report-link.json", {"version": 1, "base_url": "http://reports.example.org"}),
-                             ("publication-removed.json", {"version": 1, "removed": {"x": 1}})):
+                             ("publication-removed.json", {"version": 2, "removed": {"x": 1}}),
+                             ("publication-removed.queue.json", {"version": 1, "removed": {}})):
             with self.subTest(file=name):
                 core.atomic_json(self.store.base / name, broken)
                 m = backup.create(self.store)
@@ -100,7 +103,34 @@ class BackupTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "recovered"):
                         backup.restore(self.store, m["id"], self.home / ("bad-" + name))
                 self.assertFalse((self.home / ("bad-" + name)).exists())
-                core.atomic_json(self.store.base / name, files[name])
+                if name in files:
+                    core.atomic_json(self.store.base / name, files[name])
+                else:
+                    (self.store.base / name).unlink()
+
+    def test_an_older_backup_never_forgets_later_removals(self):
+        # Stage 11 review: the live removal register is merged into the recovered copy.
+        old = {"20261101T000000-0123456789ab": "2026-12-01T00:00:00+00:00"}
+        core.atomic_json(self.store.base / "publication-removed.json", {"version": 2, "removed": old})
+        m = backup.create(self.store)
+        later = {**old, "20261201T000000-0123456789ab": "2026-12-15T00:00:00+00:00"}
+        core.atomic_json(self.store.base / "publication-removed.json", {"version": 2, "removed": later})
+        core.atomic_json(self.store.base / "publication-removed.queue.json",
+                         {"version": 2, "removed": {"20261202T000000-0123456789ab": "2026-12-16T00:00:00+00:00"}})
+        with patch("sakura_jobs.inventory_targets", return_value=({"linux"}, {"node"})), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            dest = backup.restore(self.store, m["id"], self.home / "recovered")
+        recovered = json.loads((dest / ".sakura-automation/publication-removed.json").read_text())["removed"]
+        self.assertEqual(set(recovered), set(later) | {"20261202T000000-0123456789ab"})
+        self.assertIn("2 report IDs removed since this backup were carried over", out.getvalue())
+        # A damaged live register does not stop the recovery; the markers still protect.
+        (self.store.base / "publication-removed.json").write_text("{broken")
+        with patch("sakura_jobs.inventory_targets", return_value=({"linux"}, {"node"})), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            dest = backup.restore(self.store, m["id"], self.home / "recovered-2")
+        self.assertIn("Warning: the live removal register is unusable", out.getvalue())
+        self.assertEqual(set(json.loads((dest / ".sakura-automation/publication-removed.json").read_text())["removed"]),
+                         set(old))
 
     def test_corruption_and_extra_files(self):
         m = backup.create(self.store)

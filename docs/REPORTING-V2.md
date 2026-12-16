@@ -429,6 +429,7 @@ reports produce messages identical to the code before stage 10. A test
 compares them with SHA-256 fingerprints in
 `tests/data/email-before-stage-10.json`, made by `tests/email_snapshot.py`.
 Controller backups (`sakura backup`) include this file, `publish.json` and
-the publication ledger `publication-removed.json` (stage 11). Published
+the removal register `publication-removed.json` with its queue (stage 11);
+recovery merges the live register in. Published
 copies are rebuilt from stored reports with `sakura publication rebuild`;
 see `docs/SAKURA-REPORTS-OPERATIONS.md`.

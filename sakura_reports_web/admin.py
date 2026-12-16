@@ -6,7 +6,7 @@ Three kinds of command, each run by the account that owns what it changes:
         sakura-reports install --controller-user USER --controller-root DIR --domain HOST [options]
         sakura-reports status | check
         sakura-reports start | stop | restart | logs [--lines N] [--since TIME]
-        sakura-reports update [--revision REV] | rollback
+        sakura-reports update [--revision REV] | rollback [--with-backup ID]
         sakura-reports backup [create | list | verify [ID]] | restore ID --confirm RESTORE
         sakura-reports disable | uninstall --confirm UNINSTALL [--purge] [--no-backup]
     as the service account (root is switched to it):
@@ -41,8 +41,9 @@ virtual environment exists. Backups need ``cryptography`` and run from that envi
 """
 import argparse
 import base64
-from contextlib import closing
+from contextlib import closing, contextmanager
 import datetime as dt
+import fcntl
 import grp
 import hashlib
 import io
@@ -109,6 +110,7 @@ class Layout:
         self.venvs = self.opt / "venvs"
         self.current = self.opt / "current"
         self.previous = self.opt / "previous"
+        self.lock = p / "run/sakura-reports-admin.lock"
 
 
 L = Layout()
@@ -181,6 +183,81 @@ def link(target, name):
     temp = name.parent / ("." + name.name + "." + secrets.token_hex(4))
     os.symlink(target, temp)
     os.replace(temp, name)
+
+
+@contextmanager
+def admin_lock():
+    """One administrative operation at a time: install, update, rollback, backup, restore, disable, uninstall."""
+    L.lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(L.lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Failure("another sakura-reports operation is running (install, update, rollback, backup, "
+                          "restore, disable or uninstall); try again when it has finished") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+class Snapshot:
+    """A file's bytes, mode and owner (or its absence), to put back when an operation fails."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        try:
+            info = self.path.lstat()
+            self.data = self.path.read_bytes() if stat.S_ISREG(info.st_mode) else None
+            self.meta = (stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid)
+            self.exists = True
+        except FileNotFoundError:
+            self.data, self.meta, self.exists = None, None, False
+
+    def put_back(self):
+        if self.exists and self.data is not None:
+            mode, owner, group = self.meta
+            write_file(self.path, self.data, mode, owner, group)
+        elif not self.exists:
+            self.path.unlink(missing_ok=True)
+
+
+class Undo:
+    """Steps to reverse, newest first, when an operation fails part-way."""
+
+    def __init__(self):
+        self.steps = []
+
+    def add(self, description, action):
+        self.steps.append((description, action))
+
+    def run(self):
+        failed = []
+        for description, action in reversed(self.steps):
+            try:
+                action()
+            except Exception as error:  # noqa: BLE001 - undo as much as possible, then report
+                failed.append(f"{description} ({type(error).__name__}: {error})")
+        self.steps = []
+        return failed
+
+
+def db_schema(path=None):
+    """The accounts database's schema version, or None without a database."""
+    path = Path(path or L.data / "accounts.sqlite3")
+    if not path.exists():
+        return None
+    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)) as db:
+        row = db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    return int(row[0]) if row and str(row[0]).isdigit() else None
+
+
+def release_schema(release):
+    """The newest accounts schema a release supports (SCHEMA_VERSION in its accounts.py)."""
+    text = (Path(release) / "sakura_reports_web" / "accounts.py").read_text()
+    match = re.search(r"^SCHEMA_VERSION = ([0-9]+)$", text, re.M)
+    require(match is not None, f"cannot tell which database schema {Path(release).name} supports")
+    return int(match.group(1))
 
 
 def gid(name):
@@ -477,7 +554,7 @@ def export_release(source, revision):
 def build_venv(release):
     """The environment for this release's lock, shared by releases with the same lock."""
     lock = release / "sakura_reports_web" / "requirements.lock"
-    digest = hashlib.sha256(lock.read_bytes()).hexdigest()[:16]
+    digest = _lock_digest(release)
     venv = L.venvs / digest
     if not (venv / ".complete").is_file():
         shutil.rmtree(venv, ignore_errors=True)
@@ -505,9 +582,9 @@ def build_venv(release):
     return venv
 
 
-def check_release(release):
-    """The release, as the service account, with the live configuration: ``--check``."""
-    result = run([str(release / "venv/bin/python"), "-s", "-m", "sakura_reports_web", "--config", str(L.config),
+def check_release(release, config=None):
+    """The release, as the service account, with the live (or the given) configuration: ``--check``."""
+    result = run([str(release / "venv/bin/python"), "-s", "-m", "sakura_reports_web", "--config", str(config or L.config),
                   "--check"], user=ACCOUNT, check=False,
                  env={"PYTHONPATH": str(release), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONSAFEPATH": "1"})
     out = (result.stdout + result.stderr).decode("utf-8", "replace").strip().splitlines()
@@ -565,17 +642,21 @@ def listening_addresses(port):
 
 # Install ----------------------------------------------------------------------------------------------
 
-def ensure_accounts(settings):
+def ensure_accounts(settings, undo=None):
     try:
         group = grp.getgrnam(ACCOUNT)
     except KeyError:
         run(["groupadd", "--system", ACCOUNT])
+        if undo:
+            undo.add("remove the group " + ACCOUNT, lambda: run(["groupdel", ACCOUNT]))
         group = grp.getgrnam(ACCOUNT)
     try:
         user = pwd.getpwnam(ACCOUNT)
     except KeyError:
         run(["useradd", "--system", "--gid", ACCOUNT, "--home-dir", str(L.data), "--no-create-home",
              "--shell", "/usr/sbin/nologin", "--comment", "Sakura Reports viewer", ACCOUNT])
+        if undo:
+            undo.add("remove the account " + ACCOUNT, lambda: run(["userdel", ACCOUNT]))
         user = pwd.getpwnam(ACCOUNT)
     require(user.pw_uid != 0 and user.pw_gid == group.gr_gid, f"the account {ACCOUNT} exists with another primary group")
     require(user.pw_shell.endswith("nologin") or user.pw_shell.endswith("false"),
@@ -586,7 +667,7 @@ def ensure_accounts(settings):
     require(pwd.getpwnam(controller).pw_gid != group.gr_gid, "the controller's primary group must not be " + ACCOUNT)
 
 
-def ensure_publication_dir(settings):
+def ensure_publication_dir(settings, undo=None):
     path = Path(settings["publication_dir"])
     for parent in reversed(path.parents):
         info = parent.lstat()
@@ -594,6 +675,12 @@ def ensure_publication_dir(settings):
                 f"{parent} must be a root-owned directory that others cannot write")
     if not path.exists():
         path.mkdir(mode=0o750)
+        if undo:
+            undo.add("remove " + str(path), path.rmdir)
+    elif undo:
+        old = path.lstat()
+        undo.add("restore the owner and mode of " + str(path),
+                 lambda: (os.chown(path, old.st_uid, old.st_gid), os.chmod(path, stat.S_IMODE(old.st_mode))))
     info = path.lstat()
     require(stat.S_ISDIR(info.st_mode), f"{path} is not a directory")
     os.chown(path, uid(settings["controller_user"]), gid(ACCOUNT))
@@ -607,22 +694,48 @@ def controller_command(settings, *args, check=True, capture=True):
                cwd=root, check=check, capture=capture)
 
 
-def enable_publication(settings):
-    path = Path(settings["controller_root"]) / ".sakura-automation" / "publish.json"
-    try:
-        current = json.loads(path.read_text()).get("directory")
-    except FileNotFoundError:
-        current = None
-    except (OSError, ValueError, AttributeError):
-        raise Failure(f"{path} is unreadable; fix it as the controller account first") from None
-    require(current in (None, settings["publication_dir"]),
-            f"publication is already configured for {current}; use --publication-dir {current}")
-    if current is None:
+def publication_state(settings):
+    """(publication directory or None, e-mail link origin or None) as the controller has them."""
+    base = Path(settings["controller_root"]) / ".sakura-automation"
+    values = []
+    for name, key in (("publish.json", "directory"), ("report-link.json", "base_url")):
+        try:
+            values.append(json.loads((base / name).read_text()).get(key))
+        except FileNotFoundError:
+            values.append(None)
+        except (OSError, ValueError, AttributeError):
+            raise Failure(f"{base / name} is unreadable; fix it as the controller account first") from None
+    return tuple(values)
+
+
+def enable_publication(settings, undo=None):
+    """Turn on publication (and the e-mail link with --email-link), as the controller account."""
+    directory, origin = publication_state(settings)
+    require(directory in (None, settings["publication_dir"]),
+            f"publication is already configured for {directory}; use --publication-dir {directory}")
+    if directory is None:
         controller_command(settings, "publication", "enable", settings["publication_dir"])
+        if undo:
+            undo.add("turn publication off again", lambda: controller_command(settings, "publication", "disable"))
         say(f"Publication enabled for the controller: {settings['publication_dir']}")
-    if settings["email_link"]:
-        controller_command(settings, "publication", "link", "on", "https://" + settings["domain"])
-        say("E-mail link enabled: https://" + settings["domain"] + "/reports/<report ID>")
+    wanted = "https://" + settings["domain"]
+    if settings["email_link"] and origin != wanted:
+        controller_command(settings, "publication", "link", "on", wanted)
+        if undo:
+            undo.add("put the e-mail link back", lambda: controller_command(
+                settings, "publication", "link", *(("on", origin) if origin else ("off",))))
+        say("E-mail link enabled: " + wanted + "/reports/<report ID>")
+
+
+def disable_publication(settings):
+    """Stop publication and the e-mail link, as the controller account. Reports and other settings stay."""
+    directory, origin = publication_state(settings)
+    if origin is not None:
+        controller_command(settings, "publication", "link", "off")
+    if directory is not None:
+        controller_command(settings, "publication", "disable")
+    say("Publication and the e-mail link are off for the controller; reports are still saved and e-mail is "
+        "sent without the link. Published files and every other controller setting were kept.")
 
 
 def init_accounts_db(release):
@@ -633,6 +746,8 @@ def init_accounts_db(release):
 
 
 def install(args):
+    """Install or repair. A failure undoes every change this run made; publication and the e-mail
+    link are turned on only after the service answered its health check."""
     need_root()
     require(shutil.which("systemctl", path=SAFE_PATH) and Path("/run/systemd/system").is_dir(),
             "systemd is required")
@@ -644,13 +759,36 @@ def install(args):
                {k: settings[k] for k in settings if k != "email_link"}
         require(same, "Sakura Reports is installed with other settings; see 'sakura-reports status'. "
                       "Change config.toml, or uninstall first.")
-    ensure_accounts(settings)
-    ensure_dir(L.etc, 0o750, 0, gid(ACCOUNT))
-    for path, mode in ((L.opt, 0o755), (L.releases, 0o755), (L.venvs, 0o755), (L.backups, 0o700)):
+    undo = Undo()
+    was_active = systemctl("is-active", UNIT, check=False).returncode == 0
+    try:
+        _install(args, settings, existing, undo, was_active)
+    except BaseException as error:
+        say("Install failed; undoing its changes.")
+        failed = undo.run()
+        if failed:
+            say("Could not undo: " + "; ".join(failed))
+        if isinstance(error, Failure):
+            raise Failure(f"install failed and was undone: {error}") from None
+        raise
+    return 0
+
+
+def _install(args, settings, existing, undo, was_active):
+    ensure_accounts(settings, undo)
+    for path, mode, owner, group in ((L.etc, 0o750, 0, gid(ACCOUNT)), (L.opt, 0o755, 0, 0), (L.releases, 0o755, 0, 0),
+                                     (L.venvs, 0o755, 0, 0), (L.backups, 0o700, 0, 0),
+                                     (L.data, 0o700, uid(ACCOUNT), gid(ACCOUNT))):
         path.parent.mkdir(parents=True, exist_ok=True)
-        ensure_dir(path, mode)
-    ensure_dir(L.data, 0o700, uid(ACCOUNT), gid(ACCOUNT))
-    ensure_publication_dir(settings)
+        if not path.exists():
+            undo.add("remove " + str(path), lambda path=path: shutil.rmtree(path, ignore_errors=True))
+        ensure_dir(path, mode, owner, group)
+    ensure_publication_dir(settings, undo)
+    # Undone in reverse: the files below are put back first, then the service runs as before.
+    undo.add("restore the service state", lambda: _service_back(was_active))
+    files = [Snapshot(x) for x in (L.key, L.secret, L.config, L.nginx, L.command, L.unit, L.install)]
+    for snapshot in files:
+        undo.add("put back " + str(snapshot.path), snapshot.put_back)
     if not L.key.exists():
         write_file(L.key, base64.urlsafe_b64encode(os.urandom(32)) + b"\n", 0o600)
     if "oidc" in settings["auth"]:
@@ -671,28 +809,51 @@ def install(args):
     else:
         revision = resolve_revision(settings["source"])
         release = export_release(settings["source"], revision)
-        build_venv(release)
+        undo.add("remove the release " + release.name, lambda: shutil.rmtree(release, ignore_errors=True))
+        venv_existed = (L.venvs / _lock_digest(release)).exists()
+        venv = build_venv(release)
+        if not venv_existed:
+            undo.add("remove the new virtual environment", lambda: shutil.rmtree(venv, ignore_errors=True))
         link(Path("releases") / release.name, L.current)
+        undo.add("remove the current link", lambda: L.current.unlink(missing_ok=True))
         say("Release installed: " + release.name)
     init_accounts_db(release)
-    enable_publication(settings)
     ok, detail = check_release(release)
     require(ok, "the viewer cannot start with this configuration: " + detail)
     write_file(L.command, render_command(), 0o755)
     unit_changed = not L.unit.exists() or L.unit.read_text() != render_unit(settings)
     write_file(L.unit, render_unit(settings), 0o644)
-    settings["installed"] = (existing or {}).get("installed") or dt.datetime.now(dt.timezone.utc).isoformat(
+    record = dict(settings)
+    record["installed"] = (existing or {}).get("installed") or dt.datetime.now(dt.timezone.utc).isoformat(
         timespec="seconds")
-    write_file(L.install, json.dumps(settings, indent=1, sort_keys=True) + "\n", 0o644)
+    if existing is not None:
+        record["email_link"] = bool(existing.get("email_link")) or settings["email_link"]
     systemctl("daemon-reload")
     systemctl("enable", UNIT)
-    if unit_changed or systemctl("is-active", UNIT, check=False).returncode:
+    if unit_changed or not was_active:
         systemctl("restart", UNIT)
     require(healthy(), "the service did not become healthy; see 'sakura-reports logs'")
+    # Only a verified installation turns publication and the e-mail link on.
+    enable_publication(record, undo)
+    write_file(L.install, json.dumps(record, indent=1, sort_keys=True) + "\n", 0o644)
+    undo.steps = []
     say(f"Sakura Reports is running on 127.0.0.1:{settings['port']} for https://{settings['domain']}.")
     say(f"Next: add a sign-in account (sudo {PROG} user add NAME) and put an HTTPS proxy in front "
         f"(example: {L.nginx}).")
-    return 0
+
+
+def _service_back(was_active):
+    """After a failed install: the unit files are back; run the old service again, or nothing."""
+    systemctl("daemon-reload", check=False)
+    if was_active and L.unit.exists():
+        systemctl("restart", UNIT, check=False)
+    else:
+        systemctl("disable", "--now", UNIT, check=False)
+        systemctl("reset-failed", UNIT, check=False)
+
+
+def _lock_digest(release):
+    return hashlib.sha256((release / "sakura_reports_web" / "requirements.lock").read_bytes()).hexdigest()[:16]
 
 
 # Status and check -------------------------------------------------------------------------------------
@@ -763,6 +924,14 @@ def check(args):
             item(not readable, f"service account cannot read {path}")
     item(run(["test", "-w", settings["publication_dir"]], user=ACCOUNT, check=False).returncode != 0,
          "service account cannot write the publication directory")
+    try:
+        directory, origin = publication_state(settings)
+        wanted = "https://" + settings["domain"]
+        item(directory == settings["publication_dir"], "the controller publishes into " + settings["publication_dir"])
+        item(origin == wanted if settings.get("email_link") else origin in (None, wanted),
+             "the e-mail link is " + ("on for " + wanted if settings.get("email_link") else "off or " + wanted))
+    except Failure as error:
+        item(False, str(error))
     state = unit_state()
     item(state.get("ActiveState") == "active", "service is active")
     item(healthy(timeout=10), "health endpoint answers on loopback")
@@ -777,9 +946,11 @@ def check(args):
 
 def start(args):
     need_root()
-    load_settings()
+    settings = load_settings()
     systemctl("enable", "--now", UNIT)
     require(healthy(), "the service did not become healthy; see 'sakura-reports logs'")
+    # After 'disable', publication and the e-mail link come back as install.json has them.
+    enable_publication(settings)
     say("Started; enabled at boot.")
     return 0
 
@@ -800,11 +971,15 @@ def restart(args):
 
 
 def disable(args):
+    """Stop the viewer, keep it off at boot, and turn publication and the e-mail link off.
+
+    'stop' only stops the service. 'start' or 'install' turns everything on again.
+    """
     need_root()
+    settings = load_settings()
     systemctl("disable", "--now", UNIT)
-    say("Disabled and stopped. Configuration, accounts, backups and every Sakura Ansible file are kept. "
-        "The controller still publishes; 'sakura publication link off' (as the controller account) "
-        "removes the link from e-mail.")
+    say("Disabled and stopped. Configuration, accounts and backups are kept.")
+    disable_publication(settings)
     return 0
 
 
@@ -828,6 +1003,27 @@ def switch(release, settings):
     return healthy()
 
 
+def _try_switch(release, settings):
+    """switch(), with any exception (a failed write, systemctl, an interruption) as a failed switch."""
+    try:
+        return switch(release, settings), None
+    except BaseException as error:  # noqa: BLE001 - every failure leads to a rollback
+        return False, error
+
+
+def _put_back(release, settings, schema_before, backup_id):
+    """Return to ``release``. If the failed release changed the database schema, the database
+    is restored first from ``backup_id``, made just before, so the old code can open it."""
+    schema_now = db_schema()
+    if schema_now != schema_before and backup_id:
+        say(f"The accounts database changed schema ({schema_before} to {schema_now}); "
+            f"restoring it from backup {backup_id}.")
+        systemctl("stop", UNIT, check=False)
+        _install_database(_staged_database(backup_id))
+    ok, error = _try_switch(release, settings)
+    return ok, error
+
+
 def update(args):
     need_root()
     settings = load_settings()
@@ -837,6 +1033,7 @@ def update(args):
     if revision == release_revision(current) and not args.force:
         say(f"Already at {revision[:12]}. Nothing changed.")
         return 0
+    schema_before = db_schema()
     backup = create_backup(reason="before update")
     say("Verified pre-update backup: " + backup)
     release = export_release(settings["source"], revision)
@@ -846,21 +1043,31 @@ def update(args):
         require(ok, "the new release cannot start with this configuration: " + detail)
     except BaseException:
         shutil.rmtree(release, ignore_errors=True)
+        # The check opens the accounts database and may already have upgraded its schema.
+        if db_schema() != schema_before:
+            ok, _ = _put_back(current, settings, schema_before, backup)
+            say(f"The accounts database was put back to schema {schema_before}"
+                + ("" if ok else "; the service is not healthy, see 'sakura-reports logs'") + ".")
         raise
     old_previous = os.readlink(L.previous) if L.previous.is_symlink() else None
     link(Path("releases") / current.name, L.previous)
-    if switch(release, settings):
+    ok, error = _try_switch(release, settings)
+    if ok:
         prune_releases()
         say(f"Updated to {revision[:12]} ({release.name}). Previous release kept for 'sakura-reports rollback'.")
         return 0
-    say("The new release did not become healthy; rolling back.")
-    healthy_again = switch(current, settings)
+    reason = f"{type(error).__name__}: {error}" if error else "it did not become healthy"
+    say(f"The new release failed ({reason}); rolling back to {current.name}.")
+    healthy_again, again = _put_back(current, settings, schema_before, backup)
     if old_previous:
         link(Path(old_previous), L.previous)
     else:
-        L.previous.unlink()
-    require(healthy_again, "rollback did not become healthy either; see 'sakura-reports logs'")
-    raise Failure(f"update failed; rolled back to {current.name}. The failed release is kept for inspection.")
+        L.previous.unlink(missing_ok=True)
+    require(healthy_again, "rollback did not become healthy either"
+            + (f" ({type(again).__name__}: {again})" if again else "") + f"; see 'sakura-reports logs'. "
+            f"Backup {backup} holds the state before the update.")
+    raise Failure(f"update failed ({reason}); rolled back to {current.name}. "
+                  "The failed release is kept for inspection.")
 
 
 def rollback(args):
@@ -868,12 +1075,35 @@ def rollback(args):
     settings = load_settings()
     require(L.previous.is_symlink() and L.previous.resolve().is_dir(), "no previous release to roll back to")
     current, previous = L.current.resolve(), L.previous.resolve()
-    if switch(previous, settings):
+    schema_now, supported = db_schema(), release_schema(previous)
+    restore_from = None
+    if schema_now is not None and schema_now > supported:
+        candidates = [i for i in backup_ids() if (_manifest(i).get("db_schema") or 0) <= supported]
+        require(args.with_backup is not None,
+                f"the accounts database has schema {schema_now}; {previous.name} supports up to {supported}. "
+                "Roll back together with a backup made before the update; account changes since then are lost: "
+                f"sakura-reports rollback --with-backup {candidates[0] if candidates else 'ID'}")
+        manifest = verify_backup(args.with_backup)
+        require((manifest.get("db_schema") or 0) <= supported,
+                f"backup {args.with_backup} has schema {manifest.get('db_schema')}; {previous.name} supports {supported}")
+        restore_from = manifest["id"]
+    if restore_from:
+        safety = create_backup(reason="before rollback")
+        say("Current state saved first: " + safety)
+        systemctl("stop", UNIT, check=False)
+        _install_database(_staged_database(restore_from))
+    ok, error = _try_switch(previous, settings)
+    if ok:
         link(Path("releases") / current.name, L.previous)
-        say(f"Rolled back to {previous.name}. 'sakura-reports rollback' again returns to {current.name}.")
+        say(f"Rolled back to {previous.name}"
+            + (f" with the accounts of backup {restore_from}" if restore_from else "")
+            + f". 'sakura-reports rollback' again returns to {current.name}.")
         return 0
-    switch(current, settings)
-    raise Failure(f"{previous.name} did not become healthy; kept {current.name}")
+    back, _ = _put_back(current, settings, db_schema(), None) if not restore_from else \
+        _put_back(current, settings, schema_now, safety)
+    raise Failure(f"{previous.name} did not become healthy"
+                  + (f" ({type(error).__name__}: {error})" if error else "")
+                  + (f"; kept {current.name}" if back else "; the current release did not recover either"))
 
 
 # Backup and restore ---------------------------------------------------------------------------------------
@@ -924,17 +1154,19 @@ def create_backup(reason="manual"):
 
         add("config.toml", L.config.read_bytes())
         add("install.json", L.install.read_bytes())
+        schema = None
         if (L.data / "accounts.sqlite3").exists():
             with tempfile.TemporaryDirectory(dir=L.backups) as tmp:
                 copy = Path(tmp) / "accounts.sqlite3"
                 _snapshot_db(copy)
+                schema = db_schema(copy)
                 add("accounts.sqlite3.enc", fernet.encrypt(copy.read_bytes()))
         if L.secret.exists():
             add("oidc-client-secret.enc", fernet.encrypt(L.secret.read_bytes()))
         current = L.current.resolve() if L.current.is_symlink() else None
         manifest = {"schema": 1, "id": ident, "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                     "reason": reason, "release": current.name if current else None, "key": fingerprint,
-                    "files": files}
+                    "db_schema": schema, "files": files}
         write_file(staging / "manifest.json", json.dumps(manifest, indent=1, sort_keys=True) + "\n", 0o600)
         os.chmod(staging, 0o700)
         os.rename(staging, L.backups / ident)
@@ -992,25 +1224,23 @@ def backup(args):
     return 0
 
 
-def restore(args):
-    need_root()
-    load_settings()
-    require(args.confirm == "RESTORE", "restoring replaces the live accounts: add --confirm RESTORE")
-    m = verify_backup(args.backup_id)
+def _manifest(ident):
+    try:
+        return verify_backup(ident)
+    except (Failure, OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def _staged_database(ident):
+    """The backup's accounts database, decrypted into the data directory and checked, sessions removed."""
+    m = verify_backup(ident)
     fernet, fingerprint = _fernet()
     require(m["key"] == fingerprint, "this backup was made with another backup key")
-    path = L.backups / m["id"]
-    database = secret = None
-    if "accounts.sqlite3.enc" in m["files"]:
-        database = fernet.decrypt((path / "accounts.sqlite3.enc").read_bytes())
-    if "oidc-client-secret.enc" in m["files"]:
-        secret = fernet.decrypt((path / "oidc-client-secret.enc").read_bytes())
-    config = (path / "config.toml").read_bytes()
-    tomllib.loads(config.decode("utf-8"))
-    staged = None
-    if database is not None:
-        staged = L.data / (".restore-" + secrets.token_hex(4))
-        staged.write_bytes(database)
+    require("accounts.sqlite3.enc" in m["files"], f"backup {ident} holds no account database")
+    data = fernet.decrypt((L.backups / m["id"] / "accounts.sqlite3.enc").read_bytes())
+    staged = L.data / (".restore-" + secrets.token_hex(4))
+    staged.write_bytes(data)
+    try:
         with closing(sqlite3.connect(staged)) as db:
             require(db.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "the backed-up database is damaged")
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -1019,27 +1249,140 @@ def restore(args):
                 if table in tables:
                     db.execute(f"DELETE FROM {table}")  # noqa: S608
             db.commit()
-    before = create_backup(reason="before restore") if (L.data / "accounts.sqlite3").exists() else None
-    if before:
-        say("Current state saved first: " + before)
-    systemctl("stop", UNIT)
+        os.chown(staged, uid(ACCOUNT), gid(ACCOUNT))
+        os.chmod(staged, 0o600)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    return staged
+
+
+def _install_database(staged):
+    """Replace the live accounts database by ``staged`` (the service must be stopped)."""
+    live = L.data / "accounts.sqlite3"
+    for suffix in ("-wal", "-shm"):
+        Path(str(live) + suffix).unlink(missing_ok=True)
+    os.replace(staged, live)
+
+
+def restored_settings_problems(settings, backup_install, config_text, has_secret):
+    """Why a backup's configuration does not fit this installation: [] when it does.
+
+    The backup's install.json must describe this installation, its config.toml must be one
+    the viewer accepts and must agree with install.json (listen address, domain, data and
+    publication directories, sign-in methods, Keycloak settings), and the live unit must be
+    the one install.json renders.
+    """
+    from sakura_reports_web import config as viewer_config
+    problems = []
+    ignored = {"installed", "email_link"}
+    keys = (set(settings) | set(backup_install)) - ignored
+    differ = sorted(k for k in keys if settings.get(k) != backup_install.get(k))
+    if differ:
+        problems.append("install.json differs from this installation: " + ", ".join(differ))
     try:
-        if staged is not None:
-            for suffix in ("-wal", "-shm"):
-                Path(str(L.data / "accounts.sqlite3") + suffix).unlink(missing_ok=True)
-            os.chown(staged, uid(ACCOUNT), gid(ACCOUNT))
-            os.chmod(staged, 0o600)
-            os.replace(staged, L.data / "accounts.sqlite3")
-        if secret is not None:
-            write_file(L.secret, secret, 0o400, uid(ACCOUNT), gid(ACCOUNT))
-        write_file(L.config, config, 0o640, 0, gid(ACCOUNT))
+        cfg = viewer_config.parse(config_text)
+    except viewer_config.ConfigError as error:
+        return problems + [f"config.toml is refused by the viewer: {error}"]
+    checks = [
+        (str(cfg.data_dir) == str(L.data), "data_dir"),
+        (str(cfg.publication_dir) == settings["publication_dir"], "publication_dir"),
+        (cfg.port == settings["port"], "listen port"),
+        (settings["domain"] in cfg.allowed_hosts and cfg.public_origin == "https://" + settings["domain"],
+         "allowed_hosts and public_url"),
+        (sorted(cfg.auth_methods) == sorted(settings["auth"]), "sign-in methods"),
+    ]
+    oidc = settings.get("oidc")
+    if oidc:
+        live = getattr(cfg, "oidc", None)
+        checks.append((live is not None and live.issuer == oidc["issuer"] and live.client_id == oidc["client_id"]
+                       and live.required_role == oidc["required_role"]
+                       and str(live.client_secret_file) == str(L.secret), "Keycloak settings"))
+        checks.append((has_secret, "the Keycloak client secret (neither in the backup nor installed)"))
+    problems += [f"config.toml does not match install.json: {name}" for ok, name in checks if not ok]
+    if not L.unit.is_file() or L.unit.read_text() != render_unit(settings):
+        problems.append("the systemd unit is not the one install.json describes; run 'sakura-reports install' "
+                        "with the same options to repair it first")
+    return problems
+
+
+def restore(args):
+    """Restore a viewer backup. Checked completely before anything changes; a failure afterwards
+    puts the previous database, configuration and secret back and starts the service again."""
+    need_root()
+    settings = load_settings()
+    require(args.confirm == "RESTORE", "restoring replaces the live accounts: add --confirm RESTORE")
+    require(L.current.is_symlink(), "no current release")
+    m = verify_backup(args.backup_id)
+    fernet, fingerprint = _fernet()
+    require(m["key"] == fingerprint, "this backup was made with another backup key")
+    path = L.backups / m["id"]
+    secret = fernet.decrypt((path / "oidc-client-secret.enc").read_bytes()) \
+        if "oidc-client-secret.enc" in m["files"] else None
+    config = (path / "config.toml").read_bytes()
+    try:
+        backup_install = json.loads((path / "install.json").read_text())
+    except ValueError:
+        raise Failure("the backup's install.json is unreadable") from None
+    problems = restored_settings_problems(settings, backup_install, config.decode("utf-8", "replace"),
+                                          secret is not None or L.secret.exists())
+    require(not problems, "this backup does not fit the installation, nothing was changed:\n  " + "\n  ".join(problems))
+    from sakura_reports_web import accounts
+    if m.get("db_schema") is not None:
+        require(m["db_schema"] <= accounts.SCHEMA_VERSION,
+                f"the backup's database has schema {m['db_schema']}; this release supports up to "
+                f"{accounts.SCHEMA_VERSION}. Update first, then restore.")
+    staged = _staged_database(m["id"]) if "accounts.sqlite3.enc" in m["files"] else None
+    candidate = L.etc / (".config.restore-" + secrets.token_hex(4))
+    try:
+        write_file(candidate, config, 0o640, 0, gid(ACCOUNT))
+        ok, detail = check_release(L.current.resolve(), candidate)
+        require(ok, "the viewer refuses the backup's configuration: " + detail)
+        before = create_backup(reason="before restore") if (L.data / "accounts.sqlite3").exists() else None
+        if before:
+            say("Current state saved first: " + before)
+        aside = {}
+        systemctl("stop", UNIT)
+        try:
+            live_db = L.data / "accounts.sqlite3"
+            for name in ("accounts.sqlite3", "accounts.sqlite3-wal", "accounts.sqlite3-shm") if staged else ():
+                if (L.data / name).exists():
+                    aside[L.data / name] = L.data / (".pre-restore-" + name)
+                    os.replace(L.data / name, aside[L.data / name])
+            # The secret is replaced only when the backup has one; otherwise the installed one stays.
+            for live in (L.config,) + ((L.secret,) if secret is not None else ()):
+                if live.exists():
+                    aside[live] = live.with_name("." + live.name + ".pre-restore")
+                    os.replace(live, aside[live])
+            if staged is not None:
+                os.replace(staged, live_db)
+            if secret is not None:
+                write_file(L.secret, secret, 0o400, uid(ACCOUNT), gid(ACCOUNT))
+            os.replace(candidate, L.config)
+            systemctl("start", UNIT, check=False)
+            require(healthy(), "the service did not become healthy with the restored state")
+        except BaseException as error:
+            say(f"Restore failed ({type(error).__name__}: {error}); putting the previous state back.")
+            systemctl("stop", UNIT, check=False)
+            # Remove what the restore created where nothing was before, then put the old files back.
+            created = [L.data / n for n in ("accounts.sqlite3", "accounts.sqlite3-wal", "accounts.sqlite3-shm")]
+            created += [L.config] + ([L.secret] if secret is not None else [])
+            for path_now in created:
+                if path_now not in aside and (path_now != L.data / "accounts.sqlite3" or staged is not None):
+                    path_now.unlink(missing_ok=True)
+            for live, kept in aside.items():
+                os.replace(kept, live)
+            systemctl("start", UNIT, check=False)
+            back = healthy()
+            raise Failure("restore failed and was undone; " + ("the service runs as before" if back else
+                          "the service is not healthy, see 'sakura-reports logs'")
+                          + (f". Backup {before} holds the state before the restore." if before else "")) from None
+        for kept in aside.values():
+            kept.unlink(missing_ok=True)
     finally:
-        if staged is not None and staged.exists():
-            staged.unlink()
-    systemctl("start", UNIT, check=False)
-    if not healthy():
-        raise Failure("restored, but the service is not healthy; see 'sakura-reports logs'"
-                      + (f". The state before the restore is backup {before}." if before else ""))
+        candidate.unlink(missing_ok=True)
+        if staged is not None:
+            staged.unlink(missing_ok=True)
     say(f"Restored {m['id']}: accounts, configuration and OIDC secret. Every session was ended; "
         "users sign in again.")
     return 0
@@ -1053,6 +1396,8 @@ def uninstall(args):
     require(args.confirm == "UNINSTALL", "add --confirm UNINSTALL")
     if not args.no_backup and (L.data / "accounts.sqlite3").exists() and L.current.is_symlink():
         say("Final backup: " + create_backup(reason="before uninstall"))
+    # First the controller stops publishing and linking, so no e-mail points at a viewer being removed.
+    disable_publication(settings)
     systemctl("disable", "--now", UNIT, check=False)
     L.unit.unlink(missing_ok=True)
     systemctl("daemon-reload", check=False)
@@ -1077,9 +1422,8 @@ def uninstall(args):
     else:
         kept = [str(L.etc), str(L.data), f"account {ACCOUNT}"] + kept
     say("Sakura Reports removed. Kept: " + ", ".join(kept) + ".")
-    say("Not touched: Sakura Ansible, its reports and settings, publish.json, report-link.json and "
-        f"{settings['publication_dir']}. To stop publishing, as {settings['controller_user']}: "
-        "'sakura publication link off' and 'sakura publication disable'.")
+    say("Not touched: Sakura Ansible's stored reports, schedules, e-mail and other settings, and the published "
+        f"files in {settings['publication_dir']}. Install again to turn publication back on.")
     return 0
 
 
@@ -1132,8 +1476,10 @@ def parser():
     i.add_argument("--email-link", action="store_true", help="also add the View full report link to e-mail")
     sub.add_parser("status", help="installation and service state")
     sub.add_parser("check", help="verify files, isolation, configuration and health; needs root")
-    for name in ("start", "stop", "restart", "disable", "rollback"):
+    for name in ("start", "stop", "restart", "disable"):
         sub.add_parser(name)
+    rb = sub.add_parser("rollback", help="switch to the previous release")
+    rb.add_argument("--with-backup", help="also restore this backup's accounts, when the database schema requires it")
     lg = sub.add_parser("logs")
     lg.add_argument("--lines", type=int, default=100)
     lg.add_argument("--since")
@@ -1158,6 +1504,7 @@ def parser():
     return p
 
 
+LOCKED = frozenset(("install", "update", "rollback", "restore", "disable", "uninstall", "start"))
 COMMANDS = {"install": install, "status": status, "check": check, "start": start, "stop": stop,
             "restart": restart, "disable": disable, "logs": logs, "update": update, "rollback": rollback,
             "backup": backup, "restore": restore, "uninstall": uninstall}
@@ -1171,6 +1518,10 @@ def main(argv=None):
         if argv and argv[0] == "publication":
             delegate_publication(argv[1:])
         args = parser().parse_args(argv)
+        if args.command in LOCKED or (args.command == "backup" and args.backup_action in (None, "create")):
+            need_root()
+            with admin_lock():
+                return COMMANDS[args.command](args)
         return COMMANDS[args.command](args)
     except Failure as error:
         print(f"{PROG}: {error}", file=sys.stderr)

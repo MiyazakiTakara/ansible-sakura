@@ -19,6 +19,7 @@ import select
 import shutil
 import ssl
 import subprocess
+import textwrap
 import sys
 import time
 import urllib.parse
@@ -151,6 +152,50 @@ class Lab:
 
     # Service helpers -------------------------------------------------------------------------------
 
+    def tamper(self, ident, config=None, database_sql=None):
+        """A copy of a viewer backup with a changed config.toml or database, re-signed as root can."""
+        code = textwrap.dedent("""
+            import hashlib, json, secrets, shutil, sqlite3, sys, tempfile
+            from pathlib import Path
+            from cryptography.fernet import Fernet
+            src = Path("/var/backups/sakura-reports", sys.argv[1])
+            new = sys.argv[1][:-8] + secrets.token_hex(4)
+            dst = src.parent / new
+            shutil.copytree(src, dst)
+            m = json.loads((dst / "manifest.json").read_text())
+            m["id"] = new
+            if sys.argv[2]:
+                (dst / "config.toml").write_text(sys.argv[2])
+            if sys.argv[3]:
+                f = Fernet(Path("/etc/sakura-reports/backup.key").read_bytes().strip())
+                with tempfile.TemporaryDirectory() as tmp:
+                    db = Path(tmp) / "a.sqlite3"
+                    db.write_bytes(f.decrypt((dst / "accounts.sqlite3.enc").read_bytes()))
+                    with sqlite3.connect(db) as c:
+                        c.executescript(sys.argv[3])
+                    (dst / "accounts.sqlite3.enc").write_bytes(f.encrypt(db.read_bytes()))
+            for name in m["files"]:
+                data = (dst / name).read_bytes()
+                m["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+            (dst / "manifest.json").write_text(json.dumps(m))
+            print(new)
+        """)
+        return sh("/opt/sakura-reports/current/venv/bin/python", "-s", "-c", code, ident, config or "",
+                  database_sql or "").stdout.strip()
+
+    def db_schema(self):
+        code = ("import sqlite3; c = sqlite3.connect('file:/var/lib/sakura-reports/accounts.sqlite3?mode=ro', uri=True);"
+                "print(c.execute(\"SELECT value FROM meta WHERE key = 'schema_version'\").fetchone()[0])")
+        return sh("python3", "-c", code).stdout.strip()
+
+    def controller_settings(self):
+        base = self.root / ".sakura-automation"
+        return tuple((base / name).exists() for name in ("publish.json", "report-link.json"))
+
+    def write_as_controller(self, path, text):
+        sh("python3", "-c", "import sys, pathlib; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])", str(path), text,
+           user=self.ctl)
+
     def reports(self, *args, ok=True):
         return sh(COMMAND, *args, ok=ok)
 
@@ -173,10 +218,28 @@ def run(lab):
     check(sorted(p.stem for p in (lab.root / ".sakura-automation/reports").glob("*.json")) == sorted(old), "history")
     step(f"guarded update of the existing Sakura Ansible {before[:12]} -> {lab.head[:12]}, history kept")
 
-    # 2. Install from the controller's repository, then again: nothing changes the second time.
+    # 2. Install from the controller's repository. First it fails (the port is taken) and undoes
+    #    everything; then it works, and a second install changes nothing.
     install = [str(lab.repo / "sakura_reports_web/sakura-reports"), "install", "--controller-user", lab.ctl,
                "--controller-root", str(lab.root), "--domain", DOMAIN, "--email-link"]
+    blocker = subprocess.Popen(["python3", "-m", "http.server", "--bind", "127.0.0.1", "8470"], cwd="/",
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    try:
+        result = sh(*install, ok=False)
+    finally:
+        blocker.terminate()
+        blocker.wait()
+    check("install failed and was undone" in result.stderr, result.stdout + result.stderr)
+    leftovers = [p for p in ("/etc/sakura-reports", "/opt/sakura-reports", "/var/lib/sakura-reports",
+                             "/var/backups/sakura-reports", "/var/lib/sakura-reports-publication", COMMAND,
+                             "/etc/systemd/system/sakura-reports.service") if os.path.lexists(p)]
+    check(not leftovers, f"left after a failed install: {leftovers}")
+    check(sh("id", "sakura-reports", ok=None).returncode != 0, "account left after a failed install")
+    check(lab.controller_settings() == (False, False), "publication turned on by a failed install")
+    step("a failed install (port taken) undoes every change and never turns publication on")
     sh(*install)
+    check(lab.controller_settings() == (True, True), "publication and link after install")
     unit = Path("/etc/systemd/system/sakura-reports.service").read_text()
     config = Path("/etc/sakura-reports/config.toml").read_text()
     release = os.readlink("/opt/sakura-reports/current")
@@ -251,7 +314,8 @@ def run(lab):
 
     # 6. The viewer failing never stops the controller.
     sh("systemctl", "kill", "--signal=SIGKILL", "sakura-reports.service")
-    sh("systemctl", "stop", "sakura-reports.service")
+    lab.reports("stop")
+    check(lab.controller_settings() == (True, True), "stop must only stop the service")
     more = lab.save_reports(1, title="Viewer down")
     check((Path("/var/lib/sakura-reports-publication") / (more[0] + ".json")).is_file(), "published while down")
     check(lab.link_for(more[0]).endswith(more[0]), "link while down")
@@ -260,11 +324,12 @@ def run(lab):
               "-p", "Before", "-p", "BindsTo", "-p", "PartOf").stdout
     check("sakura-ansible" not in deps, deps)
     lab.reports("start")
-    step("viewer stopped: reports saved, published and linked; no unit dependency on Sakura Ansible")
+    step("viewer killed and stopped: reports saved, published and linked; no unit dependency on Sakura Ansible")
 
     # 7. Retention: removed reports answer 410, rebuild never brings them back, markers stay bounded.
     old_reports = lab.save_reports(25, age_days=120, title="Old")
     lab.sakura("housekeeping", "configure", "--retention-days", "30", "--keep-latest", "20")
+    older_backup = lab.sakura("backup").stdout.split("Verified backup: ", 1)[1].split()[0]
     out = lab.sakura("housekeeping", "prune", "--apply", "--confirm", "PRUNE").stdout
     removed = int(re.search(r"Removed: (\d+)", out).group(1))
     check(removed >= 5, out)
@@ -284,6 +349,34 @@ def run(lab):
     out = lab.reports("publication", "status").stdout
     check("Not published: 0" in out, out)
     step(f"retention removed {removed} reports: 410, ledger, rebuild restores the rest and never the removed")
+
+    # 7a. A controller backup from before the retention run: recovering it keeps the later removals.
+    recovered = lab.home / "recovered-before-retention"
+    out = lab.sakura("restore", older_backup, "--destination", str(recovered), "--confirm", "RESTORE").stdout
+    check(f"{removed} report IDs removed since this backup were carried over" in out, out)
+    kept = json.loads((recovered / ".sakura-automation/publication-removed.json").read_text())["removed"]
+    check(set(ledger) <= set(kept), "recovered register lost removals")
+    check(all((recovered / ".sakura-automation/reports" / (x + ".json")).exists() for x in ledger),
+          "the older backup holds the removed sources")
+    step("an older controller backup, recovered, carries the later removals: its rebuild cannot republish them")
+
+    # 7b. A damaged removal register is never taken as empty: rebuild and retry refuse, reporting goes on.
+    register = lab.root / ".sakura-automation/publication-removed.json"
+    lab.write_as_controller(register, "{damaged")
+    for argv in (("publication", "rebuild", "--apply", "--confirm", "REBUILD"), ("publication", "retry")):
+        result = lab.sakura(*argv, ok=False)
+        check("refused: a damaged removal register" in result.stdout + result.stderr, result.stdout + result.stderr)
+    result = lab.sakura("publication", "status", ok=False)
+    check("Removal register: DAMAGED" in result.stdout, result.stdout)
+    fresh = lab.save_reports(1, title="Damaged register")
+    check((Path("/var/lib/sakura-reports-publication") / (fresh[0] + ".json")).is_file(), "publishing with damage")
+    check(lab.link_for(fresh[0]).endswith(fresh[0]), "e-mail link with a damaged register")
+    check(lab.https("GET", "/reports/" + gone)[0] == 410, "410 with a damaged register")
+    lab.sakura("publication", "repair-register", "--confirm", "REPAIR")
+    check(set(ledger) <= set(json.loads(register.read_text())["removed"]), "repaired register")
+    lab.sakura("publication", "rebuild", "--apply", "--confirm", "REBUILD")
+    check(lab.https("GET", "/reports/" + gone)[0] == 410, "removed report after repair")
+    step("damaged register: rebuild and retry refuse, saving, publishing and links go on; repair from markers")
 
     # 8. Update, idempotent update, failed update with automatic rollback, rollback on request.
     sh("bash", "-c", f"echo lab >> {lab.repo}/sakura_reports_web/README.md", user=lab.ctl)
@@ -311,6 +404,39 @@ def run(lab):
     check(lab.https("GET", "/reports/" + published[0])[0] == 200, "healthy after rollbacks")
     step("update, update again (nothing), failed update rolled back automatically, rollback and back on request")
 
+    # 8a. A release that upgrades the database schema and then fails: the database goes back too.
+    accounts_py = (lab.repo / "sakura_reports_web/accounts.py").read_text()
+    migrating = accounts_py.replace("SCHEMA_VERSION = 3", "SCHEMA_VERSION = 4", 1).replace(
+        "MIGRATIONS = {1: SCHEMA_V2, 2: SCHEMA_V3}",
+        "MIGRATIONS = {1: SCHEMA_V2, 2: SCHEMA_V3, 3: ('CREATE TABLE lab_extra (id INTEGER PRIMARY KEY)',)}", 1)
+    check(migrating.count("lab_extra") == 1 and "SCHEMA_VERSION = 4" in migrating, "migrating release")
+    lab.write_as_controller(lab.repo / "sakura_reports_web/accounts.py", migrating)
+    lab.write_as_controller(lab.repo / "sakura_reports_web/__main__.py", broken)
+    lab.commit("lab: schema 4, then fails to serve")
+    check(lab.db_schema() == "3", "schema before")
+    result = lab.reports("update", ok=False)
+    text = result.stdout + result.stderr
+    check("changed schema (3 to 4)" in text and "rolled back" in text, text)
+    check(lab.db_schema() == "3", "schema after the automatic rollback: " + lab.db_schema())
+    check(os.readlink("/opt/sakura-reports/current") == current, "release after the schema rollback")
+    check(lab.sign_in("alice")[0] == 303, "sign-in after the schema rollback")
+    sh("git", "-C", str(lab.repo), "revert", "--no-edit", "HEAD", user=lab.ctl)
+    step("a release that migrates the database and fails: rolled back with the database of the pre-update backup")
+
+    # 8b. One administrative operation at a time.
+    # -o: the lock stays with flock itself, so terminating it releases the lock.
+    holder = subprocess.Popen(["flock", "-o", "/run/sakura-reports-admin.lock", "sleep", "60"])
+    time.sleep(1)
+    try:
+        for argv in (("update",), ("backup",), ("rollback",), ("disable",)):
+            result = lab.reports(*argv, ok=False)
+            check("another sakura-reports operation is running" in result.stderr, f"{argv}: {result.stderr}")
+    finally:
+        holder.terminate()
+        holder.wait()
+    check(lab.reports("status").returncode == 0, "status is never locked")
+    step("the administrative lock refuses update, backup, rollback and disable while another operation runs")
+
     # 9. Backup and restore: accounts come back, sessions and tokens never.
     cookie = dict(lab.cookies)
     out = lab.reports("backup").stdout
@@ -327,23 +453,57 @@ def run(lab):
     lab.reports("backup", "verify", ident)
     step("backup encrypted (no hashes, names or tokens in clear), restore: accounts back, every session ended")
 
+    # 9a. A backup that does not fit is refused before anything changes; one that fails is undone.
+    lab.add_user("carol")
+    users = lab.reports("user", "list").stdout
+    config_now = Path("/etc/sakura-reports/config.toml").read_text()
+    other_port = lab.tamper(ident, config=config_now.replace("port = 8470", "port = 8471"))
+    result = lab.reports("restore", other_port, "--confirm", "RESTORE", ok=False)
+    check("does not fit the installation, nothing was changed" in result.stderr and "listen port" in result.stderr,
+          result.stderr)
+    other_domain = lab.tamper(ident, config=config_now.replace(DOMAIN, "elsewhere.example.org"))
+    result = lab.reports("restore", other_domain, "--confirm", "RESTORE", ok=False)
+    check("allowed_hosts and public_url" in result.stderr, result.stderr)
+    check(lab.reports("user", "list").stdout == users, "a refused restore changed the accounts")
+    unusable = lab.tamper(ident, database_sql="CREATE TABLE lab_unexpected (x);")
+    result = lab.reports("restore", unusable, "--confirm", "RESTORE", ok=False)
+    check("restore failed and was undone; the service runs as before" in result.stderr, result.stdout + result.stderr)
+    check(lab.reports("user", "list").stdout == users, "a failed restore changed the accounts")
+    check(Path("/etc/sakura-reports/config.toml").read_text() == config_now, "a failed restore changed the config")
+    check(lab.sign_in("alice")[0] == 303, "sign-in after the failed restore")
+    step("restore: a mismatched backup is refused untouched; a restore the viewer rejects is undone")
+
     # 10. Disable: the controller keeps working, nothing is lost.
+    settings_before = {p.name: p.read_bytes() for p in (lab.root / ".sakura-automation").glob("*.json")
+                       if p.name not in ("publish.json", "report-link.json", "publish-status.json")}
     lab.reports("disable")
     check(sh("systemctl", "is-enabled", "sakura-reports.service", ok=None).stdout.strip() == "disabled", "disabled")
+    check(lab.controller_settings() == (False, False), "disable must turn publication and the link off")
     later = lab.save_reports(1, title="Disabled")
-    check((Path("/var/lib/sakura-reports-publication") / (later[0] + ".json")).is_file(), "publishing while disabled")
+    check((lab.root / ".sakura-automation/reports" / (later[0] + ".json")).is_file(), "saving while disabled")
+    check(not (Path("/var/lib/sakura-reports-publication") / (later[0] + ".json")).exists(), "published while off")
+    check(lab.link_for(later[0]) == "None", "an e-mail link while disabled")
+    check({p.name: p.read_bytes() for p in (lab.root / ".sakura-automation").glob("*.json")
+           if p.name in settings_before} == settings_before, "disable changed other controller settings")
     lab.reports("start")
+    check(lab.controller_settings() == (True, True), "start turns publication and the link back on")
     check(lab.sign_in("alice")[0] == 303, "after start")
-    step("disable: viewer off at boot, controller still saves and publishes, start brings it back")
+    again = lab.save_reports(1, title="Started again")
+    check(lab.link_for(again[0]).endswith(again[0]), "link after start")
+    step("disable: viewer off, publication and e-mail link off, reports still saved; start turns all back on")
 
     # 11. Uninstall keeps data; reinstall picks it up. Purge, reinstall and full restore.
-    controller_files = {p: p.read_bytes() for p in (lab.root / ".sakura-automation").glob("*.json")}
+    switches = ("publish.json", "report-link.json", "publish-status.json")
+    controller_files = {p: p.read_bytes() for p in (lab.root / ".sakura-automation").glob("*.json")
+                        if p.name not in switches}
     history = sorted(p.name for p in (lab.root / ".sakura-automation/reports").iterdir())
     lab.reports("uninstall", "--confirm", "UNINSTALL")
     check(not Path("/opt/sakura-reports").exists() and not Path(COMMAND).exists(), "uninstalled")
     check(Path("/var/lib/sakura-reports/accounts.sqlite3").exists() and Path("/etc/sakura-reports/config.toml").exists(),
           "kept data")
-    check({p: p.read_bytes() for p in (lab.root / ".sakura-automation").glob("*.json")} == controller_files, "controller")
+    check(lab.controller_settings() == (False, False), "uninstall must turn publication and the link off")
+    check({p: p.read_bytes() for p in (lab.root / ".sakura-automation").glob("*.json") if p.name not in switches}
+          == controller_files, "controller")
     check(sorted(p.name for p in (lab.root / ".sakura-automation/reports").iterdir()) == history, "history")
     sh(*install)
     check(lab.sign_in("alice")[0] == 303, "accounts kept across uninstall")
@@ -362,7 +522,8 @@ def run(lab):
     check((status, location) == (303, "/reports/" + published[0]), f"{status} {location}")
     check(lab.https("GET", "/reports/" + published[0])[0] == 200, "report after full restore")
     check("All checks passed." in lab.reports("check").stdout, "final check")
-    step("uninstall keeps data and controller files; purge, fresh install and full restore from backup")
+    check(lab.controller_settings() == (True, True), "publication and link after the reinstall")
+    step("uninstall turns publication off and keeps data, reports and settings; purge, fresh install, full restore")
 
 
 def main():

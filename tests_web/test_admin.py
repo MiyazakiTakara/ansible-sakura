@@ -214,6 +214,8 @@ class BackupTests(unittest.TestCase):
         db = sqlite3.connect(self.layout.data / "accounts.sqlite3")
         db.executescript("""
             PRAGMA journal_mode = WAL;
+            CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+            INSERT INTO meta VALUES ('schema_version', '3');
             CREATE TABLE users (name TEXT, hash TEXT);
             CREATE TABLE sessions (id TEXT, user TEXT);
             CREATE TABLE oidc_sessions (id TEXT, refresh_token TEXT);
@@ -245,7 +247,7 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         fernet, fingerprint = admin._fernet()
         manifest = admin.verify_backup(ident)
-        self.assertEqual(manifest["key"], fingerprint)
+        self.assertEqual((manifest["key"], manifest["db_schema"]), (fingerprint, 3))
         with tempfile.TemporaryDirectory() as tmp:
             restored = Path(tmp) / "db"
             restored.write_bytes(fernet.decrypt((folder / "accounts.sqlite3.enc").read_bytes()))
@@ -313,3 +315,269 @@ class CommandLineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LockAndUndoTests(unittest.TestCase):
+    """Stage 11 review: one administrative operation at a time; failed steps are undone."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patch = mock.patch.object(admin, "L", admin.Layout(self.tmp.name))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_second_operation_is_refused_while_one_runs(self):
+        with admin.admin_lock():
+            child = subprocess.run(
+                [sys.executable, "-c", "import sys; from sakura_reports_web import admin; "
+                 "admin.L = admin.Layout(sys.argv[1])\ntry:\n with admin.admin_lock(): print('got it')\n"
+                 "except admin.Failure as e: print(e)", self.tmp.name], cwd=REPO, capture_output=True, text=True)
+            self.assertIn("another sakura-reports operation is running", child.stdout)
+        with admin.admin_lock():
+            pass  # released
+
+    def test_locked_commands(self):
+        self.assertEqual(admin.LOCKED, {"install", "update", "rollback", "restore", "disable", "uninstall", "start"})
+        calls = []
+        with mock.patch.object(admin, "need_root"), \
+                mock.patch.object(admin, "admin_lock", side_effect=lambda: calls.append("lock") or
+                                  mock.MagicMock()), \
+                mock.patch.dict(admin.COMMANDS, {name: (lambda args: calls.append("ran") or 0)
+                                                 for name in admin.COMMANDS}):
+            for argv in (["update"], ["rollback"], ["backup"], ["backup", "create"], ["disable"], ["start"],
+                         ["restore", "20261216T000000-0a1b2c3d", "--confirm", "RESTORE"],
+                         ["uninstall", "--confirm", "UNINSTALL"]):
+                calls.clear()
+                admin.main(argv)
+                self.assertEqual(calls, ["lock", "ran"], argv)
+            for argv in (["status"], ["backup", "list"], ["stop"], ["logs"]):
+                calls.clear()
+                admin.main(argv)
+                self.assertEqual(calls, ["ran"], argv)
+
+    def test_snapshot_and_undo(self):
+        existing = Path(self.tmp.name) / "existing"
+        existing.write_text("old")
+        os.chmod(existing, 0o640)
+        missing = Path(self.tmp.name) / "missing"
+        snapshots = [admin.Snapshot(existing), admin.Snapshot(missing)]
+        existing.write_text("new")
+        missing.write_text("created")
+        undo = admin.Undo()
+        order = []
+        for snapshot in snapshots:
+            undo.add("put back", snapshot.put_back)
+        undo.add("first", lambda: order.append("first"))
+        undo.add("broken", lambda: 1 / 0)
+        with mock.patch.object(admin.os, "chown"):
+            failed = undo.run()
+        self.assertEqual((existing.read_text(), existing.stat().st_mode & 0o777, missing.exists()), ("old", 0o640, False))
+        self.assertEqual(order, ["first"])
+        self.assertEqual(len(failed), 1)
+        self.assertIn("ZeroDivisionError", failed[0])
+
+
+class UpdateRollbackTests(unittest.TestCase):
+    """Stage 11 review: any failure while switching rolls back; a changed schema brings the database back."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.layout = admin.Layout(self.tmp.name)
+        self.layout.releases.mkdir(parents=True)
+        self.old = self.layout.releases / "aaaaaaaaaaaa-20261201T000000"
+        self.new = self.layout.releases / "bbbbbbbbbbbb-20261216T000000"
+        for release in (self.old, self.new):
+            (release / "sakura_reports_web").mkdir(parents=True)
+        admin.link(Path("releases") / self.old.name, self.layout.current)
+        self.schema = [3]
+        self.events = []
+        patches = [
+            mock.patch.object(admin, "L", self.layout),
+            mock.patch.object(admin, "need_root"),
+            mock.patch.object(admin, "load_settings", return_value=settings()),
+            mock.patch.object(admin, "resolve_revision", return_value="b" * 40),
+            mock.patch.object(admin, "release_revision", return_value="a" * 40),
+            mock.patch.object(admin, "create_backup", return_value="20261216T000000-0a1b2c3d"),
+            mock.patch.object(admin, "export_release", return_value=self.new),
+            mock.patch.object(admin, "build_venv"),
+            mock.patch.object(admin, "check_release", return_value=(True, "ready")),
+            mock.patch.object(admin, "db_schema", side_effect=lambda path=None: self.schema[0]),
+            mock.patch.object(admin, "systemctl", side_effect=lambda *a, **k: self.events.append(a)),
+            mock.patch.object(admin, "_staged_database", side_effect=lambda ident: self.events.append(("stage", ident))),
+            mock.patch.object(admin, "_install_database", side_effect=lambda staged: self.schema.__setitem__(0, 3)),
+            mock.patch.object(admin, "prune_releases"),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def current(self):
+        return os.readlink(self.layout.current)
+
+    def test_an_exception_while_switching_rolls_back(self):
+        attempts = []
+
+        def switch(release, s):
+            attempts.append(release.name)
+            if release == self.new:
+                raise OSError("disk full")
+            return True
+
+        with mock.patch.object(admin, "switch", side_effect=switch), mock.patch("sys.stdout", new=io.StringIO()):
+            with self.assertRaisesRegex(admin.Failure, r"update failed \(OSError: disk full\); rolled back"):
+                admin.update(mock.Mock(revision="HEAD", force=False))
+        self.assertEqual(attempts, [self.new.name, self.old.name])
+        self.assertFalse(self.layout.previous.is_symlink())
+
+    def test_an_interruption_while_switching_rolls_back_too(self):
+        def switch(release, s):
+            if release == self.new:
+                raise KeyboardInterrupt()
+            admin.link(Path("releases") / release.name, self.layout.current)
+            return True
+
+        with mock.patch.object(admin, "switch", side_effect=switch), mock.patch("sys.stdout", new=io.StringIO()):
+            with self.assertRaisesRegex(admin.Failure, "KeyboardInterrupt"):
+                admin.update(mock.Mock(revision="HEAD", force=False))
+        self.assertEqual(self.current(), "releases/" + self.old.name)
+
+    def test_a_changed_schema_is_put_back_before_the_old_release_starts(self):
+        def switch(release, s):
+            if release == self.new:
+                self.schema[0] = 4  # the new release migrated the database, then failed
+                return False
+            self.events.append(("start old with schema", self.schema[0]))
+            return True
+
+        with mock.patch.object(admin, "switch", side_effect=switch), mock.patch("sys.stdout", new=io.StringIO()):
+            with self.assertRaises(admin.Failure):
+                admin.update(mock.Mock(revision="HEAD", force=False))
+        self.assertIn(("stage", "20261216T000000-0a1b2c3d"), self.events)
+        self.assertEqual(self.events[-1], ("start old with schema", 3))
+
+    def test_a_failed_check_that_migrated_is_put_back_too(self):
+        def check(release, config=None):
+            self.schema[0] = 4
+            return False, "refusing to start"
+
+        with mock.patch.object(admin, "check_release", side_effect=check), \
+                mock.patch.object(admin, "switch", return_value=True) as switch, \
+                mock.patch("sys.stdout", new=io.StringIO()):
+            with self.assertRaisesRegex(admin.Failure, "cannot start"):
+                admin.update(mock.Mock(revision="HEAD", force=False))
+        self.assertEqual(self.schema[0], 3)
+        switch.assert_called_once_with(self.old, settings())
+        self.assertFalse(self.new.exists())
+
+    def test_manual_rollback_refuses_a_newer_schema_without_a_backup(self):
+        admin.link(Path("releases") / self.new.name, self.layout.current)
+        admin.link(Path("releases") / self.old.name, self.layout.previous)
+        (self.old / "sakura_reports_web" / "accounts.py").write_text("SCHEMA_VERSION = 3\n")
+        self.schema[0] = 4
+        with mock.patch.object(admin, "backup_ids", return_value=["20261216T000000-0a1b2c3d"]), \
+                mock.patch.object(admin, "_manifest", return_value={"db_schema": 3}), \
+                mock.patch.object(admin, "switch") as switch:
+            with self.assertRaisesRegex(admin.Failure, "--with-backup 20261216T000000-0a1b2c3d"):
+                admin.rollback(mock.Mock(with_backup=None))
+            switch.assert_not_called()
+            with mock.patch.object(admin, "verify_backup", return_value={"id": "20261216T000000-0a1b2c3d",
+                                                                         "db_schema": 3}), \
+                    mock.patch("sys.stdout", new=io.StringIO()):
+                switch.return_value = True
+                admin.rollback(mock.Mock(with_backup="20261216T000000-0a1b2c3d"))
+            switch.assert_called_once_with(self.old, settings())
+        self.assertEqual(self.schema[0], 3)  # the backup's database went in before the old release started
+        self.assertEqual(os.readlink(self.layout.previous), "releases/" + self.new.name)
+
+
+class RestoreConsistencyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.layout = admin.Layout(self.tmp.name)
+        self.layout.unit.parent.mkdir(parents=True)
+        self.s = settings()
+        patch = mock.patch.object(admin, "L", self.layout)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.layout.unit.write_text(admin.render_unit(self.s))
+
+    def problems(self, s=None, install=None, config=None, secret=False):
+        s = s or self.s
+        return admin.restored_settings_problems(s, install or dict(s), config or admin.render_config(s), secret)
+
+    def test_a_matching_backup_has_no_problems(self):
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(self.problems(install={**self.s, "installed": "2026-01-01", "email_link": True}), [])
+
+    def test_mismatches_are_named(self):
+        other = dict(self.s)
+        cases = {
+            "install.json differs from this installation: domain": dict(install={**other, "domain": "x.example"}),
+            "install.json differs from this installation: controller_user": dict(install={**other,
+                                                                                    "controller_user": "someone"}),
+            "allowed_hosts and public_url": dict(config=admin.render_config({**other, "domain": "x.example"})),
+            "listen port": dict(config=admin.render_config({**other, "port": 8471})),
+            "publication_dir": dict(config=admin.render_config({**other, "publication_dir": "/srv/other/pub"})),
+            "sign-in methods": dict(config=admin.render_config({**other, "auth": ["local", "oidc"], "oidc": {
+                "issuer": "https://id.example.org", "client_id": "c", "required_role": "r"}})),
+            "refused by the viewer": dict(config="not toml ["),
+        }
+        for expected, kwargs in cases.items():
+            with self.subTest(expected=expected):
+                self.assertTrue(any(expected in p for p in self.problems(**kwargs)), self.problems(**kwargs))
+        self.layout.unit.write_text("edited\n")
+        self.assertTrue(any("systemd unit" in p for p in self.problems()))
+
+    def test_keycloak_settings_and_secret(self):
+        oidc = {"issuer": "https://id.example.org/realms/x", "client_id": "sakura-reports",
+                "required_role": "sakura-reports-viewer"}
+        s = settings(auth=["local", "oidc"], oidc=oidc)
+        self.layout.unit.write_text(admin.render_unit(s))
+        self.assertEqual(self.problems(s=s, secret=True), [])
+        self.assertTrue(any("client secret" in p for p in self.problems(s=s, secret=False)))
+        wrong = admin.render_config({**s, "oidc": {**oidc, "required_role": "admin"}})
+        self.assertTrue(any("Keycloak settings" in p for p in self.problems(s=s, config=wrong, secret=True)))
+
+
+class PublicationSwitchTests(unittest.TestCase):
+    """Stage 11 review: disable and uninstall turn publication and the link off; stop does not."""
+
+    def setUp(self):
+        self.calls = []
+        patches = [mock.patch.object(admin, "need_root"),
+                   mock.patch.object(admin, "load_settings", return_value=settings(email_link=True)),
+                   mock.patch.object(admin, "systemctl", side_effect=lambda *a, **k: self.calls.append(a)),
+                   mock.patch.object(admin, "healthy", return_value=True),
+                   mock.patch.object(admin, "controller_command",
+                                     side_effect=lambda s, *a, **k: self.calls.append(("sakura",) + a)),
+                   mock.patch("sys.stdout", new=io.StringIO())]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_stop_only_stops(self):
+        admin.stop(None)
+        self.assertEqual(self.calls, [("stop", admin.UNIT)])
+
+    def test_disable_turns_publication_and_link_off(self):
+        with mock.patch.object(admin, "publication_state",
+                               return_value=("/var/lib/sakura-reports-publication", "https://reports.example.org")):
+            admin.disable(None)
+        self.assertEqual(self.calls, [("disable", "--now", admin.UNIT), ("sakura", "publication", "link", "off"),
+                                      ("sakura", "publication", "disable")])
+
+    def test_start_turns_them_on_again_after_the_health_check(self):
+        with mock.patch.object(admin, "publication_state", return_value=(None, None)):
+            admin.start(None)
+        self.assertEqual(self.calls, [("enable", "--now", admin.UNIT),
+                                      ("sakura", "publication", "enable", "/var/lib/sakura-reports-publication"),
+                                      ("sakura", "publication", "link", "on", "https://reports.example.org")])
+        self.calls.clear()
+        with mock.patch.object(admin, "healthy", return_value=False), \
+                mock.patch.object(admin, "publication_state", return_value=(None, None)):
+            with self.assertRaises(admin.Failure):
+                admin.start(None)
+        self.assertNotIn("sakura", [c[0] for c in self.calls])

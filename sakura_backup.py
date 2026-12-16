@@ -23,7 +23,8 @@ DATA_DIRS = ("host_vars", "group_vars", "tasks", ".sakura-sudo-status")
 STATE_DIRS = ("reports", "jobs", "profiles")
 # Controller files at the top of .sakura-automation. Stage 11 (issue #41) adds the opt-in
 # publication and e-mail link settings and the ledger of reports withdrawn by retention.
-STATE_FILES = ("settings.json", "backup-policy.json", "publish.json", "report-link.json", "publication-removed.json")
+STATE_FILES = ("settings.json", "backup-policy.json", "publish.json", "report-link.json", "publication-removed.json",
+               "publication-removed.queue.json")
 
 
 def require(ok, message):
@@ -346,6 +347,15 @@ def restore(store, ident, destination):
             for p in recovered.reports():
                 require(isinstance(recovered.load_report(p), dict), "Invalid recovered report.")
             recovered_publication(recovered)
+            # Reports removed by retention after this backup stay removed: the live register is merged in.
+            import sakura_publication
+            try:
+                added = sakura_publication.merge_into_recovered(recovered, store)
+                if added:
+                    print(f"Removal register: {added} report IDs removed since this backup were carried over.")
+            except sakura_publication.RegisterDamaged as exc:
+                print(f"Warning: the live removal register is unusable ({exc}); it was not merged. The 410 markers "
+                      "in the publication directory still block removed reports, and rebuild records them.")
         except BaseException:
             shutil.rmtree(dest)
             raise
@@ -375,9 +385,9 @@ def recovered_publication(recovered):
             sakura_report_link.configured_origin(recovered)
         except sakura_report_link.Invalid:
             raise ValueError("Invalid recovered e-mail link settings.") from None
-    if (base / sakura_publication.LEDGER_NAME).exists():
+    for name in (sakura_publication.LEDGER_NAME, sakura_publication.QUEUE_NAME):
         try:
-            sakura_publication.validate_ledger_file(base / sakura_publication.LEDGER_NAME)
+            sakura_publication.validate_ledger_file(base / name)
         except (OSError, ValueError, TypeError):
             raise ValueError("Invalid recovered publication ledger.") from None
 
