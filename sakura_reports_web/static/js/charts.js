@@ -100,7 +100,7 @@
   }
   function tooltip(format) {
     return { trigger: "item", confine: true, className: "viz-tip", borderWidth: 0, padding: 0,
-             backgroundColor: "transparent", extraCssText: "box-shadow:none", transitionDuration: 0,
+             backgroundColor: "transparent", extraCssText: "box-shadow:none", transitionDuration: 0, hideDelay: 0,
              formatter: function (p) { return format(Array.isArray(p) ? p[0] : p); } };
   }
   function axisText(c) { return { color: c.ink2, fontFamily: FONT, fontSize: 12 }; }
@@ -130,7 +130,7 @@
   }
   /* ``top``: the end of a vertical line that is at the top of the plot ("start" over an inverted category axis). */
   function markLines(c, refs, axis, k, top) {
-    return refs && refs.length ? { silent: true, symbol: "none", animation: false,
+    return refs && refs.length ? { z: 2, silent: true, symbol: "none", animation: false,
       data: refs.map(function (r, i) { return refLine(c, axis, r, top, k, i); }) } : undefined;
   }
   function refsRoom(refs) { return refs && refs.length ? 14 + STEP * refs.length : 8; }
@@ -141,14 +141,33 @@
       return a.unit ? t + a.sep + a.unit : t;
     };
   }
-  function niceCeil(x) {
-    if (!(x > 0)) return 1;
-    var p = Math.pow(10, Math.floor(Math.log10(x)));
-    var steps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
-    for (var i = 0; i < steps.length; i++) if (steps[i] * p >= x) return steps[i] * p;
+  /* A round step for about ``n`` intervals up to ``x``, and the axis end on that step. */
+  function niceStep(x, n) {
+    var raw = x / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    var steps = [1, 2, 2.5, 5, 10];
+    for (var i = 0; i < steps.length; i++) if (steps[i] * p >= raw) return steps[i] * p;
     return 10 * p;
   }
   function goHint(g) { return g ? "Select to open the measurement" : ""; }
+  /* The plot width the builder draws for, set before each build. */
+  var plotWidth = 600;
+  var measure = null;
+  function textWidth(t) {
+    if (!measure) { measure = document.createElement("canvas").getContext("2d"); }
+    if (!measure) return t.length * 7;
+    measure.font = "12px " + FONT;
+    return measure.measureText(t).width;
+  }
+  /* Room above the plot for a legend that wraps: items are laid out as ECharts does (icon, gap, text, item gap). */
+  function legendRoom(names) {
+    var rows = 1, x = 5;
+    names.forEach(function (n) {
+      var w = 12 + 5 + textWidth(n) + 10;
+      if (x + w > plotWidth - 5 && x > 5) { rows += 1; x = 5; }
+      x += w;
+    });
+    return 5 + rows * 22 + 8;
+  }
   function legend(c, names) {
     return { top: 0, left: 0, data: names, icon: "rect", itemWidth: 12, itemHeight: 12, selectedMode: false,
              textStyle: { color: c.ink, fontFamily: FONT, fontSize: 12 } };
@@ -172,7 +191,13 @@
     var k = spec.axis.factor;  // values are drawn in the display unit, so the axis gets round ticks
     var refMax = k * Math.max.apply(null, [spec.max].concat((spec.refs || []).map(function (r) { return r.value; })));
     var percent = spec.axis.unit === "%" && spec.min === 0 && spec.max === 100;
-    var maxOf = percent ? 100 : function (e) { return niceCeil(Math.max(e.max, refMax)); };
+    var top = 0;
+    all.forEach(function (r) { top = Math.max(top, r.value * k); });
+    top = Math.max(top, refMax);
+    var parts = narrow() ? 3 : 5;
+    var step = percent ? (narrow() ? 50 : 25) : top > 0 ? niceStep(top, parts) : 1;
+    if (spec.axis.decimals === 0) step = Math.max(1, Math.round(step));
+    var maxOf = percent ? 100 : Math.max(step, Math.ceil(top / step) * step);
     var series = [];
     if (bullet) {
       series.push({ type: "custom", silent: true, z: 1, data: rows.map(function (_, i) { return [i]; }),
@@ -190,7 +215,9 @@
       data: rows.map(function (r) {
         return { value: r.value * k, goto: r.goto, itemStyle: { color: tone(c, r.tone), borderRadius: r.value < 0 ? [4, 0, 0, 4] : [0, 4, 4, 0] } };
       }),
-      label: { show: true, position: "right", distance: 6, color: c.ink, fontFamily: FONT, fontSize: 12,
+      /* On a surface patch, so a threshold line or band behind the number never strikes it through. */
+      label: { show: true, position: "right", distance: 4, color: c.ink, fontFamily: FONT, fontSize: 12,
+               backgroundColor: c.surface, padding: [2, 3], borderRadius: 2,
                formatter: function (p) { return rows[p.dataIndex].text; } },
       emphasis: { focus: "none", itemStyle: { opacity: 0.85 } },
       markLine: markLines(c, spec.refs, "xAxis", k, "start"),
@@ -208,7 +235,8 @@
     });
     o.yAxis = catAxis(c, rows.map(function (r) { return r.label; }), { inverse: true,
       axisLabel: Object.assign({}, axisText(c), { color: c.ink, width: narrow() ? 110 : 200, overflow: "truncate" }) });
-    o.xAxis = valueAxis(c, { min: Math.min(0, spec.min * k), max: maxOf, minInterval: spec.axis.decimals === 0 ? 1 : 0,
+    var lo = Math.min(0, spec.min * k);
+    o.xAxis = valueAxis(c, { min: lo < 0 ? -Math.ceil(-lo / step) * step : 0, max: maxOf, interval: step,
                              axisLabel: { formatter: tickFormat(spec.axis) } });
     o.series = series;
     return { option: o, height: Math.max(140, rows.length * (bullet ? 30 : 28) + 56),
@@ -261,7 +289,7 @@
     var o = base(c, spec);
     var names = series.filter(function (_, j) { return used[j]; }).map(function (s) { return s.name; });
     o.legend = legend(c, names);
-    o.grid = { left: 8, right: 48, top: 36, bottom: 8, containLabel: true };
+    o.grid = { left: 8, right: 48, top: legendRoom(names), bottom: 8, containLabel: true };
     o.tooltip = tooltip(function (p) {
       var i = idx[p.dataIndex], cat = cats[i];
       return tipBody(p.seriesName + ": " + p.value, [cat.label, "Row total " + totals[p.dataIndex], goHint(cat.goto)]);
@@ -363,18 +391,22 @@
     o.xAxis = valueAxis(c, { name: spec.x.name, nameLocation: "middle", nameGap: 26, min: 0, max: spec.x.max, axisLabel: { formatter: pct } });
     o.yAxis = valueAxis(c, { name: spec.y.name, nameLocation: "middle", nameGap: 44, min: 0, max: spec.y.max, axisLabel: { formatter: pct } });
     var many = pts.length > 12;
+    /* With many points only those at or past a threshold are named, and only while they stay few and
+       there is room: crowded names would cover each other. The tooltip and keyboard name every point. */
+    var flagged = pts.filter(function (q) { return q.flag; }).length;
+    var nameFlagged = many && !narrow() && flagged <= 6;
     o.series = [{ type: "scatter", z: 3, symbolSize: 12, itemStyle: { color: c.tone.c0, borderColor: c.surface, borderWidth: 2 },
       label: { show: !many, position: "right", formatter: function (p) { return p.data.name; }, color: c.ink, fontFamily: FONT, fontSize: 12,
         backgroundColor: c.surface, padding: [3, 4], lineHeight: 14, borderRadius: 2 },  // a threshold line never strikes a host name
       labelLayout: { hideOverlap: true },
-      data: pts.map(function (q) { return { name: q.name, value: [q.x, q.y], goto: q.goto, label: many && q.flag ? { show: true } : undefined }; }) },
+      data: pts.map(function (q) { return { name: q.name, value: [q.x, q.y], goto: q.goto, label: nameFlagged && q.flag ? { show: true } : undefined }; }) },
       /* The threshold lines sit in their own series below the points and their labels. */
       { type: "scatter", z: 1, silent: true, data: [], tooltip: { show: false }, markLine: { z: 1, silent: true, symbol: "none", animation: false,
         data: (spec.x.refs || []).map(function (r, i) { return refLine(c, "xAxis", r, "end", 1, i); })
           .concat((spec.y.refs || []).map(function (r) { return refLine(c, "yAxis", r, "end", 1, 0); })) } }];
     o.grid.top = Math.max(28, refsRoom(spec.x.refs));
     return { option: o, height: 320, filtered: pts.length,
-             points: pts.map(function (q, i) { return { s: 0, d: i, text: q.name + ": " + spec.x.name + " " + q.xtext + ", " + spec.y.name + " " + q.ytext, goto: q.goto }; }) };
+             points: pts.map(function (q, i) { return { s: 0, d: i, text: q.name + ": " + spec.x.name + ": " + q.xtext + ", " + spec.y.name + ": " + q.ytext, goto: q.goto }; }) };
   };
 
   build.heatmap = function (c, spec) {
@@ -400,9 +432,11 @@
       data: cells.map(function (x) {
         var fill, ink, label;
         if (x.tone) { var pair = c.tag[x.tone] || c.tag.na; fill = pair[0]; ink = pair[1]; label = x.text; }
-        else if (x.value === null) { fill = c.track; ink = c.ink2; label = "–"; }
+        else if (x.value === null) { fill = c.track; ink = c.ink2; label = x.text; }  // "No data", never 0
         else { var s = seqCell(c, x.value, spec.min, spec.max); fill = s.fill; ink = s.ink; label = number(x.value, x.value >= 10 ? 0 : 1) + "%"; }
-        return { value: [x.x, pos[x.y], x.value === null ? "-" : x.value], goto: spec.rows[x.y].goto,
+        /* The third coordinate only places the cell: ECharts skips a "-" cell, so a state or a missing
+           value would leave a hole. What the cell means is its text, label, colour and tooltip. */
+        return { value: [x.x, pos[x.y], 1], goto: spec.rows[x.y].goto,
                  itemStyle: { color: fill }, label: { color: ink, formatter: label, width: narrow() ? 64 : 110, overflow: "truncate" } };
       }) }];
     return { option: o, height: rowIdx.length * 36 + 64, filtered: rowIdx.length,
@@ -416,7 +450,7 @@
     var fmt = scale ? function (v) { return scale[v]; } : tickFormat(spec.axis);
     var o = base(c, spec);
     o.legend = legend(c, spec.names);
-    o.grid = { left: 8, right: 24, top: 36, bottom: 8, containLabel: true };
+    o.grid = { left: 8, right: 24, top: legendRoom(spec.names), bottom: 8, containLabel: true };
     o.tooltip = tooltip(function (p) {
       var r = rows[p.dataIndex];
       return tipBody(spec.names[0] + ": " + r.atext + ", " + spec.names[1] + ": " + r.btext, [r.name, r.note, goHint(r.goto)]);
@@ -514,6 +548,7 @@
   function render(f) {
     var out;
     active = f.inSummary ? selected : null;
+    plotWidth = f.plot.clientWidth || f.el.clientWidth || 600;
     try { out = build[f.spec.kind](colors(), f.spec); }
     catch (e) { active = null; fallback(f); return; }
     active = null;
@@ -535,7 +570,20 @@
       f.chart = echarts.init(f.plot, null, { renderer: "svg" });
       f.chart.setOption(f.out.option, true);
     } catch (e) { fallback(f); return; }
-    f.chart.on("click", function (p) { var g = p.data && p.data.goto; if (g) reveal(g); });
+    /* With a mouse or the keyboard a mark opens its measurement at once. A first tap on a touch screen
+       shows the value instead (there is no hover); a second tap on the same mark opens it. */
+    f.chart.on("click", function (p) {
+      var g = p.data && p.data.goto;
+      if (!g) return;
+      var key = p.seriesIndex + ":" + p.dataIndex;
+      if (f.pointer === "touch" && f.tapped !== key) {
+        f.tapped = key;
+        f.chart.dispatchAction({ type: "showTip", seriesIndex: p.seriesIndex, dataIndex: p.dataIndex });
+        return;
+      }
+      f.tapped = null;
+      reveal(g);
+    });
     resizer.observe(f.plot);
   }
 
@@ -702,11 +750,15 @@
     f.plot.setAttribute("role", "img");
     f.plot.setAttribute("aria-label", describe(spec));
     f.plot._sakuraFigure = f;
+    f.plot.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== f.pointer) f.tapped = null;
+      f.pointer = e.pointerType;
+    }, { passive: true });
     f.live = document.createElement("p");
     f.live.className = "visually-hidden";
     f.live.setAttribute("aria-live", "polite");
     f.empty = document.createElement("p");
-    f.empty.className = "hint";
+    f.empty.className = "hint viz-empty";
     f.empty.textContent = "No values for the selected hosts. Choose more hosts, or All hosts.";
     f.empty.hidden = true;
     f.scope = document.createElement("p");
@@ -758,7 +810,12 @@
       return { figures: figures.length, live: figures.filter(function (f) { return f.chart; }).length,
                failed: figures.filter(function (f) { return f.failed; }).length };
     },
-    reveal: reveal
+    reveal: reveal,
+    /* What a drawn chart reads out, in keyboard order: lets tests compare it with the table and counts. */
+    points: function (el) {
+      var f = figures.filter(function (x) { return x.el === el; })[0];
+      return f && f.chart ? f.points.map(function (p) { return p.text; }) : null;
+    }
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

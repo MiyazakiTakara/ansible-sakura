@@ -48,8 +48,9 @@ jobs:
     # Stages 7 to 9 in a real browser: Playwright's Chromium, axe-core, both themes,
     # no-JavaScript use, security headers, the approved prototype, all 39 reference
     # reports on the report page with every chart drawn, and 3000 reports in the list.
+    # Firefox and WebKit for the report page and its charts; forced colours, zoom, touch and print.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,11 +65,15 @@ jobs:
         working-directory: tests_web/browser
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Known vulnerabilities in the test tools (npm audit)
+        working-directory: tests_web/browser
+        run: npm audit --audit-level=low
       - name: Browser tests of the report list, report page and charts
         working-directory: tests_web/browser
         env:
           SAKURA_PYTHON: ${{ runner.temp }}/sakura-web/bin/python
+          SAKURA_ENGINES_REQUIRED: '1'  # Firefox and WebKit must run here, never be skipped
         run: npm test
       - name: Screenshots
         if: always()

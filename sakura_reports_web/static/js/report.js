@@ -3,7 +3,7 @@
  * The page is complete without this file: every finding, check and chart
  * group is a <details> element, and the full report ID is printed. The tools
  * below are rendered hidden and shown only here, so no control is ever dead:
- * Copy ID, the findings filter, and Expand all / Collapse all.
+ * Copy ID, the findings filter, Expand all / Collapse all, and a full printout.
  */
 (function () {
   "use strict";
@@ -102,7 +102,25 @@
     box.hidden = false;
   }
 
+  /* Printing gives the whole report: every closed group, check, folded host and data table opens, and
+     findings or table rows hidden by a filter come back. All of it is put back as it was afterwards. */
+  function setupPrint() {
+    var opened = [], shown = [];
+    window.addEventListener("beforeprint", function () {
+      each(document.querySelectorAll("main details:not([open])"), function (d) { d.open = true; opened.push(d); });
+      each(document.querySelectorAll("#attention details.finding[hidden], #attention .quiet-findings[hidden], "
+        + "#attention .quiet-findings + [hidden], #summary table.data tbody tr[hidden]"), function (n) { n.hidden = false; shown.push(n); });
+    });
+    window.addEventListener("afterprint", function () {
+      opened.forEach(function (d) { d.open = false; });
+      shown.forEach(function (n) { n.hidden = true; });
+      opened = [];
+      shown = [];
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    setupPrint();
     setupCopy();
     setupExpand();
     setupFindingFilter();

@@ -956,9 +956,10 @@ artifact `viewer-screenshots`.
 - 40-host report in Chromium: no chart drawn at load, all 19 drawn after
   Expand all in about 1.4 s, longest task about 0.14 s, heap growth under
   4 MB over three rounds of filtering, closing and opening.
-- Manual checks left for approval: screen readers (NVDA, JAWS, VoiceOver,
-  TalkBack), a physical phone, forced colours, Firefox and Safari. See
-  "What the automated tests cannot show" in `sakura_reports_web/README.md`.
+- Manual checks required before deployment: screen readers (NVDA, JAWS,
+  VoiceOver, TalkBack), physical phones, real Windows High Contrast, real
+  printouts and Safari. See "Mandatory acceptance checks before deployment"
+  in `sakura_reports_web/README.md`.
 - Stage 9a (the extensibility acceptance test with a new playbook) stays a
   separate stage after stage 9 is approved.
 - Screenshots: `design/sakura-reports/screenshots/stage-9/` (17 views in
@@ -966,6 +967,50 @@ artifact `viewer-screenshots`.
   and finding filters, the link to a measurement, Before/After, heatmap,
   timeline, the 40-host report, Copy ID, phone, and the page without
   JavaScript); full pages come from the CI job `browser`.
+
+### Review fixes before merge (PR #55)
+
+1. **Backup verification grid.** It drew nothing: ECharts skips a heatmap
+   cell whose value is "-", and every state and missing cell had one. Cells
+   are now always placed; a state cell shows its word in its state colour
+   ("OK", "Mismatch", "Not performed"), and a missing value shows "No data",
+   "Not recorded" or "No swap configured" on the track colour, never 0 or OK.
+   A browser test checks every heatmap cell of the 39 reports.
+2. **Threshold statistics** read in the policy's direction: "at or above
+   the warning level" (`higher_is_worse`), "at or below the warning level"
+   with "lower is worse" (`lower_is_worse`, so days to certificate expiry
+   reads "Days remaining, at or below the warning level", "(30 d); lower is
+   worse"), "outside the warning range" (`outside_range`). The warning level
+   is named when all values share it; mixed policies say "past a warning
+   threshold". The registry stat key stays `above`.
+3. **`18-mobile-scale-charts-light.png`.** Two causes. The section bar
+   pasted into a figure is a screenshot artefact (Playwright stitches
+   element shots from scrolled frames and the bar is sticky); the screenshot
+   script now unsticks it. The rest were application faults, fixed: a legend
+   wrapping onto the first bar (room for the legend is now measured), value
+   labels struck through by threshold lines (labels sit on a surface patch,
+   lines below them), crowded point names on a dense scatter (only a few
+   flagged points are named, never on a phone), the last two axis numbers
+   touching (the axis ends on a round tick), the empty backup grid, and
+   "Highest cPU busy" (abbreviations are no longer lower-cased).
+4. **Filtered charts agree with themselves.** A browser test narrows the
+   hosts on the 6- and 40-host reports and checks, for every Visual summary
+   chart, the drawn values against the spec counted again, the keyboard
+   reading against the drawing, the tooltip against the reading, the donut
+   centre and legend counts, the data table rows and the scope note. It
+   found a tooltip left over from the previous chart (hidden now without
+   delay) and a scatter reading worded unlike its tooltip.
+5. **A chart alone in the last row of a group takes the full width**,
+   except a pie or donut, which reads best compact.
+6. **Firefox and WebKit** through Playwright, forced colours, browser zoom
+   at 200 % and 400 %, text at 200 %, and emulated touch (first tap shows the
+   value, second tap opens the measurement; 44 px targets, which found the
+   Copy ID button at 28 px on phones).
+7. **Print** gives the whole report with static figures and data tables,
+   readable without colour; selected filter chips carry a tick.
+8. **Screen readers and a physical phone** were not available here; they
+   are listed as mandatory acceptance checks before deployment in
+   `sakura_reports_web/README.md`.
 
 ## Order and dependencies
 

@@ -413,6 +413,14 @@ What it adds:
   checks; hidden (filtered) items stay closed.
 - **Copy ID** copies the full report ID with the Clipboard API; where that
   is not allowed, the ID is selected for copying by hand.
+- **Touch:** a first tap on a mark shows its value; a second tap on the same
+  mark opens the measurement.
+- **Layout:** a chart left alone in the last row of a group spans the row
+  (a pie or donut stays compact).
+- **Threshold statistics** read in the direction of the stored policy: at
+  or above the warning level, at or below it ("lower is worse", as for days
+  to certificate expiry), or outside the warning range, with the warning
+  level when all values share it.
 
 Lifecycle and cost:
 
@@ -469,18 +477,42 @@ Tests:
   40-host report, lazy start, load time, longest task and heap growth over
   repeated use.
 
-What the automated tests cannot show, to check by hand before approval:
+Engines, input and output covered by automated tests:
 
-- how NVDA, JAWS, VoiceOver and TalkBack read the chart names and the live
-  region (axe-core checks roles and names, not speech);
-- touch on a physical phone: tooltips on tap, chips and scrolling wide
-  charts with a finger;
-- Windows high contrast (forced colours) with charts drawn;
-- the chart colours under colour vision deficiency, beyond the validated
-  palette and the text labels that already carry every value;
-- Firefox and Safari (the suite runs Chromium only);
-- printing with charts drawn (print hides the tools; the static figure and
-  tables are what prints without JavaScript).
+- Chromium (every test file), Firefox and WebKit (`engines.test.mjs`: every
+  chart of seven reviewed reports in both themes, keyboard reading, links,
+  host filter, the backup grid, theme change, phone width; touch on WebKit).
+  CI installs both engines with their system libraries and fails if either
+  cannot start (`SAKURA_ENGINES_REQUIRED=1`); elsewhere a missing engine is
+  skipped and named in the output;
+- forced colours (Chromium emulation): a drawn chart keeps its own surface
+  with a system-colour border, selected chips carry a tick and a system
+  colour edge, focus uses `Highlight`;
+- browser zoom at 200 % and 400 % of a 1280 px window, and text enlarged to
+  200 %: no overflow, no clipped title, tile or chip, every chart within its
+  card;
+- emulated touch: a first tap on a mark shows its value, a second tap on
+  the same mark opens the measurement; tools are at least 44 px high;
+- print: every closed group, check, folded host and data table opens for
+  printing, filtered findings and rows come back, the drawn charts give way
+  to the static figures and their tables, and the screen is restored
+  afterwards. Every figure prints a table with named columns, so its values
+  hold without colour. Without JavaScript, closed groups print where the
+  browser supports `::details-content`.
+
+**Mandatory acceptance checks before deployment.** This environment has no
+physical phone and no screen reader, so these were not done and are not
+claimed. They must be done, and their results recorded, before the viewer
+is deployed:
+
+1. NVDA with Firefox and JAWS with Chrome on Windows: chart names, the
+   arrow-key reading in the live region, filters, Copy ID, Expand all.
+2. VoiceOver with Safari on macOS and iOS; TalkBack with Chrome on Android.
+3. A physical Android phone and iPhone: tap, second tap to open, scrolling
+   wide charts and tables, filter chips, Choose hosts.
+4. Windows High Contrast (real forced colours, not emulation).
+5. A real printout or PDF from Chrome, Firefox and Safari.
+6. Safari on macOS (Playwright's WebKit is close, but not Safari).
 
 ## Local accounts (stage 4)
 

@@ -114,8 +114,16 @@
       {% for t in g.extra_tiles %}<div class="tile"><span class="tile-label">{{ t.label }}</span><span class="tile-value">{{ t.text }}</span><span class="tile-sub">{{ t.sub }}</span></div>{% endfor %}
       </div>{% endif %}
       <div class="viz-grid">
-      {% for f in g.figures %}{{ r.figure(f, wide=(f.type == "stacked" and f.categories | length > 8)) }}{% endfor %}
-      {% for f in g.extra %}{{ r.figure(f) }}{% endfor %}
+      {#- A chart left alone in the last row takes the full width, except a pie or donut, which reads
+          best compact. Wide stacked charts already span the row. -#}
+      {%- set items = [] -%}
+      {%- for f in g.figures %}{% set _ = items.append((f, f.type == "stacked" and f.categories | length > 8)) %}{% endfor -%}
+      {%- for f in g.extra %}{% set _ = items.append((f, False)) %}{% endfor -%}
+      {%- set run = namespace(n=0) -%}
+      {%- for f, w in items %}{% set run.n = 0 if w else run.n + 1 %}{% endfor -%}
+      {%- for f, w in items %}
+      {{ r.figure(f, wide=w or (loop.last and run.n % 2 == 1 and f.type not in ("pie", "donut"))) }}
+      {%- endfor %}
       </div>
     </div>
   </details>
@@ -257,12 +265,17 @@
 <div class="expand" role="group" aria-label="Open or close all {{ what }}" data-expand-group hidden><button class="btn btn-quiet btn-s" type="button" data-expand="{{ selector }}" data-open="1">Expand all</button><button class="btn btn-quiet btn-s" type="button" data-expand="{{ selector }}" data-open="0">Collapse all</button></div>
 {%- endmacro %}
 
+{% macro beyond(t) -%}
+{{ {"higher_is_worse": "at or above the warning level", "lower_is_worse": "at or below the warning level",
+    "outside_range": "outside the warning range"}.get(t.get("direction"), "past a warning threshold") }}
+{%- endmacro %}
+
 {% macro tile_label(t) -%}
-{{ {"min": "Lowest ", "max": "Highest ", "sum": "", "above": ""}.get(t.stat, "") }}{{ t.label if t.stat in ("sum", "above") else t.label[:1] | lower ~ t.label[1:] }}{{ ", total" if t.stat == "sum" else ", above a threshold" if t.stat == "above" else "" }}
+{{ {"min": "Lowest ", "max": "Highest ", "sum": "", "above": ""}.get(t.stat, "") }}{{ t.label if t.stat in ("sum", "above") or not t.label[1:2].islower() else t.label[:1] | lower ~ t.label[1:] }}{{ ", total" if t.stat == "sum" else ", " ~ beyond(t) if t.stat == "above" else "" }}
 {%- endmacro %}
 
 {% macro tile_sub(t) -%}
-{%- if t.stat == "above" -%}Hosts at or above the warning level{% if t.unassessed %}, {{ t.unassessed }} not assessed{% endif %}{% if t.missing_count %}, {{ t.missing_count }} not recorded{% endif %}
+{%- if t.stat == "above" -%}{{ "Hosts" if t.get("subject") == "hosts" else "Values" }} {{ beyond(t) }}{% if t.get("warning") %} ({{ t.warning }}){% endif %}{% if t.get("direction") == "lower_is_worse" %}; lower is worse{% endif %}{% if t.unassessed %}, {{ t.unassessed }} not assessed{% endif %}{% if t.missing_count %}, {{ t.missing_count }} not recorded{% endif %}
 {%- else -%}{{ plural(t.hosts, "host") }} recorded{% if t.missing %}; not recorded on {{ t.missing | join(", ") }}{% endif %}{% endif -%}
 {%- if t.excluded %}; other units not included{% endif -%}
 {%- endmacro %}

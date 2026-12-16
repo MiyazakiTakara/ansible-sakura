@@ -21,6 +21,7 @@ Rules kept everywhere:
 """
 from collections import Counter
 import datetime as dt
+import json
 import math
 import re
 
@@ -827,6 +828,27 @@ RANK_ORDER = {"lower_is_worse": "lowest", "outside_range": "furthest outside the
 
 # ------------------------------------------------------------ statistics
 
+def _above_terms(assessed):
+    """How an "above" count reads: its direction, the warning level when all values share it, and its subject.
+
+    The stat key stays "above" (a registry contract); what it counts follows each stored policy:
+    at or above the warning level, at or below it, or outside the warning range.
+    """
+    directions = {r["policy"].get("direction") for r in assessed}
+    direction = directions.pop() if len(directions) == 1 else None
+    warnings = {(json.dumps(r["policy"].get("warning")), (r.get("recorded") or [None, r.get("unit")])[1])
+                for r in assessed}
+    warning = None
+    if len(warnings) == 1 and direction:
+        bound, unit = next(iter(warnings))
+        bound = json.loads(bound)
+        if bound is not None:
+            warning = (" to ".join(fmt.value(unit, b) for b in bound) if direction == "outside_range"
+                       else fmt.value(unit, bound))
+    one_per_host = len({r["host"] for r in assessed}) == len(assessed)
+    return {"direction": direction, "warning": warning, "subject": "hosts" if one_per_host else "values"}
+
+
 def statistic(m, file, field_key, stat, records, unit=None):
     """One statistic over recorded values. Missing values are listed, never counted as zero.
 
@@ -852,7 +874,7 @@ def statistic(m, file, field_key, stat, records, unit=None):
         unassessed = [r for r in present if r not in assessed]
         result = len(flagged) if assessed else None
         extra = {"flagged": len(flagged), "assessed": len(assessed), "unassessed": len(unassessed),
-                 "missing_count": len(missing)}
+                 "missing_count": len(missing), **_above_terms(assessed)}
         text = f"{len(flagged)} of {len(assessed)}" if assessed else "Not assessed"
         if assessed and unassessed:
             text += f", {len(unassessed)} not assessed"

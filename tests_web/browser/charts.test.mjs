@@ -10,7 +10,7 @@ import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ROOT, axe, overflow, preview, session } from "./helpers.mjs";
+import { ARTIFACTS, ROOT, axe, overflow, preview, session } from "./helpers.mjs";
 
 const FIXTURES = join(ROOT, "design", "sakura-reports", "fixtures");
 const ids = (folder) => readdirSync(join(FIXTURES, folder)).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
@@ -73,6 +73,15 @@ describe("interactive charts", () => {
         assert.equal(s.live, figures, `${id}: every chart in an open group was drawn`);
         assert.equal(await page.locator(".viz-plot svg").count(), figures, `${id}: one drawing per chart`);
         assert.equal(await page.locator("figure.viz.has-chart .viz-static:visible").count(), 0, `${id}: static bars hidden`);
+        // Every heatmap cell is drawn with its words, a state or a missing value included.
+        const holes = await page.locator('figure.viz[data-chart="heatmap"]').evaluateAll((fs) => fs.map((f) => {
+          const spec = JSON.parse(f.querySelector("script[data-chart-spec]").textContent);
+          const texts = [...f.querySelectorAll(".viz-plot svg text")].map((t) => t.textContent);
+          const missing = spec.cells.filter((c) => c.tone && !texts.includes(c.text) && !texts.some((t) => c.text.startsWith(t.replace(/…$/, ""))));
+          const drawn = texts.length - spec.columns.length - spec.rows.length;
+          return drawn < spec.cells.length || missing.length ? `${f.querySelector(".viz-title").textContent}: ${drawn} of ${spec.cells.length}` : null;
+        }).filter(Boolean));
+        assert.deepEqual(holes, [], `${id}: heatmap cells`);
         assert.deepEqual(await page.evaluate(() => window.__csp), [], `${id}: CSP violations`);
         assert.ok((await overflow(page)) <= 0, `${id}: horizontal overflow`);
         drawn += figures;
@@ -220,6 +229,125 @@ describe("interactive charts", () => {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  /* Every Visual summary chart, after narrowing the hosts: what is drawn, read by the keyboard, shown in the
+     tooltip, counted in the legend and centre, listed in the data table and named in the scope note agree. */
+  for (const [name, id, pick] of [["6 hosts", COMPREHENSIVE, ["db-01", "mail-01"]],
+    ["40 hosts", SCALE_COMPREHENSIVE, ["db-02", "file-01", "web-03", "web-05"]]]) {
+    test(`filtered charts, tables, tooltips, keyboard reading and counts agree: ${name}`, async () => {
+      const { context, page, problems } = await session(server);
+      await page.goto(`${server.url}/reports/${id}`);
+      await expandSummary(page);
+      const chips = await page.locator("input[data-chart-host]").evaluateAll((xs) => xs.map((x) => x.value));
+      if (await page.locator("[data-host-filter] details.choose-hosts").count()) await page.locator("[data-host-filter] summary").click();
+      for (const h of chips) if (!pick.includes(h)) await page.locator(`[data-host-filter] label.chip:has(input[value="${h}"])`).click();
+      await visitAll(page);
+      const sel = new Set(pick);
+      const figures = await page.locator("#summary figure.viz[data-chart]").all();
+      let checked = 0;
+      for (const fig of figures) {
+        const spec = JSON.parse(await fig.locator("script[data-chart-spec]").textContent());
+        const title = await fig.locator(".viz-title").textContent();
+        const where = `${name}: ${title}`;
+        const hostsOf = () => {
+          const out = new Set();
+          for (const r of spec.rows || []) if (r.host) out.add(r.host);
+          for (const r of spec.categories || []) if (r.host) out.add(r.host);
+          for (const p of spec.pairs || []) out.add(p[1]);
+          for (const it of spec.items || []) if (Array.isArray(it)) out.add(it[1]); else Object.keys(it.hosts || {}).forEach((h) => out.add(h));
+          for (const p of spec.points || []) out.add(p.host);
+          for (const f of spec.facts || []) out.add(f[1]);
+          return out;
+        };
+        const all = hostsOf();
+        const inChart = [...all].filter((h) => sel.has(h));
+        await fig.scrollIntoViewIfNeeded();
+        const points = await page.evaluate((el) => window.SakuraCharts.points(el), await fig.elementHandle());
+        if (!inChart.length) {
+          assert.ok(await fig.locator("p.hint").isVisible(), `${where}: empty hint`);
+          continue;
+        }
+        assert.ok(Array.isArray(points) && points.length > 0, `${where}: drawn`);
+        // What is drawn, from the spec counted again for the selected hosts only.
+        const option = await page.evaluate((el) => {
+          const o = window.echarts.getInstanceByDom(el.querySelector(".viz-plot")).getOption();
+          return { series: o.series.map((s) => ({ type: s.type, name: s.name, data: (s.data || []).map((d) => (d && typeof d === "object" && !Array.isArray(d) ? d.value : d)) })),
+                   y: (o.yAxis || []).map((a) => a.data || null) };
+        }, await fig.elementHandle());
+        const sum = (xs) => xs.reduce((n, x) => n + (typeof x === "number" ? x : 0), 0);
+        const k = spec.kind;
+        if (k === "pie" || k === "donut") {
+          const want = sum(spec.items.map((it) => sum(pick.map((h) => it.hosts[h] || 0))));
+          assert.equal(sum(option.series[0].data), want, `${where}: slices`);
+          assert.equal(points.length, spec.items.filter((it) => pick.some((h) => it.hosts[h])).length, `${where}: one reading per slice`);
+          if (k === "donut") assert.ok((await fig.locator(".viz-plot svg text").allTextContents()).includes(String(want)), `${where}: centre total`);
+          for (const p of points) {
+            const m = p.match(/^(.*): (\d+) finding/);
+            const it = spec.items.find((x) => x.name === m[1]);
+            assert.equal(+m[2], sum(pick.map((h) => it.hosts[h] || 0)), `${where}: ${p}`);
+          }
+        } else if (k === "stacked" && spec.scope === "tally") {
+          const drawn = sum(option.series.filter((s) => s.name !== "Total").map((s) => sum(s.data)));
+          assert.equal(drawn, spec.pairs.filter((p) => sel.has(p[1])).length, `${where}: pairs`);
+        } else if (k === "histogram") {
+          assert.equal(sum(option.series[0].data.map((d) => d[1])), spec.items.filter((it) => sel.has(it[1])).length, `${where}: bins`);
+          for (const p of points) {
+            const [bin, n] = [p.split(": ")[0], +p.split(": ")[1].split(/\s/)[0]];
+            const i = spec.bins.findIndex((b) => b.text === bin);
+            assert.equal(n, spec.items.filter((it) => it[0] === i && sel.has(it[1])).length, `${where}: ${p}`);
+          }
+        } else if (k === "bars" && spec.orient === "v") {
+          assert.equal(sum(option.series[0].data), spec.facts.filter((f) => sel.has(f[1])).length, `${where}: values`);
+        } else {
+          // One host per row: the rows read out are the selected hosts' rows, in the spec's order.
+          const rows = (spec.rows || spec.categories || spec.points).filter((r) => sel.has(r.host));
+          const segments = k === "stacked" ? spec.categories.reduce((n, cat, i) => n + (sel.has(cat.host)
+            ? spec.series.filter((x) => x.data[i]).length : 0), 0) : 0;
+          const want = k === "heatmap" ? spec.cells.filter((x) => sel.has(spec.rows[x.y].host)).length
+            : k === "stacked" ? segments : Math.min(rows.length, spec.cap || rows.length);
+          if (k === "stacked") {
+            // Each row's total is the sum of its own segments, never of overlapping categories.
+            const totals = option.series.find((x) => x.name === "Total");
+            assert.equal(totals.data.length, rows.length, `${where}: one total per row`);
+          }
+          assert.equal(points.length, want, `${where}: readings`);
+          for (const p of points) assert.ok(pick.some((h) => p.startsWith(h)), `${where}: ${p} belongs to a selected host`);
+          const labels = option.y.find((d) => d);
+          const shownRows = k === "heatmap" || k === "stacked" ? rows : rows.slice(0, want);
+          if (labels && k !== "scatter") assert.deepEqual(labels, shownRows.map((r) => r.label || r.name), `${where}: axis`);
+        }
+        // Keyboard and tooltip read the same first value.
+        await fig.locator(".viz-plot").focus();
+        await page.keyboard.press("ArrowDown");
+        const live = await fig.locator('[aria-live="polite"]').textContent();
+        assert.ok(live.startsWith(`1 of ${points.length}. ${points[0]}`), `${where}: live "${live}" vs "${points[0]}"`);
+        const value = points[0].split(": ").slice(1).join(": ").split(",")[0].replace(/\s+/g, " ");
+        const tip = await tipText(page);
+        assert.ok(tip.includes(value), `${where}: tooltip shows ${value}: "${tip}"`);
+        await page.keyboard.press("Escape");
+        // The data table hides other hosts' rows when each row is one host; the note says which applies.
+        const note = await fig.locator(".chart-scope").textContent();
+        assert.match(note, new RegExp(`Selected hosts: ${inChart.length} of ${all.size} in this chart\\.`), `${where}: note`);
+        if (spec.table_hosts) {
+          const visible = await fig.locator("table.data tbody tr").evaluateAll((rs) => rs.filter((r) => !r.hidden).length);
+          const total = await fig.locator("table.data tbody tr").count();
+          if (total === spec.table_hosts.length) {
+            assert.equal(visible, spec.table_hosts.filter((h) => sel.has(h)).length, `${where}: table rows`);
+            assert.doesNotMatch(note, /lists every host/, `${where}: note says the table follows`);
+          } else assert.match(note, /The data table lists every host\./, `${where}: note says the table does not follow`);
+        } else assert.equal(await fig.locator("table.data tbody tr[hidden]").count(), 0, `${where}: table untouched`);
+        checked += 1;
+      }
+      assert.ok(checked >= 10, `${checked} charts checked`);
+      // Group counters.
+      for (const scope of await page.locator("#summary [data-group-scope]").allTextContents()) {
+        if (scope) assert.match(scope, /^\d+ of \d+ hosts$/);
+      }
+      assert.match(await page.locator("[data-host-scope]").textContent(), new RegExp(`^Showing ${pick.length} of ${chips.length} hosts`));
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+  }
 
   test("a chart that a host filter empties says so instead of drawing zero", async () => {
     const { context, page, problems } = await session(server);
@@ -430,4 +558,125 @@ describe("interactive charts", () => {
     assert.deepEqual(problems, []);
     await context.close();
   });
+  test("forced colours: charts keep their own surface, selected chips and focus are visible without colour", async () => {
+    const { context, page, problems } = await session(server, { forcedColors: "active" });
+    await page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
+    assert.equal(await page.evaluate(() => matchMedia("(forced-colors: active)").matches), true);
+    await expandSummary(page);
+    await visitAll(page);
+    const s = await stats(page);
+    assert.equal(s.live, s.figures);
+    const plot = page.locator(`${MEMORY} .viz-plot`);
+    const style = await plot.evaluate((el) => { const st = getComputedStyle(el); return [st.forcedColorAdjust, st.borderTopStyle]; });
+    assert.deepEqual(style, ["none", "solid"]);
+    await page.locator('[data-host-filter] label.chip:has(input[value="db-01"])').click();
+    const chip = (h) => page.locator(`[data-host-filter] label.chip:has(input[value="${h}"]) > span`).evaluate((el) => {
+      const st = getComputedStyle(el); return [getComputedStyle(el, "::before").content, st.borderTopWidth];
+    });
+    const [on, off] = [await chip("mail-01"), await chip("db-01")];
+    assert.notDeepEqual(on, off, "selected and cleared chips differ without colour");
+    assert.equal(on[0], '"✓"');
+    await plot.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    assert.equal(await plot.evaluate((el) => getComputedStyle(el).outlineStyle), "solid");
+    await page.locator("#summary").screenshot({ path: join(ARTIFACTS, "charts-forced-colours.png") });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  for (const [label, zoom] of [["200%", 2], ["400%", 4]]) {
+    test(`browser zoom ${label} (1280 px wide window): charts reflow, nothing overflows or is clipped`, async () => {
+      const { context, page, problems } = await session(server, { viewport: { width: 1280 / zoom, height: 1024 / zoom }, deviceScaleFactor: zoom });
+      for (const id of [COMPREHENSIVE, SCALE_COMPREHENSIVE]) {
+        await page.goto(`${server.url}/reports/${id}`);
+        await expandSummary(page);
+        await visitAll(page);
+        const s = await stats(page);
+        assert.equal(s.live, s.figures, `${id}: every chart drawn`);
+        assert.ok((await overflow(page)) <= 0, `${id}: horizontal overflow`);
+        const clipped = await page.evaluate(() => [...document.querySelectorAll(".viz-title, .tile-value, .tile-label, .chip > span, .viz-plot")]
+          .filter((el) => el.offsetParent && el.scrollWidth > el.clientWidth + 1).map((el) => el.className + ": " + el.textContent.slice(0, 30)));
+        assert.deepEqual(clipped, [], `${id}: clipped text`);
+        const wide = await page.evaluate(() => [...document.querySelectorAll(".viz-plot svg")]
+          .filter((svg) => svg.getBoundingClientRect().width > svg.parentElement.getBoundingClientRect().width + 2).length);
+        assert.equal(wide, 0, `${id}: a drawing wider than its card`);
+      }
+      await page.screenshot({ path: join(ARTIFACTS, `charts-zoom-${zoom * 100}.png`) });
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+  }
+
+  test("text enlarged to 200%: no overflow, tools and titles stay whole", async () => {
+    const { context, page, problems } = await session(server);
+    await page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await expandSummary(page);
+    await visitAll(page);
+    assert.ok((await overflow(page)) <= 0);
+    const s = await stats(page);
+    assert.equal(s.live, s.figures);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("touch (emulated phone): a first tap shows the value, a second opens it; targets are at least 44 px", async () => {
+    const { context, page, problems } = await session(server, { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    await page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
+    await page.locator('#summary [data-expand-group] button[data-open="1"]').tap();
+    const fig = page.locator(MEMORY);
+    await fig.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const warn = await cssVar(page, "--viz-warn");
+    const box = await fig.locator(`.viz-plot svg path[fill="${warn}" i]`).first().boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => location.hash), "", "the first tap does not leave the chart");
+    assert.match(await tipText(page), /88\.6%/);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForFunction(() => location.hash === "#m-diagnostyka-rozszerzona--db-01");
+    // Filter chips and tools by touch.
+    await page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
+    await page.locator('[data-host-filter] label.chip:has(input[value="web-02"])').tap();
+    assert.match(await page.locator("[data-host-scope]").textContent(), /^Showing 5 of 6 hosts/);
+    const small = await page.evaluate(() => [...document.querySelectorAll(".chip > span, [data-expand-group] button, button[data-copy], [data-all-hosts], .finding > summary, .check > summary")]
+      .filter((el) => el.offsetParent).map((el) => [el.textContent.trim().slice(0, 20), el.getBoundingClientRect().height])
+      .filter(([, h]) => h < 44));
+    assert.deepEqual(small, [], "touch targets under 44 px");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("print: the whole report, static figures and every data table, readable without colour; the screen is restored", async () => {
+    const { context, page, problems } = await session(server, { viewport: { width: 794, height: 1123 } });
+    await page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
+    await page.locator('[data-finding-filters] label.chip').first().click();  // a filter set on screen
+    const closedBefore = await page.locator("main details:not([open])").count();
+    const hiddenBefore = await page.locator("#attention details.finding[hidden]").count();
+    assert.ok(closedBefore > 0 && hiddenBefore > 0);
+    await page.emulateMedia({ media: "print" });
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+    assert.equal(await page.locator("main details:not([open])").count(), 0, "every group open on paper");
+    assert.equal(await page.locator("#attention details.finding[hidden]").count(), 0, "filtered findings printed");
+    assert.equal(await page.locator(".viz-plot:visible, .chart-note:visible, [data-host-filter]:visible, [data-finding-filters]:visible").count(), 0);
+    // Every figure prints its values as text: static bars with their labels, or its data table.
+    const figures = await page.locator("figure.viz").evaluateAll((fs) => fs.map((f) => {
+      const visible = (sel) => [...f.querySelectorAll(sel)].some((n) => n.getClientRects().length);
+      // A table with named columns: the values hold without colour (stacked segments look alike in grey).
+      return { title: f.querySelector(".viz-title").textContent, text: visible("table.data thead th") && visible("table.data tbody td") };
+    }));
+    assert.deepEqual(figures.filter((f) => !f.text).map((f) => f.title), [], "figures without printed values");
+    assert.ok((await overflow(page)) <= 0, "nothing wider than the page");
+    await page.pdf({ path: join(ARTIFACTS, "report-comprehensive-print.pdf"), format: "A4", printBackground: false });
+    await page.emulateMedia({ media: "print" });
+    await page.screenshot({ path: join(ARTIFACTS, "report-comprehensive-print-grey.png"), fullPage: true });
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await page.emulateMedia({ media: "screen" });
+    assert.equal(await page.locator("main details:not([open])").count(), closedBefore, "groups closed again");
+    assert.equal(await page.locator("#attention details.finding[hidden]").count(), hiddenBefore, "the filter is back");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
 });

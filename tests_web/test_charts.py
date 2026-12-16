@@ -12,6 +12,8 @@ import unittest
 from tests_web import test_report_view as rv
 from tests_web.test_report_view import BACKUP, DEMO, MAINTENANCE, SCALE_COMPREHENSIVE, UPDATES, FixturePages, demo_check, ids
 
+TLS = "20261211T054540-62b8e9f0fcf8"
+
 ROOT = Path(__file__).resolve().parents[1]
 JS = ROOT / "sakura_reports_web" / "static" / "js"
 SPEC = re.compile(r'<script type="application/json" data-chart-spec>(.*?)</script>', re.S)
@@ -290,3 +292,57 @@ class NewMetricChartTests(unittest.TestCase):
                 self.assertEqual(sum(r["value"] for r in mode["rows"]), hosts - 3)
                 for spec in specs_of(page):
                     charts.clean(spec)
+
+
+class ThresholdWordingTests(FixturePages):
+    """An "above" statistic reads in the direction of its stored policy, with the warning level it uses."""
+
+    def tile(self, page, label):
+        body = re.sub(r"<[^>]+>", " ", page)
+        body = re.sub(r"\s+", " ", body)
+        i = body.index(label)
+        return body[i:i + 160]
+
+    def test_higher_is_worse(self):
+        page = self.pages[SCALE_COMPREHENSIVE]
+        tile = self.tile(page, "Memory used, at or above the warning level")
+        self.assertIn("Hosts at or above the warning level (85.0%)", tile)
+        self.assertNotIn("lower is worse", tile)
+
+    def test_lower_is_worse_days_to_certificate_expiry(self):
+        page = self.pages[TLS]
+        tile = self.tile(page, "Days remaining, at or below the warning level")
+        self.assertIn("at or below the warning level (30 d); lower is worse", tile)
+        self.assertNotIn("above", tile)
+
+    def test_outside_range_and_mixed_policies(self):
+        records = [{"host": "a", "value": 3, "unit": "count", "policy": {"direction": "outside_range", "warning": [1, 5]}},
+                   {"host": "b", "value": 9, "unit": "count", "policy": {"direction": "outside_range", "warning": [1, 5]}}]
+        stat = rv.view.statistic({}, "x.yml", "k", "above", records)
+        self.assertEqual((stat["direction"], stat["warning"], stat["subject"], stat["text"]), ("outside_range", "1 to 5", "hosts", "1 of 2"))
+        records[1]["policy"] = {"direction": "higher_is_worse", "warning": 5}
+        stat = rv.view.statistic({}, "x.yml", "k", "above", records)
+        self.assertIsNone(stat["direction"])  # mixed: the page says "past a warning threshold"
+        self.assertIsNone(stat["warning"])
+
+    def test_no_label_lowercases_an_abbreviation(self):
+        page = self.pages[SCALE_COMPREHENSIVE]
+        self.assertIn("Highest CPU busy", page)
+        self.assertNotIn("cPU", page)
+
+
+class LayoutTests(FixturePages):
+    def test_a_chart_alone_in_the_last_row_spans_the_row(self):
+        page = self.pages[BACKUP]
+        groups = re.findall(r'<div class="viz-grid">(.*?)</div>\s*</div>\s*</details>', page, re.S)
+        self.assertTrue(groups)
+        for g in groups:
+            figs = re.findall(r'<figure class="([^"]+)"(?: data-chart="(\w+)")?', g)
+            plain = [f for f in figs if "viz-wide" not in f[0]]
+            if figs and "viz-wide" not in figs[-1][0] and figs[-1][1] not in ("pie", "donut"):
+                # The last figure is half width only when it has a partner in its row.
+                run = 0
+                for cls, _ in figs:
+                    run = 0 if "viz-wide" in cls else run + 1
+                self.assertEqual(run % 2, 0, figs)
+        self.assertTrue(any("viz-wide" in f for g in groups for f, _ in re.findall(r'<figure class="([^"]+)"(?: data-chart="(\w+)")?', g)))

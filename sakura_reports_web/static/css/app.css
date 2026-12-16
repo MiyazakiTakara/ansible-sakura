@@ -514,7 +514,7 @@ dl.kv.kv-cols { grid-template-columns: max-content 1fr max-content 1fr; }
 .meta-id .copy { min-height: 28px; }
 .is-target { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 720px) {
-  .chip > span, .btn-s { min-height: 44px; }
+  .chip > span, .btn-s, .meta-id .copy { min-height: 44px; }
   .tools { gap: var(--s3); }
   .list-tools { align-items: stretch; }
 }
@@ -525,4 +525,22 @@ dl.kv.kv-cols { grid-template-columns: max-content 1fr max-content 1fr; }
   .panel { border: 0; }
   .sections, .quiet-fold > summary { display: none !important; }
   .viz, details.check, details.finding { break-inside: avoid; }
+  /* Paper gets the static figure and its table, not the screen-sized drawing: every value is printed as text. */
+  .viz-plot, .viz-tip, .chart-note, .viz-empty { display: none !important; }
+  .viz.has-chart > .viz-static { display: block !important; }
+  .host-filter, [data-finding-filters], [data-findings-count] { display: none !important; }
+  /* Without JavaScript the browser can still print closed groups where it supports it. */
+  details::details-content { content-visibility: visible; }
 }
+
+/* Forced colours: the system palette replaces backgrounds and borders. A drawn chart keeps its own
+   surface, like an image, so its marks stay distinct; every value is also in its tooltip, its keyboard
+   reading and its data table. Selected chips and focus get system-colour edges. */
+@media (forced-colors: active) {
+  .viz-plot { forced-color-adjust: none; background: var(--surface); border: 1px solid CanvasText; border-radius: var(--radius-s); }
+  .viz-plot:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  .chip input:checked + span { border: 2px solid Highlight; }
+  .chip input:focus-visible + span { outline: 2px solid Highlight; }
+}
+/* Selected filter chips carry a tick, so their state never rests on colour alone. */
+.chip input:checked + span::before { content: "\2713"; font-weight: 600; }

@@ -700,7 +700,7 @@ class NewPlaybookPageTests(unittest.TestCase):
                 self.assertIn("Which hosts use the most heap?", body)
                 self.assertIn("Which hosts have the longest queues?", body)
                 self.assertIn("Highest heap used", body)
-                self.assertIn("Heap used, above a threshold", body)
+                self.assertIn("Heap used, at or above the warning level", body)
                 self.assertIn("Queue depth, total", body)
                 self.assertIn("Hosts without a measurement", body)
                 self.assertIn("app-03", body)
