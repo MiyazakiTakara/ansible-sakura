@@ -24,3 +24,19 @@ jobs:
           fi
       - name: Real SSH, sudo, Vault and SMTP on disposable runner
         run: bash tests/lab/run.sh
+  reports-operations:
+    # Stage 11 (issue #41): sakura-reports install, update, rollback, backup, restore, retention,
+    # disable and uninstall beside Sakura Ansible, as root, on the disposable runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install lab prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo env NEEDRESTART_MODE=l apt-get install -y --no-install-recommends python3-venv openssl iproute2 util-linux acl
+          command -v nginx >/dev/null || sudo env NEEDRESTART_MODE=l apt-get install -y --no-install-recommends nginx-light
+      - name: Install, operate and remove Sakura Reports beside an updated Sakura Ansible
+        run: bash tests/reports_ops_lab/run.sh origin/main

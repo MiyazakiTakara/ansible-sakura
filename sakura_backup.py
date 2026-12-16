@@ -21,6 +21,10 @@ PART = r"[A-Za-z0-9_.-]{1,255}"
 MARKER = "# Managed by Sakura Ansible\n"
 DATA_DIRS = ("host_vars", "group_vars", "tasks", ".sakura-sudo-status")
 STATE_DIRS = ("reports", "jobs", "profiles")
+# Controller files at the top of .sakura-automation. Stage 11 (issue #41) adds the opt-in
+# publication and e-mail link settings and the ledger of reports withdrawn by retention.
+STATE_FILES = ("settings.json", "backup-policy.json", "publish.json", "report-link.json", "publication-removed.json",
+               "publication-removed.queue.json")
 
 
 def require(ok, message):
@@ -70,7 +74,7 @@ def allowed(name):
     if rest[0] in DATA_DIRS:
         return True
     if rest[0] == ".sakura-automation":
-        return (len(rest) == 2 and rest[1] in ("settings.json", "backup-policy.json") or
+        return (len(rest) == 2 and rest[1] in STATE_FILES or
                 len(rest) == 3 and rest[1] in STATE_DIRS and rest[2].endswith(".json"))
     return False
 
@@ -185,7 +189,7 @@ def sources(store):
         if path.exists() or path.is_symlink():
             yield from walk(path)
     directory(store.base, private=True)
-    for name in ("settings.json", "backup-policy.json"):
+    for name in STATE_FILES:
         settings = store.base / name
         if settings.exists() or settings.is_symlink():
             yield settings
@@ -342,10 +346,50 @@ def restore(store, ident, destination):
                     report_profiles.validated_definition(name, recovered)
             for p in recovered.reports():
                 require(isinstance(recovered.load_report(p), dict), "Invalid recovered report.")
+            recovered_publication(recovered)
+            # Reports removed by retention after this backup stay removed: the live register is merged in.
+            import sakura_publication
+            try:
+                added = sakura_publication.merge_into_recovered(recovered, store)
+                if added:
+                    print(f"Removal register: {added} report IDs removed since this backup were carried over.")
+            except sakura_publication.RegisterDamaged as exc:
+                print(f"Warning: the live removal register is unusable ({exc}); it was not merged. The 410 markers "
+                      "in the publication directory still block removed reports, and rebuild records them.")
         except BaseException:
             shutil.rmtree(dest)
             raise
     return dest
+
+
+def recovered_publication(recovered):
+    """Check the recovered publication settings by their shape only.
+
+    The directory itself belongs to this host and may not exist where the copy is recovered;
+    after recovery, 'sakura publication rebuild' publishes the stored reports again.
+    """
+    import sakura_publication
+    import sakura_report_link
+    import sakura_report_publish
+    base = recovered.base
+    if (base / sakura_report_publish.CONFIG_NAME).exists():
+        try:
+            value = sakura_report_publish._private_json(base / sakura_report_publish.CONFIG_NAME)
+        except (OSError, ValueError, sakura_report_publish.Refused):
+            value = None
+        require(isinstance(value, dict) and set(value) == {"version", "directory"} and value["version"] == 1
+                and isinstance(value["directory"], str) and value["directory"].startswith("/"),
+                "Invalid recovered publication settings.")
+    if (base / sakura_report_link.CONFIG_NAME).exists():
+        try:
+            sakura_report_link.configured_origin(recovered)
+        except sakura_report_link.Invalid:
+            raise ValueError("Invalid recovered e-mail link settings.") from None
+    for name in (sakura_publication.LEDGER_NAME, sakura_publication.QUEUE_NAME):
+        try:
+            sakura_publication.validate_ledger_file(base / name)
+        except (OSError, ValueError, TypeError):
+            raise ValueError("Invalid recovered publication ledger.") from None
 
 
 def validate_update_units(store, units):

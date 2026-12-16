@@ -30,6 +30,8 @@ from sakura_report_rules import HEALTH_ROOT, LEVELS, POLICIES, level_errors
 FORMAT_VERSION = 1
 CONFIG_NAME = "publish.json"
 STATUS_NAME = "publish-status.json"
+# A report withdrawn by retention (stage 11) leaves "<id>.removed"; such an ID is never published again.
+REMOVED_SUFFIX = ".removed"
 MAX_INPUT_BYTES = 32 * 1024 * 1024
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 FILE_MODE = 0o640
@@ -816,6 +818,11 @@ def write(directory, report_id, data):
             if _read_existing(fd, name) == data:
                 return "unchanged"
             raise Refused("conflict")
+        try:
+            os.stat(report_id + REMOVED_SUFFIX, dir_fd=fd, follow_symlinks=False)
+            raise Refused("withdrawn")  # removed by retention: never published again
+        except FileNotFoundError:
+            pass
         _remove_stale(fd, report_id)
         try:
             handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
@@ -1018,6 +1025,15 @@ def retry_pending(store):
     pending = _retry(store, directory, _load_pending(store))
     _record_status(store, None, "retried", pending)
     return pending
+
+
+def drop_pending(store, report_ids):
+    """Remove withdrawn reports from the retry queue (stage 11). Like the queue itself, never raises."""
+    pending = _load_pending(store)
+    kept = [x for x in pending if x not in set(report_ids)]
+    if kept != pending:
+        _record_status(store, None, "withdrawn", kept)
+    return len(pending) - len(kept)
 
 
 def _retry(store, directory, pending):

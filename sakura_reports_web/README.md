@@ -867,6 +867,25 @@ file and the viewer configuration is described in
   `tests_web/keycloak-live.sh` runs `test_keycloak_live.py` against a
   throw-away Keycloak 25.0.6 (also in CI).
 
+## Installation and operations (stage 11)
+
+Install, update, roll back, back up, restore, disable and uninstall the viewer
+with `sakura-reports` as root. Full guide: `docs/SAKURA-REPORTS-OPERATIONS.md`.
+
+```
+sudo sakura_reports_web/sakura-reports install --controller-user "$USER" \
+    --controller-root "$HOME/ansible-lab" --domain reports.example.org
+sudo sakura-reports check
+sudo sakura-reports user add alice
+sudo sakura-reports publication status
+```
+
+The installed service runs as the system account `sakura-reports`, listens on
+127.0.0.1 only, and cannot read the controller's home, repository, working
+directory, Vault, SSH keys or SMTP settings. `sakura-reports user ...` runs as
+that account, `sakura-reports publication ...` as the controller account,
+everything else as root.
+
 ## Environment and dependencies
 
 ```
