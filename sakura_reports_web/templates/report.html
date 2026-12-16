@@ -1,21 +1,243 @@
 {% extends "base.html" %}
+{% import "_report.html" as r with context %}
 {% block title %}{{ model.title }}{% endblock %}
 {% block crumbs %}<a href="/reports">Reports</a><span aria-hidden="true">/</span><span aria-current="page">{{ model.title }}</span>{% endblock %}
 {% block main %}
-<div class="page">
-<article class="panel report-summary">
-  <p class="meta">{{ model.kind }}, finished {{ finished.full }} (Europe/Warsaw). Report ID <code>{{ report_id }}</code></p>
+{%- set v = model.verdict -%}
+{%- set ex = model.execution -%}
+<div class="page report">
+<header class="report-head">
+  <p class="kind">{{ model.kind }}</p>
   <h1>{{ model.title }}</h1>
-  {% if model.stored_title %}<p class="meta">Stored as <code>{{ model.stored_title }}</code></p>{% endif %}
-  <dl class="facts">
-    <div><dt>Report status</dt><dd>{{ STATUS[model.verdict.status] }}</dd></div>
-    <div><dt>Highest finding</dt><dd>{{ LEVEL_LABEL[model.verdict.highest] }}</dd></div>
-    <div><dt>Findings</dt><dd>{{ model.verdict.total if model.assessed else "Not assessed" }}</dd></div>
-    <div><dt>Hosts</dt><dd>{{ model.hosts | length }}</dd></div>
-    <div><dt>Checks</dt><dd>{{ model.checks }}</dd></div>
+  {% if model.stored_title %}<p class="stored-title">Stored as <span class="mono">{{ model.stored_title }}</span></p>{% endif %}
+  <dl class="meta">
+    <div><dt>Finished</dt><dd>{{ ex.finished.full }}</dd></div>
+    <div><dt>Duration</dt><dd>{{ ex.duration }}</dd></div>
+    <div><dt>Target</dt><dd class="mono">{{ model.target or "All hosts (legacy)" }}</dd></div>
+    <div><dt>Scope</dt><dd>{{ plural(model.hosts | length, "host") }}, {{ plural(model.checks, "check") }}</dd></div>
+    <div class="meta-id"><dt>Report ID</dt><dd><span class="mono">{{ report_id }}</span></dd></div>
   </dl>
-  <p>This page shows the report summary only. The full report view is not built yet.</p>
-</article>
+</header>
+
+{% if not model.assessed %}
+<div class="banner banner-legacy" role="note">{{ ui.icon("info") }}<div><strong>Not assessed</strong><p>{% if model.legacy %}This report predates automatic assessment and is shown as recorded.{% else %}This report has no saved assessment and is shown as recorded.{% endif %} Findings, severities and recommendations are not available, and none are inferred. The stored file is not rewritten.</p></div></div>
+{% endif %}
+{% if model.withheld and (model.withheld.values() | sum) %}
+<div class="banner banner-legacy" role="note">{{ ui.icon("info") }}<div><strong>Some recorded data is not shown</strong><p>{{ plural(model.withheld.values() | sum, "item") }} did not match the registered contract when the report was published, so neither the values nor their keys are shown. Affected checks say so in Results.</p></div></div>
+{% endif %}
+
+<div class="verdict">
+  <div class="kpi kpi-main" role="group" aria-labelledby="v-find"><h2 id="v-find">Requires attention</h2>
+  {% if model.assessed %}
+    <div class="kpi-hero"><span class="hero">{{ v.total }}</span><span class="hero-unit">{{ "finding" if v.total == 1 else "findings" }}{% if v.total %}<span class="muted">, {{ plural(v.groups, "group") }}</span>{% endif %}</span></div>
+    <div class="kpi-sev">{% if v.highest == "none" %}{{ ui.sev("none") }}{% else %}<span class="sev sev-big" data-level="{{ v.highest }}"><span class="sev-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Highest: {{ LEVEL_LABEL[v.highest] }}</span>{% endif %}</div>
+    {% if v.total %}
+    <svg class="sevbar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{% for level, n in v.severity_counts %}{{ n }} {{ level }}{{ ', ' if not loop.last }}{% endfor %}">{% for s in page.sevbar %}<rect class="{{ s.cls }}" x="{{ s.x }}" width="{{ s.w }}" height="10"/>{% endfor %}</svg>
+    <ul class="sevcounts">{% for level, n in v.severity_counts %}<li><b>{{ n }}</b> {{ level }}</li>{% endfor %}</ul>
+    {% else %}<p>The assessment found nothing to act on.</p>{% endif %}
+  {% else %}
+    <div class="kpi-hero"><span class="hero hero-quiet">Not assessed</span></div>
+    <p>Saved before assessment existed. No findings are shown or inferred.</p>
+  {% endif %}
+  </div>
+  <div class="kpi" role="group" aria-labelledby="v-status"><h2 id="v-status">Report status</h2>
+    <div class="kpi-tag">{{ ui.status_tag(v.status) }}</div>
+    <p>The stored run status, the same one the e-mail shows. Separate from finding severity.</p></div>
+  <div class="kpi" role="group" aria-labelledby="v-cov"><h2 id="v-cov">Coverage</h2>
+  {% if v.coverage %}
+    <div class="kpi-num">{{ v.coverage.measured }}<small> of {{ v.coverage.planned }}</small></div>
+    <p>planned host and check pairs returned a measurement{% if v.coverage.planned %} ({{ (v.coverage.measured * 100 / v.coverage.planned) | round | int }}%){% endif %}</p>
+    {% if page.covbar %}<svg class="coverage-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{% for p in v.coverage_parts %}{{ p.count }} {{ p.label }}{{ ', ' if not loop.last }}{% endfor %}">{% for s in page.covbar %}<rect class="{{ s.cls }}" x="{{ s.x }}" width="{{ s.w }}" height="10"/>{% endfor %}</svg>{% endif %}
+    <ul class="legend">{% for p in v.coverage_parts %}<li><b>{{ p.count }}</b> {{ p.label }}</li>{% endfor %}{% if v.skipped %}<li><b>{{ v.skipped }}</b> skipped by plan</li>{% endif %}</ul>
+  {% else %}
+    <div class="kpi-num kpi-quiet">Not recorded</div><p>{% if model.legacy %}Legacy reports carry no plan, so coverage can't be computed.{% else %}This report carries no assessment, so coverage can't be computed.{% endif %}</p>
+  {% endif %}
+  </div>
+  <div class="kpi" role="group" aria-labelledby="v-hosts"><h2 id="v-hosts">Hosts</h2>
+    <div class="kpi-num">{{ v.hosts }}</div>
+    <p>{% if v.troubled_hosts %}<span class="flag">{{ plural(v.troubled_hosts | length, "host") }} failed or did not respond</span>: {{ v.troubled_hosts | join(", ") }}{% else %}Every host responded to Ansible.{% endif %}</p></div>
 </div>
-{{ json_script({"report_id": report_id, "highest": model.verdict.highest}, "report-meta") }}
+
+{%- set sections = [("attention", "Requires attention", v.total if model.assessed else none)] -%}
+{%- if page.summary_count %}{% set sections = sections + [("summary", "Visual summary", page.summary_count)] %}{% endif -%}
+{%- set sections = sections + [("results", "Results", model.checks), ("hosts", "Hosts", model.hosts | length), ("coverage", "Coverage", none), ("execution", "Execution", ex.runs | length)] %}
+<nav class="sections" aria-label="Report sections"><ol>{% for id, label, n in sections %}<li><a href="#{{ id }}">{{ label }}{% if n is not none %} <span class="count">{{ n }}</span>{% endif %}</a></li>{% endfor %}</ol></nav>
+
+<section class="block" id="attention" aria-labelledby="h-attention">
+  <div class="block-head"><h2 id="h-attention">Requires attention</h2>
+  {% if model.assessed and v.total %}<p>Findings from the saved assessment, most severe first. Each one links to the measurement it is based on. Recommendations are fixed guidance; nothing is changed automatically.</p>{% endif %}</div>
+  {% if not model.assessed %}
+  <div class="panel all-clear">{{ ui.icon("info") }}<div><h3>No assessment for this report</h3><p>{% if model.legacy %}This report was saved before automatic assessment existed, so there are no findings or recommendations.{% else %}This report has no saved assessment, so there are no findings or recommendations.{% endif %} None are inferred now. Review the recorded measurements below.</p></div></div>
+  {% elif not model.findings.groups %}
+  {%- set n = v.coverage.counts if v.coverage else {} -%}
+  <div class="panel all-clear">{{ ui.icon("ok") }}<div><h3>Nothing requires attention</h3><p>The saved assessment (rules version {{ model.rules_version }}) produced no findings. {% if v.coverage and (n.UNKNOWN + n.FAILED + n.NOT_RUN) %}Some host and check pairs were not measured; see Coverage.{% elif v.coverage %}All {{ v.coverage.planned }} planned host and check pairs were measured.{% endif %}</p></div></div>
+  {% else %}
+  {%- set top = model.findings.groups | rejectattr("quiet") | list -%}
+  {%- set low = model.findings.groups | selectattr("quiet") | list -%}
+  <p class="hint list-count">{{ plural(model.findings.groups | length, "finding group") }}. Open a group for its hosts and recorded values.</p>
+  {% if top %}<div class="findings">{% for g in top %}{{ finding(g) }}{% endfor %}</div>{% endif %}
+  {% if low %}<h3 class="subhead quiet-findings">Low and informational</h3><div class="findings">{% for g in low %}{{ finding(g) }}{% endfor %}</div>{% endif %}
+  {% endif %}
+</section>
+
+{% if page.summary_count %}
+<section class="block" id="summary" aria-labelledby="h-summary">
+  <div class="block-head"><h2 id="h-summary">Visual summary</h2>
+  <p>Recorded values compared across hosts, as bars and data tables. They help spot outliers; the evidence stays in Results below. Interactive charts are added in a later release.</p></div>
+  <p class="hint list-count">{{ plural(page.summary | length, "chart group") }}, {{ plural(page.summary_count, "chart") }}. Closed groups open on request.</p>
+  {% for g in page.summary %}
+  <details class="viz-group" id="vg-{{ g.id }}"{% if g.open %} open{% endif %}>
+    <summary><h3>{{ g.title }}</h3><span class="viz-count">{{ plural(g.count, "chart") }}</span>{{ ui.icon("chev") }}</summary>
+    <div class="viz-body">
+      {% if g.tiles or g.extra_tiles %}<div class="tiles">
+      {% for t in g.tiles %}<div class="tile"><span class="tile-label">{{ tile_label(t) }}</span><span class="tile-value">{{ t.text }}</span><span class="tile-sub">{{ tile_sub(t) }}</span></div>{% endfor %}
+      {% for t in g.extra_tiles %}<div class="tile"><span class="tile-label">{{ t.label }}</span><span class="tile-value">{{ t.text }}</span><span class="tile-sub">{{ t.sub }}</span></div>{% endfor %}
+      </div>{% endif %}
+      <div class="viz-grid">
+      {% for f in g.figures %}{{ r.figure(f, wide=(f.type == "stacked" and f.categories | length > 8)) }}{% endfor %}
+      {% for f in g.extra %}{{ r.figure(f) }}{% endfor %}
+      </div>
+    </div>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="block" id="results" aria-labelledby="h-results">
+  <div class="block-head"><h2 id="h-results">Results by check</h2>
+  <p>Every recorded measurement, grouped by area. {% if model.checks > 5 %}This report has many checks, so only checks with a high or critical finding, an error or a missing measurement are open; every other check keeps its counts in the header and opens with a click.{% else %}Checks with findings or non-OK results are open.{% endif %}</p></div>
+  {% for s in model.results %}
+  <section class="category" aria-labelledby="cat-{{ s.id }}"><h3 id="cat-{{ s.id }}">{{ s.title }}</h3>
+  {% if s.before_after %}{{ before_after() }}{% endif %}
+  {% for c in s.checks %}
+  <details class="check" id="{{ c.anchor }}"{% if c.open %} open{% endif %}>
+    <summary><div><h4>{{ c.name }} <span class="file">{{ c.file }}</span></h4></div>
+      <div class="tally">{% if c.worst %}<span class="sev" data-level="{{ c.worst }}"><span class="sev-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ plural(c.findings, "finding") }}</span>{% endif %}{% for t in c.tally %}{{ r.tag(rtag(t.state, t.text)) }}{% endfor %}</div>{{ ui.icon("chev") }}</summary>
+    <div class="check-body">
+      {% if c.notes %}<p class="note">Run note: {{ c.notes | join(" ") }}</p>{% endif %}
+      {% if c.no_status and model.assessed %}<p class="note">This check does not report its own status, so rows show Not recorded. Problems appear only as findings from the assessment rules.</p>{% endif %}
+      {% if c.rows or c.skipped %}{{ r.parts(page.parts[c.file], c.name) }}{% else %}<p class="note">This check was planned but has no recorded run.</p>{% endif %}
+    </div>
+  </details>
+  {% endfor %}
+  {% if s.not_configured %}<p class="na-list">Planned but not configured on any selected host, so not run: {{ s.not_configured | join(", ") }}. Details under Coverage.</p>{% endif %}
+  </section>
+  {% endfor %}
+</section>
+
+<section class="block" id="hosts" aria-labelledby="h-hosts">
+  <div class="block-head"><h2 id="h-hosts">Hosts</h2><p>Measurement state of every planned pair: checks in rows, grouped by area, hosts in columns. Select a cell to open its measurement, or a check name to open the check.</p></div>
+  <div class="matrix-wrap" tabindex="0" role="region" aria-label="Measurement state per check and host"><table class="matrix"><caption class="visually-hidden">Measurement state for every check (rows) and host (columns)</caption>
+  <thead><tr><th scope="col">Check</th>{% for h in model.matrix.hosts %}<th scope="col" class="mono">{{ h }}</th>{% endfor %}</tr></thead>
+  {% for title, rows in page.matrix_groups %}
+  <tbody><tr class="mgroup"><th scope="rowgroup" colspan="{{ model.matrix.hosts | length + 1 }}">{{ title }}</th></tr>
+  {% for row in rows %}<tr><th scope="row">{% if row.anchor %}<a href="#{{ row.anchor }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</th>
+    {% for c in row.cells %}{% set m = MATRIX[c.state] %}{% set label = c.host ~ ", " ~ row.name ~ ": " ~ m[2] %}
+    {% if c.state is none %}<td class="m-out"><span class="mcell" title="{{ label }}"><span class="visually-hidden">{{ label }}</span><span aria-hidden="true">·</span></span></td>
+    {% elif c.anchor %}<td class="m-{{ m[0] }}"><a class="mcell" href="#{{ c.anchor }}" title="{{ label }}">{{ ui.icon(m[1]) }}<span class="visually-hidden">{{ c.host }}, {{ row.name }}: </span><span class="mtext">{{ m[3] }}</span></a></td>
+    {% elif c.runs %}<td class="m-{{ m[0] }}"><span class="mcell mruns" title="{{ label }}"><span class="visually-hidden">{{ label }}.</span>{{ ui.icon(m[1]) }}<span class="mtext" aria-hidden="true">{{ m[3] }}</span>{% for run in c.runs %} <a href="#{{ run.anchor }}" aria-label="{{ run.run_id }}: {{ MATRIX[run.state][2] }}">{{ loop.index }}</a>{% endfor %}</span></td>
+    {% else %}<td class="m-{{ m[0] }}"><span class="mcell" title="{{ label }}"><span class="visually-hidden">{{ label }}</span>{{ ui.icon(m[1]) }}<span class="mtext" aria-hidden="true">{{ m[3] }}</span></span></td>{% endif %}
+    {% endfor %}</tr>{% endfor %}</tbody>
+  {% endfor %}
+  </table></div>
+  <ul class="legend matrix-legend">{% for key in MATRIX_LEGEND if key != ("NOT_ASSESSED" if model.assessed else "NOT_RECORDED") %}{% set m = MATRIX[key] %}<li><span class="m-{{ m[0] }}">{{ ui.icon(m[1]) }}</span><span>{{ m[2] }}</span></li>{% endfor %}<li><span class="m-out" aria-hidden="true">·</span><span>Not in scope</span></li></ul>
+</section>
+
+<section class="block" id="coverage" aria-labelledby="h-cov">
+  <div class="block-head"><h2 id="h-cov">Coverage</h2><p>What was planned, what was skipped and why. A skipped or missing measurement is never counted as healthy.</p></div>
+  {% set cov = model.coverage %}
+  {% if cov.profile %}
+  <dl class="kv kv-block"><dt>Profile</dt><dd>{{ cov.profile.title }} <span class="mono muted">{{ cov.profile.id }}, plan version {{ cov.profile.version }}</span></dd>
+    <dt>Selected hosts</dt><dd>{{ cov.profile.expected_hosts | join(", ") }}</dd>
+    <dt>Planned checks</dt><dd>{{ plural(cov.profile.checks | length, "check") }}, {{ plural(ex.runs | length, "execution") }}</dd>
+    {% if cov.profile.refreshes_apt_metadata %}<dt>Side effect</dt><dd>Refreshes APT package metadata; installs nothing.</dd>{% endif %}
+    <dt>Hosts with no applicable check</dt><dd>{% if cov.profile.uncovered_hosts %}<span class="flag-warn">{{ cov.profile.uncovered_hosts | join(", ") }}</span>{% else %}None{% endif %}</dd></dl>
+  {% else %}
+  <p class="hint kv-block">{% if model.legacy %}Legacy reports have no recorded plan. Scope is taken from the hosts Ansible reported; it may not match what was intended.{% else %}Single check. Scope is the validated target recorded with the run.{% endif %}</p>
+  {% endif %}
+  {% if page.skipped %}{% set total = page.skipped_total %}
+  <details class="check cov-skips"{% if total <= 12 %} open{% endif %}><summary><div><h3 class="subhead flush">Skipped host and check pairs</h3></div><div class="tally">{{ r.tag(rtag("NOT_CONFIGURED", total ~ " skipped by plan")) }}</div>{{ ui.icon("chev") }}</summary>
+  <div class="check-body">{% for group in page.skipped %}
+    <div class="table-wrap" tabindex="0" role="region" aria-label="{{ group.reason }}"><table class="data"><caption>{{ group.reason }}: {{ plural(group.count, "pair") }}. Skipped pairs are not counted as healthy.</caption>
+    <thead><tr><th scope="col">Check</th><th scope="col">Hosts</th></tr></thead><tbody>
+    {% for x in group.rows %}<tr><td{% if x.id %} id="{{ x.id }}"{% endif %}>{{ x.name }} <span class="mono muted">{{ x.check }}</span></td><td class="mono">{{ x.hosts | join(", ") }}</td></tr>{% endfor %}
+    </tbody></table></div>{% endfor %}</div></details>
+  {% endif %}
+  {% if cov.not_run %}<h3 class="subhead">Checks not run</h3>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Checks not run"><table class="data"><thead><tr><th scope="col">Check</th><th scope="col">Target</th><th scope="col">Reason</th></tr></thead><tbody>
+  {% for x in cov.not_run %}<tr><td>{{ x.check }}</td><td class="mono">{{ x.target or "Not recorded" }}</td><td>{{ x.note or "Not recorded" }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  {% if cov.profile and not cov.skipped and not cov.not_run %}<p class="hint">No checks were skipped and every planned execution ran.</p>{% endif %}
+</section>
+
+<section class="block" id="execution" aria-labelledby="h-exec">
+  <div class="block-head"><h2 id="h-exec">Execution</h2></div>
+  <dl class="kv kv-cols kv-block">
+    <dt>Started</dt><dd>{{ ex.started.full }}</dd><dt>Finished</dt><dd>{{ ex.finished.full }}</dd><dt>Duration</dt><dd>{{ ex.duration }}</dd>
+    <dt>Report format</dt><dd>{% if ex.schema_version %}Schema version {{ ex.schema_version }}{% else %}Legacy, no schema version (read without migration){% endif %}</dd>
+    <dt>Assessment</dt><dd>{% if model.assessed %}Rules version {{ model.rules_version }}, saved with the report and never recalculated{% else %}None{% endif %}</dd>
+    <dt>Metric contract</dt><dd>{% if ex.contract_versions %}{% for x in ex.contract_versions %}Version {{ x }}{{ ", " if not loop.last }}{% endfor %}{% else %}Not recorded{% endif %}</dd>
+    {% if ex.maintenance_attempted is not none %}<dt>Maintenance attempted</dt><dd>{{ "Yes" if ex.maintenance_attempted else "No" }}</dd>{% endif %}
+  </dl>
+  {% if ex.timeline and ex.timeline.table.rows %}<div class="viz-grid">{{ r.figure(ex.timeline, wide=True, level=3) }}</div>{% endif %}
+  <details class="check" id="runs"><summary><div><h3 class="subhead flush">Runs and exit codes</h3></div><div class="tally">{% if ex.nonzero_exits %}{{ r.tag(rtag("ERROR", plural(ex.nonzero_exits, "non-zero exit"))) }}{% else %}{{ r.tag(rtag("OK", "All exit codes 0")) }}{% endif %}</div>{{ ui.icon("chev") }}</summary><div class="check-body">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Runs and exit codes"><table class="data"><caption>{{ plural(ex.runs | length, "Ansible execution") }}. Exit code 124 means the run timed out or was interrupted.</caption>
+  <thead><tr><th scope="col">Run</th><th scope="col">Check</th><th scope="col">Target</th><th scope="col" class="num">Hosts</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col" class="num">Exit code</th><th scope="col">Note</th></tr></thead><tbody>
+  {% for x in ex.runs %}<tr id="run-{{ x.run_id }}"><td class="mono">{{ x.run_id }}</td><td>{{ x.check }}</td><td class="mono">{{ x.target or "Not recorded" }}</td><td class="num">{{ x.hosts or "Unknown" }}</td><td class="nowrap">{{ x.started or "Not started" }}</td><td class="nowrap">{{ x.duration or "Not recorded" }}</td><td class="num{% if x.rc %} flag{% endif %}">{{ x.rc }}</td><td>{{ x.note }}</td></tr>{% endfor %}
+  </tbody></table></div></div></details>
+  {% if ex.recap %}
+  <details class="check"><summary><div><h3 class="subhead flush">Ansible recap per host</h3></div><div></div>{{ ui.icon("chev") }}</summary><div class="check-body">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Ansible recap per host"><table class="data"><thead><tr><th scope="col">Run</th><th scope="col">Host</th>{% for k in ("OK", "Changed", "Failed", "Unreachable", "Skipped", "Rescued", "Ignored") %}<th scope="col" class="num">{{ k }}</th>{% endfor %}</tr></thead><tbody>
+  {% for x in ex.recap %}<tr><td class="mono">{{ x.run_id }}</td><td class="host">{{ x.host }}</td>{% for k in ("ok", "changed", "failures", "unreachable", "skipped", "rescued", "ignored") %}<td class="num{% if k in ('failures', 'unreachable') and x[k] %} flag{% endif %}">{{ "Not recorded" if x[k] is none else x[k] }}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></div></div></details>
+  {% endif %}
+</section>
+</div>
 {% endblock %}
+
+{% macro finding(g) -%}
+<details class="finding" data-level="{{ g.severity }}">
+  <summary><span class="sev" data-level="{{ g.severity }}"><span class="sev-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ LEVEL_LABEL[g.severity] }}</span>
+    <div><h3>{{ g.title }}</h3><p class="where">{{ g.where }}</p>
+    <p class="rec"><b>Recommended:</b> {{ g.recommendation }}</p></div>
+    <span class="toggle">{{ plural(g["items"] | length, "item") }} {{ ui.icon("chev") }}</span></summary>
+  <div class="affected"><div class="table-wrap" tabindex="0" role="region" aria-label="Affected hosts and checks: {{ g.title }}, {{ LEVEL_LABEL[g.severity] | lower }}"><table class="data"><caption class="visually-hidden">Affected hosts and checks</caption>
+    <thead><tr><th scope="col">Host</th><th scope="col">Check</th><th scope="col">Recorded value</th><th scope="col">Source</th></tr></thead><tbody>
+    {% for f in g["items"] %}<tr><td class="host">{{ f.host or "All" }}</td><td>{{ f.check_name or "Report" }}{% if f.phase and f.phase not in ("run", "report") %} <span class="muted">({{ f.phase }})</span>{% endif %}</td>
+      <td>{% if f.value %}<code>{{ f.value.metric }}</code>{% if f.value.text %}: {{ f.value.text }}{% endif %}{% else %}<span class="muted">No single value</span>{% endif %}</td>
+      <td>{% if f.goto %}<a href="#{{ f.goto }}">View measurement</a>{% else %}<span class="muted">{{ f.source or "Profile plan" }}</span>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    <p class="rule">Rule {{ g.rule_id }}, rules version {{ model.rules_version }}</p></div>
+</details>
+{%- endmacro %}
+
+{% macro before_after() -%}
+{%- set ba = model.before_after -%}
+<details class="check" id="before-after" open><summary><div><h4>Application checks before and after</h4></div>
+  <div class="tally">{% if ba.all_after_ok %}{{ r.tag(rtag("OK", "All After checks OK")) }}{% else %}{{ r.tag(rtag("WARNING", "After checks not all OK")) }}{% endif %}</div>{{ ui.icon("chev") }}</summary>
+<div class="check-body">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Application checks before and after"><table class="data"><caption>Each application check ran once before and once after the change. Maintenance is only accepted when every After check is OK.</caption>
+  <thead><tr><th scope="col">Host</th><th scope="col">Application check</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr></thead><tbody>
+  {% for p in ba.pairs %}<tr id="{{ p.anchor }}"><td class="host">{{ p.host }}</td><td>{{ p.name }}<span class="r-sub mono">{{ p.playbook }}</span></td>
+    <td>{% if p.ambiguous %}{{ p.records.Before | join(", ") or "Not recorded" }}{% elif p.before %}{{ r.tag(rtag(p.before if p.before in STATUS else "UNKNOWN")) }}{% else %}{{ r.tag(rtag("NO_DATA", "Not checked")) }}{% endif %}</td>
+    <td>{% if p.ambiguous %}{{ p.records.After | join(", ") or "Not recorded" }}{% elif p.after %}{{ r.tag(rtag(p.after if p.after in STATUS else "UNKNOWN")) }}{% else %}{{ r.tag(rtag("NO_DATA", "Not checked")) }}{% endif %}</td>
+    <td><span class="ba-change{% if p.worse or p.ambiguous %} worse{% endif %}">{{ p.change }}</span>{% if p.note %}<span class="r-sub">{{ p.note }}</span>{% endif %}{% if p.not_compared %}<span class="r-sub">Values not compared: {{ p.not_compared | lower }}.</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {%- set measured = ba.pairs | selectattr("values") | list -%}
+  {% if measured %}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Values measured before and after"><table class="data"><caption>Values measured in both phases under the same contract version. A change is shown, not judged.</caption>
+  <thead><tr><th scope="col">Host</th><th scope="col">Application check</th><th scope="col">Measurement</th><th scope="col" class="num">Before</th><th scope="col" class="num">After</th></tr></thead><tbody>
+  {% for p in measured %}{% for x in p["values"] %}<tr><td class="host">{{ p.host }}</td><td>{{ p.name }}</td><td>{{ x.label }}</td><td class="num">{{ x.text[0] }}</td><td class="num">{{ x.text[1] }}</td></tr>{% endfor %}{% endfor %}
+  </tbody></table></div>
+  {% endif %}
+</div></details>
+{%- endmacro %}
+
+{% macro tile_label(t) -%}
+{{ {"min": "Lowest ", "max": "Highest ", "sum": "", "above": ""}.get(t.stat, "") }}{{ t.label if t.stat in ("sum", "above") else t.label[:1] | lower ~ t.label[1:] }}{{ ", total" if t.stat == "sum" else ", above a threshold" if t.stat == "above" else "" }}
+{%- endmacro %}
+
+{% macro tile_sub(t) -%}
+{%- if t.stat == "above" -%}Hosts at or above the warning level{% if t.unassessed %}, {{ t.unassessed }} not assessed{% endif %}{% if t.missing_count %}, {{ t.missing_count }} not recorded{% endif %}
+{%- else -%}{{ plural(t.hosts, "host") }} recorded{% if t.missing %}; not recorded on {{ t.missing | join(", ") }}{% endif %}{% endif -%}
+{%- if t.excluded %}; other units not included{% endif -%}
+{%- endmacro %}

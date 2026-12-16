@@ -30,6 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 import sakura_reports_view as view
 from . import __version__
 from . import listing
+from . import renderers
 from .auth import LOGIN_COOKIE, OIDC_COOKIE, SESSION_COOKIE, SessionAuthenticator, login_url, safe_next
 from .sso import CALLBACK_PATH, REQUEST_LIFETIME, OidcError
 from .sessions import Unavailable, form_token, form_token_matches, new_token, valid_token
@@ -93,6 +94,21 @@ GENERIC = {
 }
 
 
+# Host and check matrix: state -> (css class, glyph, label, short text). None is "not in scope".
+MATRIX = {
+    "OK": ("ok", "ok", "OK", "OK"), "WARNING": ("warn", "warn", "Warning", "Warn"),
+    "ERROR": ("err", "err", "Error", "Error"), "FAILED": ("err", "err", "Host failed or unreachable", "Failed"),
+    "UNKNOWN": ("unk", "unk", "Unknown", "Unknown"), "NA": ("na", "na", "Not applicable", "N/A"),
+    "SKIPPED": ("skip", "skip", "Skipped by the profile", "Skipped"), "NOT_RUN": ("notrun", "notrun", "Not run",
+                                                                                 "Not run"),
+    "NOT_RECORDED": ("notrec", "notrec", "Recorded, no producer status", "No status"),
+    "NOT_ASSESSED": ("notrec", "notrec", "Recorded, not assessed", "Recorded"),
+    None: ("out", "", "Not in scope", ""),
+}
+MATRIX_LEGEND = ("OK", "WARNING", "ERROR", "FAILED", "UNKNOWN", "NA", "SKIPPED", "NOT_RUN", "NOT_RECORDED",
+                 "NOT_ASSESSED")
+
+
 class FailClosed(Exception):
     """The application must not be built."""
 
@@ -106,7 +122,9 @@ def _templates():
                        STATUS_FILTER=listing.STATUS_FILTER, SEVERITY_FILTER=listing.SEVERITY_FILTER,
                        KINDS=listing.KINDS, KIND_LABEL=listing.KIND_LABEL, ORDERS=listing.ORDERS,
                        ORDER_CAPTION={"newest": "newest first", "oldest": "oldest first",
-                                      "severity": "highest finding first, then newest"})
+                                      "severity": "highest finding first, then newest"},
+                       MATRIX=MATRIX, MATRIX_LEGEND=MATRIX_LEGEND, rtag=renderers.tag, CATEGORY=view.CATEGORY,
+                       STATE_WORD={**view.STATUS, "FAILED": "Failed or unreachable"})
     if not env.autoescape:  # pragma: no cover - Jinja2Templates enables it for .html
         raise FailClosed("template autoescaping is off")
     return templates
@@ -413,11 +431,11 @@ def create_app(config, authenticator, store=None, index=None):
             return error_page(request, 500, PAGES, principal)
         try:
             model = view.build(projection)
+            prepared = renderers.prepare(model)
         except Exception as error:  # noqa: BLE001 - its text could quote report data
             LOG.error("View model failed for report %s: %s", report_id, type(error).__name__)
             return error_page(request, 500, PAGES, principal)
-        return page(request, "report.html", principal=principal, report_id=report_id, model=model,
-                    finished=view.when(projection["finished"]))
+        return page(request, "report.html", principal=principal, report_id=report_id, model=model, page=prepared)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request, exc):

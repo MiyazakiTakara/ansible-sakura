@@ -72,7 +72,7 @@ An authenticator that fails is treated as a signed-out visitor.
 
 | Path | Response |
 |---|---|
-| `/reports/<id>` | Signed out: 303 to `/login?next=...`. Signed in: the report summary. Malformed or unknown ID: 404. Removed by retention: 410. File failed validation: 500 "Report cannot be shown". Publication directory failed its checks: 503 "Reports unavailable". |
+| `/reports/<id>` | Signed out: 303 to `/login?next=...`. Signed in: the full report page (stage 8). Malformed or unknown ID: 404. Removed by retention: 410. File failed validation: 500 "Report cannot be shown". Publication directory failed its checks: 503 "Reports unavailable". |
 | `/reports` | Signed out: 303 to sign-in. Signed in: the report list (stage 7): search `q`, `status`, `severity`, `type`, `order` (`newest`, `oldest`, `severity`) and `page`, 25 per page. Unknown or malformed values fall back to the defaults. Publication directory failed its checks: 503 with the list's error state. |
 | any page | Account database unusable: 503 "Sign-in unavailable", nothing else is served. |
 | `/login` | GET: the sign-in page (DESIGN.md section 6); a signed-in visitor goes straight to `next`. POST: local sign-in. `next` keeps only `/reports` or `/reports/<valid id>`. |
@@ -237,7 +237,138 @@ Tests:
   `SAKURA_PYTHON=<viewer venv python> npm test` after `npm ci`; CI job
   `browser`.
 - `python -m tests_web.preview` starts a development preview with test data
-  on 127.0.0.1 (see the module's help). It is not for a server.
+  on 127.0.0.1 (see the module's help; `--scale` adds the two 40-host
+  reports). It is not for a server.
+
+## Report view (stage 8)
+
+`/reports/<id>` is rendered on the server by `templates/report.html` and
+`templates/_report.html` from the view model (`sakura_reports_view.build`)
+and `renderers.prepare`. The whole report is in the HTML: every finding,
+measured value, chart data table, host and run. JavaScript is not needed to
+read any of it; stage 9 adds the interactive charts and filters.
+
+Sections, in the prototype's order, each reachable from the sticky section
+links:
+
+- header: kind, title, stored playbook or profile, finish time, duration,
+  target, scope and the full report ID; banners for "Not assessed" (saved
+  before automatic assessment) and for data withheld at publication;
+- verdict band: findings and the highest severity with a severity bar, the
+  stored run status, coverage with its bar and counts, hosts and failures;
+- Requires attention: finding groups, most severe first, each with its
+  recommendation and a table of affected hosts that links to the measurement;
+  low and informational groups listed apart. Unassessed reports say no
+  findings are shown or inferred; a clean report says so;
+- Visual summary: chart groups (`<details>`), statistics tiles and each
+  declared chart drawn as static SVG bars (bar, bullet, histogram, stacked,
+  timeline) with its data table one click away; other chart types show the
+  table. Hosts missing from a chart are named;
+- a chart of category values (a status, a yes or no, a text field; types
+  `state` and `stacked`) is drawn as one bar per value: how many hosts (or
+  mounts, endpoints) hold it, "3 of 5 hosts", in the declared order and
+  without colour, because no value is ranked as better;
+- Results by check: grouped by area; checks with a high or critical finding,
+  an error or a missing measurement open, the others closed with their
+  counts in the header. The Before/After block for maintenance with
+  application checks: status before and after, change, and the values
+  measured in both phases under the same contract version;
+- Hosts: the check and host matrix, every cell a link to its measurement
+  (or to each run when a check ran more than once), with a legend;
+- Coverage: profile and plan, skipped host and check pairs by reason, checks
+  not run;
+- Execution: times, report format, rules and contract versions, the
+  timeline, runs and exit codes, and the Ansible recap per host.
+
+Per-check output (`renderers.py`):
+
+- one generic renderer for every registered playbook: labels, units and
+  field order from the registry; up to four fields become columns, more go
+  into one key and value list per host. An unregistered playbook shows only
+  its execution state ("This check is not registered for display");
+- dedicated renderers, registered by playbook file name, for checks whose
+  meaning is not a set of independent fields: extended and legacy
+  diagnostics (gauges against the declared thresholds), systemd, mounts and
+  configuration integrity, SSH, listening ports, Wazuh agent, TLS
+  certificates, application diagnostics, Docker, backup verification, the
+  updates audit (overlapping categories never summed) and maintenance
+  (package delta against the plan, reboot, services, failed units). They
+  receive the same allow-listed data as the generic renderer. A value a
+  dedicated renderer does not place is still shown, under "Other recorded
+  values" with its registered label, so a field added to the registry later
+  appears without a template change;
+- hosts without a measurement are listed with the reason (not run,
+  unreachable, host failed, withheld, ambiguous, none recorded), never
+  dropped; not applicable and skipped hosts are named;
+- with more than 12 hosts, hosts with an OK result, no finding and no
+  flagged value fold behind "Show N more hosts with an OK result". Links to
+  a folded host still land: the browser opens the `<details>` on fragment
+  navigation, and `app.js` does the same on a hash change.
+
+Bars and gauges are SVG `<rect>` elements sized by attributes, because the
+CSP allows no inline style. Templates never name a playbook; a test keeps it
+that way. Geometry rules:
+
+- zero draws nothing; any other value is at least 0.6 of 100 units wide, so
+  a small share never disappears; a missing value is never drawn as zero;
+- stacked segments always fit their row: a segment raised to the minimum
+  takes its width from the others, and a short row is never scaled into
+  nothing however large the longest row is;
+- a value beyond the axis (above 100 %, below zero) is drawn to the end of
+  the axis, and the exact value is printed next to it;
+- the execution timeline places only runs with a parseable start and
+  finish, the finish not before the start; others are named under it. Each
+  row's label, position and duration come from that run, never matched up
+  by position with another list.
+
+Values in words:
+
+- swap: "No swap configured" only when the recorded total is zero; no
+  recorded total, or a total without a recorded use, is "Not recorded";
+- listening sockets: "All interfaces" (`0.0.0.0`, `::`, `*`), "Specific
+  address" (one address, IPv6 zone suffixes included) or "Loopback only"
+  (`127.0.0.0/8`, `::1`, IPv4-mapped loopback, `localhost`); an address the
+  viewer cannot read is "Not classified". Each socket is counted once.
+
+"Other recorded values" lists what is not on the page for the host, not what
+a dedicated renderer read: a value counts as shown when its text appears as
+a whole in the cells or blocks rendered for that host ("0" is not found in
+"10 GiB"), or when the renderer says it shows the value in another form
+(listeners split into columns, container states, an expired certificate in
+words, the SSH scope in the caption, no swap configured).
+
+On a phone, wide tables keep every column and scroll sideways: the host
+column stays in view, the caption wraps to the screen, an edge shade shows
+that more columns are there, and a line above a table of five or more
+columns says how many there are. Short host names never break; long ones
+wrap.
+
+Tests:
+
+- `tests_web/test_report_view.py`: all 37 fixtures and both 40-host reports
+  through publication, the store and HTTP: every section, every in-page link
+  has a target, unique IDs, every finding, measured value, figure data table,
+  host and run present in the HTML, only the two static scripts and no
+  inline style or event handler; dedicated renderers; scale folding and
+  timing; legacy and partial reports; Before/After and package delta;
+  hostile strings in every field, checked with an HTML parser; a synthetic
+  playbook added only through a registry overlay (declared labels, units,
+  statistics, charts including category charts, policy title and findings,
+  with and without a `display` block, and unregistered). Every measured
+  value must appear in its own check block. Geometry (zero, tiny, extreme
+  and out-of-axis values), category charts, swap states, bind address
+  classes, timelines with incomplete or inconsistent times, and "Other
+  recorded values" for values read but not shown have their own tests.
+- `tests_web/browser/report.test.mjs`: all 39 reports load without console
+  problems or foreign requests and without dangling links; axe-core in both
+  themes at 1440, 768, 390 and 320 px with every group open and no
+  horizontal overflow; use without JavaScript (data tables, disclosures,
+  fragment links into closed and folded groups); hash changes with
+  JavaScript; keyboard order and visible focus; CSP and headers; the
+  computed styles of 26 report components compared with the approved
+  prototype in both themes; on a 390 px phone in both themes, every wide
+  table keeps the host column in view while scrolled, its caption fits the
+  screen, it has an edge shade and a column hint, and axe-core passes.
 
 ## Local accounts (stage 4)
 

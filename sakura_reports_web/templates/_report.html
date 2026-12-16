@@ -1,0 +1,106 @@
+{#- Report page components (stage 8). Cells and parts come from renderers.py; every value is autoescaped. -#}
+{% import "_ui.html" as ui %}
+
+{% macro tag(c) -%}
+<span class="tag tag-{{ c.cls }}">{{ ui.icon(c.icon) }}{{ c.v }}</span>
+{%- endmacro %}
+
+{% macro gauge(g) -%}
+<div class="gauge" role="img" aria-label="{{ g.label }}">
+  <svg class="gauge-track" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="gauge-bg" width="100" height="8"/><rect class="gauge-fill{% if g.cls %} {{ g.cls }}{% endif %}" width="{{ g.pct }}" height="8"/>{% for t in g.ticks %}<rect class="gauge-tick" x="{{ [t - 0.3, 0] | max }}" width="0.6" height="8"/>{% endfor %}</svg>
+  <span class="gauge-val{% if g.cls %} {{ g.cls }}{% endif %}">{{ g.v }}</span>
+</div>
+{%- endmacro %}
+
+{% macro cell(c) -%}
+{%- if c.t == "text" -%}{{ c.v }}
+{%- elif c.t == "code" -%}<code>{{ c.v }}</code>
+{%- elif c.t == "muted" -%}<span class="muted">{{ c.v }}</span>
+{%- elif c.t == "link" -%}<a href="{{ c.href }}">{{ c.v }}</a>
+{%- elif c.t == "tag" -%}{{ tag(c) }}
+{%- elif c.t == "tags" -%}<span class="tags">{% for x in c["items"] %}{{ tag(x) }}{% endfor %}</span>
+{%- elif c.t == "list" -%}{% if c["items"] %}<ul class="cell-list">{% for x in c["items"] %}<li{% if c.flag %} class="flag"{% endif %}>{{ x }}</li>{% endfor %}</ul>{% else %}<span class="muted">None</span>{% endif %}
+{%- elif c.t == "gauge" -%}{{ gauge(c) }}
+{%- elif c.t == "gauges" -%}<div class="disks">{% for x in c["items"] %}<div class="disk"><code title="{{ x.name }}">{{ x.name }}</code>{% if x.gauge.t == "gauge" %}{{ gauge(x.gauge) }}{% else %}<span class="muted">{{ x.gauge.v }}</span>{% endif %}</div>{% endfor %}</div>
+{%- elif c.t == "stack" -%}{% for x in c.parts %}{{ cell(x) }}{% endfor %}{% if c.sub %}<span class="r-sub">{{ c.sub }}</span>{% endif %}
+{%- elif c.t == "kv" -%}{% if c["items"] %}<dl class="kv">{% for k, v in c["items"] %}<dt>{{ k }}</dt><dd>{{ cell(v) }}</dd>{% endfor %}</dl>{% endif %}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro td(c) -%}
+{%- if c.t == "host" -%}<th scope="row" class="host{% if c.get('long') %} long{% endif %}"{% if c.id %} id="{{ c.id }}"{% endif %}>{{ c.v }}</th>
+{%- else -%}{% set tc = c.cls if c.t in ("text", "code") else "" %}<td{% if tc %} class="{{ tc }}"{% endif %}>{{ cell(c) }}</td>{%- endif -%}
+{%- endmacro %}
+
+{% macro thead(head) -%}
+<thead><tr>{% for h in head %}<th scope="col"{% if h.num %} class="num"{% endif %}>{% if h.code %}<code>{{ h.v }}</code>{% else %}{{ h.v }}{% endif %}</th>{% endfor %}</tr></thead>
+{%- endmacro %}
+
+{% macro scroll_hint(columns) -%}
+{%- if columns > 4 %}<p class="scroll-hint" aria-hidden="true">{{ columns }} columns: scroll the table sideways to see them all.</p>{% endif -%}
+{%- endmacro %}
+
+{% macro data_table(p, label) -%}
+{{ scroll_hint(p.head | length) }}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ p.caption or p.get('label') or ('Results: ' ~ label) }}"><table class="data">{% if p.caption %}<caption><span class="cap">{{ p.caption }}</span></caption>{% endif %}
+{{ thead(p.head) }}<tbody>{% for r in p.rows %}<tr>{% for c in r.cells %}{{ td(c) }}{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{%- if p.quiet %}
+<details class="quiet-fold"><summary class="btn btn-quiet btn-s">Show {{ p.quiet_hosts }} more hosts with an OK result</summary>
+{{ scroll_hint(p.head | length) }}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ label }}: hosts with an OK result"><table class="data">{{ thead(p.head) }}<tbody>{% for r in p.quiet %}<tr>{% for c in r.cells %}{{ td(c) }}{% endfor %}</tr>{% endfor %}</tbody></table></div>
+</details>
+{%- endif %}
+{%- endmacro %}
+
+{% macro parts(list, label) -%}
+{%- for p in list -%}
+{%- if p.kind == "table" %}{{ data_table(p, label) }}
+{%- elif p.kind == "note" %}<p class="{{ p.cls }}">{{ p.v }}</p>
+{%- elif p.kind == "hostlist" %}<p class="na-list">{% for x in p["items"] %}{{ x.lead }}{% for h in x.hosts %}{% if h.id %}<span class="na-host" id="{{ h.id }}">{{ h.v }}</span>{% else %}{{ h.v }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}{{ " " if not loop.last }}{% endfor %}</p>
+{%- elif p.kind == "subhead" %}<h5 class="subhead">{{ p.v }}</h5>
+{%- elif p.kind == "kv" %}<dl class="kv">{% for k, v in p["items"] %}<dt>{{ k }}</dt><dd>{{ cell(v) }}</dd>{% endfor %}</dl>
+{%- elif p.kind == "host" %}<div class="host-block" id="{{ p.id }}"><h5 class="subhead"><span class="mono">{{ p.title }}</span> {{ tag(p.tag) }}{% if p.sub %} <span class="muted">{{ p.sub }}</span>{% endif %}</h5>{{ parts(p.parts, label ~ ' on ' ~ p.title) }}</div>
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro %}
+
+{% macro simple_table(head, rows, caption=None, label="Data table") -%}
+{{ scroll_hint(head | length) }}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ caption or label }}"><table class="data">{% if caption %}<caption><span class="cap">{{ caption }}</span></caption>{% endif %}
+<thead><tr>{% for h in head %}<th scope="col"{% if h is mapping and h.num %} class="num"{% endif %}>{{ h.v if h is mapping else h }}</th>{% endfor %}</tr></thead>
+<tbody>{% for r in rows %}<tr>{% for c in r %}{% if c is mapping %}{{ td(c) }}{% else %}<td{% if c is number %} class="num"{% endif %}>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{%- endmacro %}
+
+{% macro bars(v) -%}
+<ol class="hbars">{% for r in v.rows %}<li>
+  <span class="hbar-label">{% if r.goto %}<a href="#{{ r.goto }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</span>
+  <svg class="hbar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">{% if v.zero is not none %}<rect class="hbar-neg" width="{{ v.zero }}" height="10"/>{% endif %}<rect class="hbar-fill{% if r.cls %} {{ r.cls }}{% endif %}" x="{{ r.x }}" width="{{ r.w }}" height="10"/>{% for t in v.ticks %}<rect class="hbar-tick" x="{{ [t - 0.25, 0] | max }}" width="0.5" height="10"/>{% endfor %}</svg>
+  <span class="hbar-val{% if r.cls %} {{ r.cls }}{% endif %}">{{ r.text }}</span>
+</li>{% endfor %}</ol>
+{%- endmacro %}
+
+{% macro stacked(v) -%}
+<ul class="legend">{% for l in v.legend %}<li><svg class="swatch" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><rect class="seg {{ l.cls }}" width="10" height="10"/></svg>{{ l.name }}</li>{% endfor %}</ul>
+<ol class="hbars">{% for r in v.rows %}<li>
+  <span class="hbar-label">{% if r.goto %}<a href="#{{ r.goto }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</span>
+  <svg class="hbar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">{% for s in r.segs %}<rect class="seg {{ s.cls }}" x="{{ s.x }}" width="{{ s.w }}" height="10"/>{% endfor %}</svg>
+  <span class="hbar-val">{{ r.text }}</span>
+</li>{% endfor %}</ol>
+{%- endmacro %}
+
+{#- A chart of the view model: its question, notes, a static drawing where one exists, and the full data table. -#}
+{% macro figure(f, wide=False, level=4) -%}
+<figure class="viz{% if wide %} viz-wide{% endif %}">
+  <figcaption><h{{ level }} class="viz-title">{{ f.title }}</h{{ level }}>
+  {%- set notes = [] -%}
+  {%- if f.get("sub") %}{% set _ = notes.append(f.get("sub")) %}{% endif -%}
+  {%- if f.get("cap") %}{% set _ = notes.append(f.get("cap")) %}{% endif -%}
+  {%- for n in notes %}<p>{{ n }}</p>{% endfor %}</figcaption>
+  {%- if f.get("empty") %}<p class="hint">No values recorded for this chart.</p>{% endif %}
+  {%- if f.get("visual") and f.get("visual").rows %}{% if f.visual.kind == "bars" %}{{ bars(f.visual) }}{% else %}{{ stacked(f.visual) }}{% endif %}
+  <details class="viz-data"><summary>Data table</summary>{% if f.get("table") %}{{ simple_table(f.table.head, f.table.rows, label=f.title) }}{% else %}{{ simple_table(f.head, f.rows, label=f.title) }}{% endif %}</details>
+  {%- elif f.get("table") %}{{ simple_table(f.table.head, f.table.rows, label=f.title) }}
+  {%- else %}{{ simple_table(f.head, f.rows, label=f.title) }}{% endif %}
+  {%- if f.get("missing") %}<p class="chart-note">Not drawn: {% for x in f.get("missing") %}{{ x.label }}{% if x.state %} ({{ STATE_WORD.get(x.state, x.state) | lower }}){% endif %}{{ ", " if not loop.last else "." }}{% endfor %} A missing value is listed, never drawn as zero.</p>{% endif %}
+  {%- if f.get("excluded") %}<p class="chart-note">Not drawn, recorded in another unit: {{ f.get("excluded") | map(attribute="label") | join(", ") }}.</p>{% endif %}
+  {%- if f.get("not_drawn") %}<p class="chart-note">Not drawn: {{ f.get("not_drawn") | join(", ") }}. No usable start and finish time recorded.</p>{% endif %}
+  {%- if f.get("note") %}<p class="chart-note">{{ f.get("note") }}</p>{% endif %}
+</figure>
+{%- endmacro %}

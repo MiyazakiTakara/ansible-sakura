@@ -829,6 +829,105 @@ themes, and requires equal computed styles. Deliberate differences:
 Screenshots of both themes: CI job `browser`, artifact
 `report-list-screenshots`; also attached to the stage 7 pull request.
 
+## Stage 8 as built: report view
+
+`/reports/<id>` renders every accepted section on the server from the view
+model; details in `sakura_reports_web/README.md`, "Report view (stage 8)".
+
+- Registry-driven: one generic renderer for every registered playbook, with
+  labels, units, order, statistics and declared charts from the registry.
+  Dedicated renderers (`renderers.DEDICATED`, by playbook file name) cover
+  the checks deferred from stage 2: updates audit, package delta and
+  maintenance, listening ports, CPU and memory with disk and inode gauges,
+  backup verification, TLS, SSH, Wazuh, Docker, application diagnostics,
+  systemd, mounts and configuration integrity. They read the same
+  allow-listed data; any value they do not place is listed under "Other
+  recorded values", so a newly registered field appears with no code change.
+- The view model now carries, per value, its kind, declared levels,
+  direction and severity, and per row the allow-listed adapter records
+  (health, updates audit, package delta, maintenance, services) and the
+  execution facts (unreachable, failed, not run, run note). A finding of a
+  rule declared by a registered policy takes that policy's title from the
+  saved assessment. Nothing is recalculated.
+- The whole report is in the HTML; charts are static SVG bars with their
+  data tables. Stage 9 adds ECharts, chart and finding filters and the
+  remaining JavaScript.
+- Scale: with more than 12 hosts, quiet hosts fold per check; the 40-host
+  reports render in about 0.1 s.
+- Accessibility: axe-core clean (WCAG 2.2 AA and best practice) in both
+  themes at 1440, 768, 390 and 320 px with every group open; unique region
+  names; matrix links named by host, check and state; 24 px targets in
+  charts and 44 px matrix cells on phones.
+
+### Review fixes before merge (PR #53)
+
+1. **HTTP 503 in `test_concurrent_sign_ins_and_requests`.** The cause is in
+   stage 5 code, so the fix is a separate pull request (#54). SQLite deletes
+   `-wal` and `-shm` when the last connection closes. When `check_files`
+   caught one of them in that moment, it saw no link left and refused it as
+   unsafe. #54 also makes every 503 log which part refused (account
+   database, report index or report store) and the step. The cause was found
+   with those logs and a reproduction, not from a passing rerun.
+2. **Category values in charts.** A `stacked` or `state` chart of a status,
+   yes or no, or text field used to fail the whole page (500). It now draws
+   one bar per value, counting the hosts that hold it, in the declared order
+   and without colour.
+3. **Swap.** "No swap configured" only for a recorded total of zero.
+   Nothing recorded is "Not recorded", in the table and in the utilisation
+   figure.
+4. **Bind addresses.** Each socket is counted once, as "All interfaces",
+   "Specific address" or "Loopback only" (IPv6, zone suffixes and
+   IPv4-mapped forms included). An unreadable address is "Not classified".
+5. **Timeline.** Only runs with a parseable start and finish, the finish not
+   before the start, are placed. Each row takes its label and duration from
+   its own run. Other runs are named under the chart, and an unparseable time
+   can no longer fail the page.
+6. **Bar geometry.**
+   - Zero draws nothing; any other value keeps a visible minimum.
+   - Stacked segments always fit their row, and short rows are never scaled
+     into nothing.
+   - Values beyond the axis stop at its end.
+   - Missing values are never drawn.
+7. **"Other recorded values".** A value now counts as shown only when its
+   text is in the cells rendered for that host, or when the renderer declares
+   another form (for example listeners split into columns). Reading a value
+   is no longer enough. The fixture test now looks for every value in its
+   own check block.
+8. **Phone tables.** Every column stays, and wide tables scroll sideways:
+   - the host column is sticky;
+   - the caption wraps to the screen;
+   - edge shades show more columns;
+   - a line above tables of five or more columns gives the column count;
+   - short host names never break.
+9. **Tests and CI.** Regression tests for each item, in `test_report_view.py`
+   and in the browser suite's phone test. #54 adds the 503 tests and a CI
+   step that runs 100 concurrency rounds and 60 s of storage churn.
+
+### Compared with the approved prototype
+
+The browser suite measures 26 report components (title, metadata, verdict
+band, section links, block headings, findings, checks, data tables, host
+cells, tags, chart groups and charts, matrix, key and value lists,
+subheadings) in the prototype and the viewer, in both themes, and requires
+equal computed styles. Deliberate differences:
+
+| Prototype | Viewer | Why |
+|---|---|---|
+| ECharts charts, chart filters, auto-scaling | Static SVG bars with a data table; donut, pie, scatter and dumbbell charts as tables | Stage 8 must read fully without JavaScript; ECharts and filters are stage 9. |
+| Finding filters (severity, host) | Not yet | Stage 9 (progressive JavaScript). |
+| "Copy ID" button | The full ID shown as text | Copying needs JavaScript; the ID is selectable. |
+| Execution row "E-mail" (delivery status) | Omitted | Publication does not publish delivery status (stage 1 allow-list), so the viewer cannot know it. |
+| "Load per CPU" | CPU busy percent | The registry has no load-average or core-count field; nothing is inferred. |
+| Highest inode use only | Inode use for every mount | Every recorded value is shown. |
+| Hosts beyond 12 shown in full | Quiet hosts fold behind "Show N more hosts with an OK result" | Long reports stay scannable; anchors still land. |
+| Section highlight on fragment navigation | Highlight on the targeted row or measurement only | Highlighting a whole section hid where the link landed. |
+
+Screenshots: `design/sakura-reports/screenshots/stage-8/` (18 views, 25
+files, both themes, desktop and phone, with and without JavaScript, and a
+wide table scrolled on a phone); full
+pages of 12 reviewed reports in both themes from the CI job `browser`,
+artifact `viewer-screenshots`.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.
