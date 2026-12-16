@@ -46,13 +46,16 @@ Passwords
     composition rules and no expiry (NIST SP 800-63B). They are read only
     interactively (see ``cli``).
 """
+import contextlib
 from dataclasses import dataclass
 import datetime as dt
+import errno
 import os
 import re
 from pathlib import Path
 import sqlite3
 import stat
+import threading
 import time
 import unicodedata
 from urllib.parse import quote
@@ -389,11 +392,68 @@ def check_files(path):
         name = os.path.join(path, DB_NAME + suffix)
         try:
             info = os.lstat(name)
+            if info.st_nlink == 0 and suffix:
+                # SQLite deletes -wal and -shm when the last connection closes. lstat can catch the
+                # file in that moment, with no link left: look again, and an absent file is fine.
+                info = os.lstat(name)
         except FileNotFoundError:
             continue
+        if info.st_nlink == 0 and suffix:
+            continue  # removed again meanwhile: no name points to it any more
         if not _private(info, uid):
             raise UnsafeStorage(f"{DB_NAME + suffix} must be a regular file owned by this account, mode 0600, "
                                 "with one link")
+
+
+STAGES = ("data directory", "files", "connect", "configure", "schema")
+_CREATING = threading.Lock()
+
+
+def _tagged(error, stage):
+    if getattr(error, "storage_stage", None) is None:
+        try:
+            error.storage_stage = stage
+        except AttributeError:  # an exception type without a __dict__
+            pass
+    return error
+
+
+@contextlib.contextmanager
+def _stage(stage):
+    """Mark an error raised while opening the store with the step it came from."""
+    try:
+        yield
+    except BaseException as error:
+        _tagged(error, stage)
+        raise
+
+
+def _create_file(path):
+    """Create the database file 0600. Only the CLI creates it; the lock keeps the umask change to one thread."""
+    with _CREATING:
+        old_umask = os.umask(0o077)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            os.close(fd)
+        except FileExistsError:
+            pass  # another process created it first; it is checked like any other
+        finally:
+            os.umask(old_umask)
+
+
+def storage_error(error):
+    """A safe description of an account storage error: the step, the error class and SQLite's code name.
+
+    Never the message of a SQLite or OS error: it can quote a path or a statement.
+    The UnsafeStorage texts are fixed strings of this module and are kept.
+    """
+    stage = getattr(error, "storage_stage", None) or "query"
+    kind = type(error).__name__
+    code = getattr(error, "sqlite_errorname", None)
+    if isinstance(error, OSError) and error.errno is not None:
+        code = errno.errorcode.get(error.errno, str(error.errno))
+    detail = str(error) if isinstance(error, UnsafeStorage) else ""
+    return stage, " ".join(x for x in (kind, code, detail and f"({detail})") if x)
 
 
 class AccountStore:
@@ -405,41 +465,45 @@ class AccountStore:
 
     @classmethod
     def open(cls, data_dir, create=False, read_only=False):
-        """Open the store. ``read_only`` opens SQLite read-only with ``query_only``: nothing can change."""
+        """Open the store. ``read_only`` opens SQLite read-only with ``query_only``: nothing can change.
+
+        A failure carries ``storage_stage`` (see ``STAGES``), so the viewer can
+        log where opening stopped without quoting a path, a query or a value.
+        """
         if create and read_only:
             raise ValueError("a read-only store cannot be created")
         data_dir = os.fspath(data_dir)
-        check_data_dir(data_dir)
-        check_files(data_dir)
+        with _stage("data directory"):
+            check_data_dir(data_dir)
+        with _stage("files"):
+            check_files(data_dir)
         path = os.path.join(data_dir, DB_NAME)
-        old_umask = os.umask(0o077)
-        try:
-            if not os.path.lexists(path):
-                if not create:
-                    raise UnsafeStorage("no account database yet; add the first account with "
-                                        "'sakura-reports user add'")
-                try:
-                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                                 0o600)
-                    os.close(fd)
-                except FileExistsError:
-                    pass  # another process created it first; it is checked below like any other
+        if not os.path.lexists(path):
+            if not create:
+                raise _tagged(UnsafeStorage("no account database yet; add the first account with "
+                                            "'sakura-reports user add'"), "files")
+            with _stage("files"):
+                _create_file(path)
                 check_files(data_dir)
+        with _stage("connect"):
             connection = sqlite3.connect(sqlite_uri(path, "ro" if read_only else "rw"), uri=True,
                                          isolation_level=None, timeout=10)
-        finally:
-            os.umask(old_umask)
         store = cls(data_dir, connection)
         try:
             if read_only:
-                connection.execute("PRAGMA busy_timeout = 10000")
-                connection.execute("PRAGMA trusted_schema = OFF")
-                connection.execute("PRAGMA query_only = ON")
-                store._check_schema(store._objects())
+                with _stage("configure"):
+                    connection.execute("PRAGMA busy_timeout = 10000")
+                    connection.execute("PRAGMA trusted_schema = OFF")
+                    connection.execute("PRAGMA query_only = ON")
+                with _stage("schema"):
+                    store._check_schema(store._objects())
             else:
-                store._configure()
-                store._migrate()
-            check_files(data_dir)
+                with _stage("configure"):
+                    store._configure()
+                with _stage("schema"):
+                    store._migrate()
+            with _stage("files"):
+                check_files(data_dir)
         except BaseException:
             connection.close()
             raise
@@ -510,10 +574,17 @@ class AccountStore:
         self._check_schema(objects)
 
     def _version(self):
+        """The recorded schema version; None only when there is no meta table.
+
+        Any other error (a busy or damaged database) is raised as it is: it
+        must not be reported as an unsupported schema version.
+        """
         try:
             row = self.connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-        except sqlite3.Error:
-            return None
+        except sqlite3.OperationalError as error:
+            if str(error).startswith("no such table"):
+                return None
+            raise
         return row[0] if row else None
 
     def _check_schema(self, objects):

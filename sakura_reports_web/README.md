@@ -705,6 +705,25 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
   the schema differs, or SQLite raises an error, every page answers 503
   "Sign-in unavailable", sign-in is refused and nothing is served. At start,
   the same problems stop the viewer.
+- **Why a page answered 503.** Every 503 writes one error line to the
+  `sakura.reports.web` log naming the part that refused:
+  - `Unavailable (503), account database: <step>: <error>`. The step is
+    `data directory`, `files`, `connect`, `configure`, `schema` or `query`.
+    The error is the exception class, SQLite's code name (for example
+    `SQLITE_BUSY`) or the `errno` name, and for a failed storage check its
+    fixed text.
+  - `Unavailable (503), report index: <reason>`: the publication directory
+    was refused or unreadable, it holds too many reports, the report store
+    refused a file, or an earlier refresh failed.
+  - `Unavailable (503), report store: publication directory refused`.
+
+  The line never quotes a path, a statement, a token, an account name or
+  report data. A busy or damaged database is reported as such, never as an
+  unsupported schema version. SQLite deletes `-wal` and `-shm` when the last
+  connection closes; a file check that catches one in that moment (no link
+  left) looks again and treats it as absent, so it is not a refusal. A
+  hard-linked, foreign or wrongly moded file is still refused. Opening the database never changes the
+  process umask; only creating the file does, under a lock.
 - **Schema version 2.** It adds `sessions`, `login_events`,
   `login_throttle` and `login_attempts`. A stage 4 database gains them in one transaction the
   first time it is opened for writing: when the viewer starts, or by any
