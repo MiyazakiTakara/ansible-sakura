@@ -353,3 +353,80 @@ as "No data".
   rules v3 reports.
 
 `docs/REPORTING-PLAYBOOKS.md` explains how to add a playbook.
+
+
+## RF-09: report link in e-mail (issue #41, stage 10)
+
+`sakura_report_link.py` adds one line, **View full report**, to the plain-text
+and HTML parts of a report e-mail. It links straight to the report in the
+viewer: `https://<viewer>/reports/<report_id>`. Nothing else in the message
+changes: subject, sender, recipients, layout and every other line stay as
+they were.
+
+**Enabling it.** The link is off unless
+`.sakura-automation/report-link.json` exists. The file must be a regular
+file owned by the controller user, mode 0600, and contain exactly:
+
+    {"version": 1, "base_url": "https://reports.example.org"}
+
+`base_url` is the viewer's public origin, the address users open in their
+browser:
+
+- `https` only;
+- a host name, IPv4 address or bracketed IPv6 address, and an optional port;
+- nothing else: no path, query, fragment, user name, password or `%`
+  escapes. A trailing `/` is allowed. The host is lower-cased and `:443`
+  dropped.
+
+The link therefore never carries a token, password or credential. On its own
+it grants nothing: the viewer asks for sign-in (local or Keycloak) and then
+returns to that report.
+
+**When the link is added.** Only when all of these hold at the moment the
+message is built:
+
+- the file above is valid;
+- publication (RF-07) is configured, and its directory passes its own
+  checks;
+- `<report_id>.json` in that directory is a sound publication of this very
+  report (`sakura_report_publish.is_published`):
+  - it is read the way publication reads an existing file: a regular file,
+    not a link, one link (a concurrent writer's short second link is waited
+    for), owned by the controller user, mode 0640, within the size limit;
+  - its group is the directory's group, the group the viewer reads with;
+  - `verify` accepts it. This is the same check the viewer makes before it
+    serves a file: UTF-8 JSON without duplicate keys or NaN, format version,
+    ID, withheld record and an exact re-projection;
+  - it matches the source report. Either it is byte for byte what
+    publication would write now, or, for a report published by an earlier
+    version of the projection rules, it has the same identity: ID, title,
+    status, target, times, profile ID and, for every run, its ID, task,
+    playbook, exit code and times. Anything else is a conflict.
+
+  The delivery status is never part of a publication, so the changing e-mail
+  status does not affect the check.
+
+The report ID is the report's own `report_id`. For a report saved before IDs
+were stored in reports, it is the history file name, which is also how
+publication names it. A file name that is not an ID gets no link.
+
+**It never stops a message.** If the file is missing, invalid or unreadable,
+publication is off or failed, the directory is unsafe, or anything else goes
+wrong while the link is worked out, the message is sent without it, exactly
+as before. An unusable file logs a warning naming only the reason (for
+example `not_https`), never the address.
+
+**Retries.**
+
+- An SMTP retry, scheduled or manual (*Resend* in Report history), rebuilds
+  the message with the link if the report is published by then.
+- A publication retry (`retry_pending`) only publishes. It never runs a
+  playbook, never changes a report ID and never sends a message.
+
+**Compatibility.** CLI and TUI output, schedules, history files, settings and
+SMTP configuration are unchanged. With the file absent, all 39 reference
+reports produce messages identical to the code before stage 10. A test
+compares them with SHA-256 fingerprints in
+`tests/data/email-before-stage-10.json`, made by `tests/email_snapshot.py`.
+Backups do not include this file or `publish.json`; stage 11 covers
+operations.

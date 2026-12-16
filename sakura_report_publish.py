@@ -689,6 +689,49 @@ def encode(projection):
     return data
 
 
+def _no_duplicates(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("duplicate key")
+        out[key] = value
+    return out
+
+
+def verify(report_id, data):
+    """The projection in ``data``, or Refused when the bytes are not exactly what publication writes.
+
+    The single check of a published file, used by the viewer for every file it serves and by
+    the e-mail link (is_published): UTF-8 JSON without duplicate keys, NaN or Infinity,
+    ``publication_version`` and ``report_id`` as written, a ``withheld`` record with exactly
+    the keys of format 1, and a re-projection (``published=True``, accepting publication's own
+    markers) that gives the same data and counts no more withheld values than declared.
+    """
+    try:
+        if len(data) > MAX_OUTPUT_BYTES:
+            raise Refused("too_large")
+        value = json.loads(data.decode("utf-8"), parse_constant=_reject_constant, object_pairs_hook=_no_duplicates)
+        if (not isinstance(value, dict) or value.get("publication_version") != FORMAT_VERSION
+                or value.get("report_id") != report_id):
+            raise Refused("envelope")
+        withheld = value.get("withheld")
+        if (not isinstance(withheld, dict) or set(withheld) != set(WITHHELD_KEYS)
+                or not all(type(v) is int and 0 <= v <= 10**9 for v in withheld.values())):
+            raise Refused("withheld")
+        source = {k: v for k, v in value.items() if k not in ("publication_version", "report_id", "withheld")}
+        again = project(source, report_id, published=True)
+        counted = again.pop("withheld")
+        if again != {k: v for k, v in value.items() if k != "withheld"}:
+            raise Refused("not_a_publication")
+        if any(counted[key] > withheld[key] for key in WITHHELD_KEYS):
+            raise Refused("withheld_counts")
+    except Refused:
+        raise
+    except (ValueError, UnicodeDecodeError, RecursionError, TypeError, KeyError, AttributeError):
+        raise Refused("malformed") from None
+    return value
+
+
 def _open_directory(directory):
     """The directory must be private to the controller user and the viewer group.
 
@@ -709,9 +752,10 @@ def _open_directory(directory):
     return fd
 
 
-def _read_existing(fd, name):
+def _read_existing(fd, name, group=None):
     # A concurrent writer holds a second link (its temporary name) for a moment
     # between link() and unlink(); wait for it instead of reporting a conflict.
+    # ``group``: also require the file's group (the viewer's group, as the viewer does).
     for _ in range(50):
         try:
             handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
@@ -722,9 +766,12 @@ def _read_existing(fd, name):
             if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_OUTPUT_BYTES or info.st_uid != os.getuid():
                 raise Refused("conflict")
             if info.st_nlink == 1:
-                if stat.S_IMODE(info.st_mode) != FILE_MODE:
+                if stat.S_IMODE(info.st_mode) != FILE_MODE or (group is not None and info.st_gid != group):
                     raise Refused("unsafe_file")
-                return stream.read(MAX_OUTPUT_BYTES + 1)
+                data = stream.read(MAX_OUTPUT_BYTES + 1)
+                if len(data) != info.st_size:
+                    raise Refused("conflict")  # changed while read
+                return data
         time.sleep(0.02)
     raise Refused("conflict")
 
@@ -862,6 +909,54 @@ def configured_directory(store):
         if directory == private or private in directory.parents or directory in private.parents:
             raise Refused("unsafe_directory")
     return directory
+
+
+IDENTITY = ("publication_version", "report_id", "schema_version", "title", "status", "target", "started",
+            "finished", "maintenance_attempted")
+RUN_IDENTITY = ("run_id", "task", "playbook", "check", "rc", "started", "finished", "target")
+
+
+def _identity(projection):
+    """What names a report and its runs; stable across later changes to the projection rules."""
+    profile = projection.get("profile")
+    return ({key: projection.get(key) for key in IDENTITY}, profile.get("id") if isinstance(profile, dict) else None,
+            [{key: run.get(key) for key in RUN_IDENTITY} for run in projection["runs"]])
+
+
+def is_published(store, report, report_id):
+    """True only when ``<report_id>.json`` is a sound publication of this very report (stage 10).
+
+    - publication is configured and its directory passes _open_directory (owner, mode, no link);
+    - the file is read as write() reads it (_read_existing: regular file, no link, one link
+      after a concurrent writer's window, owner, mode 0640, size), and must also have the
+      directory's group, the group the viewer reads with;
+    - verify() accepts it, the same check the viewer makes before serving it;
+    - it matches the source report's projection: byte for byte as publication would write it
+      now, or, for a report published by an earlier version of the projection rules, with
+      the same identity (_identity): ID, title, status, target, times, profile and runs.
+      The delivery status is never part of a projection, so a changing e-mail status
+      cannot make a publication look different.
+
+    Never raises: anything else, including a conflict, means "not published".
+    """
+    try:
+        if not _valid_id(report_id):
+            return False
+        directory = configured_directory(store)
+        if directory is None:
+            return False
+        expected = project(report, report_id)
+        fd = _open_directory(directory)
+        try:
+            data = _read_existing(fd, report_id + ".json", group=os.fstat(fd).st_gid)
+        finally:
+            os.close(fd)
+        if data == encode(expected):
+            return True
+        published = verify(report_id, data)
+        return _identity(published) == _identity(expected)
+    except Exception:  # noqa: BLE001 - only ever decides whether a link is added
+        return False
 
 
 # Refusals worth retrying later: the destination, not the report, was the problem.

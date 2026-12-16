@@ -380,7 +380,7 @@ def fleet_table(hosts, tasks):
     return "".join(parts)
 
 
-def report_html(report):
+def report_html(report, link=None):
     hosts, tasks = collect(report)
     status = report["status"]
     color, bg = {"OK": ("#205b43", "#edf6ef"),
@@ -402,6 +402,9 @@ def report_html(report):
     ]
     if report.get("target"):
         sections.append('<p style="margin:0 0 5px">Target: ' + e(report["target"]) + '</p>')
+    if link:  # stage 10: only for a published report; the address is validated HTTPS
+        sections.append('<p style="margin:0 0 8px"><a href="' + e(link) + '" style="color:#8b3457;'
+                        'font-weight:bold">View full report</a></p>')
     profile = report.get("profile")
     if profile:
         sections.append('<p style="margin:0 0 5px">Profile: ' + e(profile["id"]) +

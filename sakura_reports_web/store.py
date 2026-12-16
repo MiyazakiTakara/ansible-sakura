@@ -31,7 +31,6 @@ Retention (stage 11) replaces a removed report by an empty marker
 Log entries name the report ID and a fixed reason, never file content or
 exception text.
 """
-import json
 import logging
 import os
 import stat
@@ -62,19 +61,6 @@ class _Retry(Exception):
 
 def valid_id(value):
     return isinstance(value, str) and REPORT_ID.fullmatch(value) is not None
-
-
-def _reject_constant(name):
-    raise ValueError(name)
-
-
-def _no_duplicates(pairs):
-    out = {}
-    for key, value in pairs:
-        if key in out:
-            raise ValueError("duplicate key")
-        out[key] = value
-    return out
 
 
 def _check_parents(path, owner, strict):
@@ -243,32 +229,16 @@ class ReportStore:
 
     @staticmethod
     def validate(report_id, data):
-        """The projection, or None when the bytes are not exactly what publication writes."""
+        """The projection, or None when the bytes are not exactly what publication writes.
+
+        The check itself is publication's own (sakura_report_publish.verify), shared with the
+        controller's e-mail link.
+        """
         try:
-            if len(data) > publish.MAX_OUTPUT_BYTES:
-                raise ValueError("too large")
-            value = json.loads(data.decode("utf-8"), parse_constant=_reject_constant,
-                               object_pairs_hook=_no_duplicates)
-            if (not isinstance(value, dict) or value.get("publication_version") != publish.FORMAT_VERSION
-                    or value.get("report_id") != report_id):
-                raise ValueError("envelope")
-            withheld = value.get("withheld")
-            if (not isinstance(withheld, dict) or set(withheld) != set(publish.WITHHELD_KEYS)
-                    or not all(type(v) is int and 0 <= v <= 10**9 for v in withheld.values())):
-                raise ValueError("withheld")
-            source = {k: v for k, v in value.items() if k not in ("publication_version", "report_id", "withheld")}
-            again = publish.project(source, report_id, published=True)
-            counted = again.pop("withheld")
-            if again != {k: v for k, v in value.items() if k != "withheld"}:
-                raise ValueError("not a publication")
-            # Every marker in the file was counted when it was written.
-            if any(counted[key] > withheld[key] for key in publish.WITHHELD_KEYS):
-                raise ValueError("withheld counts")
-        except (ValueError, UnicodeDecodeError, RecursionError, publish.Refused, TypeError, KeyError,
-                AttributeError):
+            return publish.verify(report_id, data)
+        except publish.Refused:
             LOG.warning("Published report %s failed validation", report_id)
             return None
-        return value
 
 
 def _changed(before, after):

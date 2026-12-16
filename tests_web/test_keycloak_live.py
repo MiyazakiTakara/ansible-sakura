@@ -203,6 +203,23 @@ class KeycloakLiveTests(Viewer):
         self.assertEqual((claims["iss"], claims["aud"], claims["azp"]), (self.kc.issuer, CLIENT, CLIENT))
         self.assertEqual(self.rows("SELECT method, user_id FROM sessions"), [("oidc", None)])
 
+    def test_the_report_link_from_email_returns_to_the_report(self):
+        # Stage 10: the controller's own link, opened without a session, through real Keycloak.
+        import sakura_report_link as report_link
+        target = urlsplit(report_link.normalise("https://reports.example.invalid") + "/reports/" + GOOD).path
+        client = self.app_client()
+        response = client.get(target)
+        self.assertEqual((response.status_code, response.headers["location"]), (303, "/login?next=" + target))
+        start = re.search(r'href="(/auth/oidc/start\?next=[^"]+)"', client.get(response.headers["location"]).text)
+        self.assertEqual(start.group(1), "/auth/oidc/start?next=" + target)
+        response = client.get(start.group(1))
+        query = self.kc.sign_in_at_keycloak(response.headers["location"], "kasia", self.kasia[1])
+        response = client.get(sso.CALLBACK_PATH, params={"state": query["state"], "code": query["code"]})
+        self.assertEqual((response.status_code, response.headers["location"]), (303, target))
+        page = client.get(target)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(GOOD, page.text)
+
     def test_a_user_without_the_role_gets_no_session(self):
         _, response = self.sso(self.nora)
         self.assertEqual(notice(response), "no_role")

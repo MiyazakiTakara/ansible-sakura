@@ -1077,6 +1077,52 @@ only for a test or a preview process.
 
 Screenshots: `screenshots/stage-9a/`.
 
+## Stage 10 as built: report link in e-mail
+
+Operator reference: `docs/REPORTING-V2.md`, RF-09.
+
+- **Configuration.** A separate opt-in file,
+  `.sakura-automation/report-link.json`, holds
+  `{"version": 1, "base_url": "https://..."}`. It is checked like
+  `publish.json`: regular file, owner, mode 0600, exact keys. The base URL
+  must be an HTTPS origin (host and optional port only) and is normalised.
+  The publication contract and `publish.json` are unchanged.
+- **One change to the message.** `Store.deliver` asks
+  `sakura_report_link.report_url` for the link and passes it to `render`
+  and `report_html`:
+  - plain text: a line `View full report: <url>` after `Target`;
+  - HTML: one link paragraph in the same place.
+  Without a link, both functions produce exactly what they did before.
+- **Published means a sound publication of this report.**
+  `sakura_report_publish.is_published` reuses publication's own checks:
+  - `_open_directory` for the directory;
+  - `_read_existing`, the read `write()` uses, now also checking the group;
+  - `verify`, the viewer's file check, moved from `sakura_reports_web/store.py`
+    into the publication module so both sides share one implementation;
+  - a comparison with `project(report)`: identical bytes, or the same
+    identity for a report published by earlier projection rules.
+  It never raises. (Review of PR #57: file existence alone was not enough.)
+- **Never blocks mail.** `report_url` catches everything and returns
+  `None`. A refused configuration logs only its reason code.
+- **Retries.** SMTP retries and Resend rebuild the message from the stored
+  report, so a report published since then gets the link. Publication
+  retries publish only. No path runs a playbook, changes an ID or sends an
+  extra message.
+- **Sign-in return.** No viewer change was needed. The stage 5 and 6 `next`
+  handling already returns to `/reports/<id>` after both sign-in methods.
+
+Tests:
+
+| Area | Tests |
+|---|---|
+| Before and after | `tests/test_report_link.py`. For all 39 reference reports, with the integration off, subject, text and HTML match fingerprints of the code before stage 10 (`tests/data/email-before-stage-10.json`, from `main` at 404e9ef). With it on, removing the one link line and the one link paragraph gives the same fingerprints. |
+| No link | Publication off, report not published, missing or unsafe directory, 22 invalid base URLs, and unusable files (group-readable, not JSON, unknown key, later version, symlink). An exception while working out the link also gives no link. Each case still sends the message unchanged. |
+| Publication check | Corrupted files: empty, truncated, not UTF-8, not JSON, NaN, duplicate key, unknown key, other version, other ID inside, withheld record missing or lowered. Wrong mode, group, symlink, hard link, directory, size, unsafe or linked directory. Conflicts: another report under this ID, other status, title, finish time, run count or exit code. Accepted: a report published by earlier rules, any delivery status, legacy and partial reports. Concurrency: 8 writers and 3 checkers at once (exactly one `published`, never back to unpublished), and a writer's link window waited for. |
+| Flow | `save_report` links only after publication. When publication fails, the message goes out without the link. Its retry publishes, sends nothing and keeps the ID. An automatic SMTP retry and Resend carry the link and create no report. Historical cases: a legacy report by file name, a non-ID file name, and a report published before the link was switched on. Partial and failed reports get the link too. |
+| Viewer | `tests_web/test_email_link.py`. Without a session, a link leads only to sign-in, also for an unknown ID. Local and Keycloak sign-in return to the report for current, historical, failed and partial reports. An edited link cannot add a destination or a credential. |
+| Real Keycloak | `test_keycloak_live.py` follows the e-mail link through Keycloak 25.0.6 and back to the report. |
+| Real SMTP | `tests/lab/exercise.py` (`ssh-smtp` job), over authenticated STARTTLS. Three messages: link off, link on (Resend), and a failed publication. Only the link differs, and it is absent when unpublished. |
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

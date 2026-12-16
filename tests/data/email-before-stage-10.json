@@ -1,0 +1,200 @@
+{
+ "_about": "Report e-mail before stage 10 (main at 404e9ef): subject and SHA-256 of the plain-text and HTML parts for every reference report, made by tests/email_snapshot.py. tests/test_report_link.py requires the same with the link off, and only the link added with it on.",
+ "reports": {
+  "20261102T053210-a95d3fc31a98": {
+   "html": "8d1c53c4a8f17f99c4c8567f532f9156c96f488f89030ede41a9a0afd6efee1d",
+   "subject": "[Sakura Ansible] WARNING: Daily report",
+   "text": "220eeee4679917c02e6bcd3b57a3ab64c3b2b6f9257214bfa2705476939017d0"
+  },
+  "20261114T053228-6ecc3bc380b5": {
+   "html": "d78d85ca560b3276b5a7a734df8011b7f04d3b8cfb57503b280db9230b8be866",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "9adfcc130370b5504b6252be1d9896d7101f02da4b5dca4cbde4bb35a22b8265"
+  },
+  "20261115T053028-d25a9b108465": {
+   "html": "0002b57177a338dffc3c7f59b3c94ae2d41663d6a10a2a14bc57754ef0f62600",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "511776dca2bb093541ff9604b33455854aa003029abc09b5867704b155a97ad5"
+  },
+  "20261116T053228-fd1c6473659d": {
+   "html": "5a54d4f6be944c75b072d10835c94ec4ead303e591f9488365afcdf43e89dc7c",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "516df62a0d2b35dfc7768abef93262d0254763ca4bf124c719c4c0afbf294162"
+  },
+  "20261117T053128-1afbb41490b2": {
+   "html": "589604453f9c6ab5ae83620475edeae12e6222c5b3565e08583dd217eab6f0ae",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "293aa4bb2b37f677b367aa4eb7169d0c0097a8dec25d0a0d29cd2ea80336d1d8"
+  },
+  "20261118T053228-a4e7a6daf34d": {
+   "html": "2f94797d04ca018dc08a1a50578df0fdb0006be079602449ca8f59017b7fa10b",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "d6467eb334d8ae1dcb4a4737bcb2e7068913b853609c2db057db5e1e37c45eed"
+  },
+  "20261119T053328-5d4f3711f129": {
+   "html": "d0065bbb320c79305489b9fbe279d32ed88d28be7a47c5302cb284ae699511ca",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "5962d515db551db22402ff667523bf282a60ccd80570104f2012ea93400e3e7a"
+  },
+  "20261120T053228-458fae9f5a2c": {
+   "html": "937aa34af65f6543e70f3f44577196d2531c17829adec3b9cf834f62e659e321",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "257f95503a30dec790edc9ab2f0ab6caff9023941ef0f0248184ac3943db2689"
+  },
+  "20261121T053128-273044bff25d": {
+   "html": "0380ef733811090bca613c188ce334b3bffebf71f07a233676b4270cd3d36a92",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "3557b866aa9b1aa7b46fb55a1335a468b3ec1ce6c705cd0f79044a9cc224055f"
+  },
+  "20261122T053328-6a9e856c3413": {
+   "html": "2bc318b66890a4b82d44c03e328e0860e2685eaf10ae1ef18d17d5b6fe8d4496",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "e5d438d6b09e4ccb55873d270657587ae16e04ea221d989d0c106bfcf3483440"
+  },
+  "20261123T053328-0c22284a6b35": {
+   "html": "d7a2bfbd309e4202334340107f5a6d219ec95e7f28bdb32ba77cba41857ff836",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "a335996264108bdbe7b4c3afd26a3d002ac86d97e35f8e7611ac6b468715c088"
+  },
+  "20261124T053228-cf7103e13432": {
+   "html": "19c5e3ea9f92c00502d8b9617dab34ceb57eea9436645d0969daaf5336f3ce9c",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "e0ad77af8606418b308cbf5e0d30979ae3c7e87aed8f1580674bc45aa4117370"
+  },
+  "20261125T053028-1d51c50c9d03": {
+   "html": "f7bd57004e96019cc2dbfeec23a6a262ee0b3ab2a940f03c982769f40372a687",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "3d415ec936935af56f5fbb757084d0645c8e6f8dd77ecd4bd1f421c68a8aced1"
+  },
+  "20261126T053028-6a61b644cf90": {
+   "html": "b866f06fec9d430cb0634fe0d872145b85e18420fa516ab2e3c74d486dd286c7",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "6390e2fee75603a472879c30f12f3164b9ce96205ce1f859af715403f55c8fcb"
+  },
+  "20261127T053028-0182f0c47907": {
+   "html": "350aee25ba3c91bfc609be339fe36fa08c354b2fb569d8b5e01bbfb80eed6613",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "1b70a56cfe69fae17469feed89087dea08ef263ea1337da163b11822cb55d64f"
+  },
+  "20261128T053028-721059959eca": {
+   "html": "a3a2e90ebac42789ad7dda9f74a9405cfb7cb06a6125fc443f958c31279b87a0",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "20c4ca9facc22b776f6e34582144fdeef898fc60ecc99aed1af51d3cc7b39477"
+  },
+  "20261129T053228-c85701e1b3df": {
+   "html": "a12b288d70abc732a815b60fdcbeaaf7939ed22ac76e4b64cd7de937220070f7",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "1ddcb583dacb1f8dab8c8a291f267e145cc7a90a0e643730bd13791c7294026f"
+  },
+  "20261130T053028-82d1b2179335": {
+   "html": "971786a3450688344a5fdebfd4f4773500f57a8d78e210e2214b5f17673229ff",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "aa195e138462d27cce7bdd5322c36d7ceba1de7aa5c85f82d09f66e2ce9c7681"
+  },
+  "20261201T053028-679aa25c6512": {
+   "html": "e373634f74f05effa2404946f0eb6f7aebed5e87a04e707b045eaf1cb33e8c80",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "c24c221fa61ef8dad955f2e3013e9c8e53dc38814e7823a5119058584bb4d9c0"
+  },
+  "20261202T053028-27f74e2c7a39": {
+   "html": "59df246e5db1bc42b025683dca0ecb86311ddae8c09815fc7963f5ea7545f33d",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "162d4071d616d3f91e2e078b0c6e7e5d4224dafc9f7d4b67f6f7c52b7cd2924d"
+  },
+  "20261203T053128-e64ec0bcd123": {
+   "html": "5286ec447d21f3784c1388c3339b302e1289ab0ae74f8429cbc30fbde249197c",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "513ff8ca810b6ccf3504d34c8ba9c3c7040e8362e4804688afc194cfed262fa8"
+  },
+  "20261204T053128-126315c3f95c": {
+   "html": "7ab98e999cffcc9e76878ad47eb83b7267cdd8c31e432e41c93a6c39ff97b0f3",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "959355d18521938bf434d40e0e28eee8a7908da5f22c9a6497180e8001ff411e"
+  },
+  "20261205T053228-86e50b55b8d3": {
+   "html": "077194757a39221e5d2fcba7725a2d24b47b307a0354a05dea8e89f4b1705c33",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "b6d42b347b7b09d6d7d6513a6711441d7eb477128c2016710efd80680518c3c9"
+  },
+  "20261206T053028-c288c1d7fb36": {
+   "html": "068176d5f918cee8e38529c2db523a09fa519af791db73338f00bb0e416e9a1c",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "a57b6aa64623b693c4c796e168be35d3f45594a093742c9a3c2587cd84933591"
+  },
+  "20261207T053228-424c26d98b37": {
+   "html": "202f8b9d76f2f44e283beeed5235e7830347c16bdbefd02d6c3da05450bbbd73",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "7f2163038a8915af4302799cd89839489e0d1ed88a23a4770922c38c41ab09cb"
+  },
+  "20261208T053128-bd669946d722": {
+   "html": "e1ebdb17127af05059b7718764fa35010b633f3d2aea05b2241bae3e951a9dfb",
+   "subject": "[Sakura Ansible] OK: Routine reviewed diagnostics",
+   "text": "a980256accc270ed40136360406aac7c1ae378f85b9c8e6658d0f54401472bee"
+  },
+  "20261208T232020-d6dcff72b36b": {
+   "html": "e8401fba936af81d75d8cf6cd92a32566f24405745d2731d02a358d28e1d02ca",
+   "subject": "[Sakura Ansible] ERROR: Backup verification",
+   "text": "2fb39f62692d1856a0e5cdc49ec0d96b3a3f0133a34a1fc1a2a0c97de825f87b"
+  },
+  "20261209T054615-c7fd02635545": {
+   "html": "6dd991e24595b43003c32b95a80db261b7a2ecdf3e6d5e2cd6a3d1a89af20a6a",
+   "subject": "[Sakura Ansible] ERROR: Infrastructure health",
+   "text": "9ed34b2e56bd647843464b1d86ba90fb4132556f808cca27dddb4dce1dd965b0"
+  },
+  "20261210T053328-afa6edd6cd0c": {
+   "html": "963278cb14936664bc33ac72ae37226d51bcc5e38a296582ec00d6ed12c31ff3",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "c8e48b0ea5691e47ed86901707ea03f58007c9fb095eb6050301fce5ba5e13a5"
+  },
+  "20261210T210650-e57b93f3cfc7": {
+   "html": "dd936a80751327d1a40a1d6bfe2ed692269dcc47e04b4f91638f810ad7225a45",
+   "subject": "[Sakura Ansible] WARNING: aktualizacje-pakiety.yml | Apply",
+   "text": "b8ce9d73f8e5c0f54f11e9809167d54a4f892aa29a0f6c2d6dd1ce102a96a9f7"
+  },
+  "20261211T053328-cea123892f62": {
+   "html": "38a6e0a5520fd4e2585c1e8e77eb6e3d0103a5e732be844a3951d4dbed476cd8",
+   "subject": "[Sakura Ansible] WARNING: Routine reviewed diagnostics",
+   "text": "61e1d179da4e4cbe43306a5f03354db8e8c45de656fbbda877033f6db924f5f2"
+  },
+  "20261211T054540-62b8e9f0fcf8": {
+   "html": "7aae07b5c5a4b061c70d51f102c1811fb774b9bf135166dd564ce84690ef60ee",
+   "subject": "[Sakura Ansible] WARNING: TLS certificate expiry",
+   "text": "d4b2d720d5c9bf5487fd42330c68d8241ad13935f91d0495fd002f20df1f4303"
+  },
+  "20261211T210840-68fdf42a2a15": {
+   "html": "da3e8fe3c36f85b7793e2f1eec1c8f741756b91a31dfe33ff7debf3ac4238ccf",
+   "subject": "[Sakura Ansible] OK: aktualizacje-security-kontrolowane.yml | Apply",
+   "text": "b97ab239dce4000512a0af335599cb5ea52674abf1eb9488616d56016437a842"
+  },
+  "20261212T060755-e6e92a8161e5": {
+   "html": "df63296d721fad170e6b3bfd524a0d0513150d7f8c5ab20f69ecce352ac6ebb4",
+   "subject": "[Sakura Ansible] WARNING: Ubuntu update audit (refresh APT metadata)",
+   "text": "7ce47f516018895210c1a64ba0350083d39971f884c1a3436b4cd649ad3843d3"
+  },
+  "20261213T053328-515b443d65ec": {
+   "html": "4d4c6704d0a452c914e2ed8c6e4ba98613cf309880089c820b4fdf4f7a4f3c71",
+   "subject": "[Sakura Ansible] ERROR: Routine reviewed diagnostics",
+   "text": "4836b69655218c70d93920375c03af7a20556bbcc9a05f9a9cac8747e978358c"
+  },
+  "20261213T190900-fe1b3b106980": {
+   "html": "45089b4ba1bc1de4af932acddf471909efb85211265a7aa259eb35671bc32087",
+   "subject": "[Sakura Ansible] ERROR: Security audit",
+   "text": "7bf40cba99d7dab36c40ed3bc8fc3a4849c8f4daaf164f76de6ee94b965ad00c"
+  },
+  "20261213T210450-acabd8b6fdbe": {
+   "html": "075a16b127bb359678f8f2e0d2a184716ba483e560003fef713950efe8767483",
+   "subject": "[Sakura Ansible] ERROR: Security audit",
+   "text": "730ba70fba101798f2cfff9b9c3370db1a0e990d1f1145b7347d7982ec6a8197"
+  },
+  "20261214T041831-d8bf9711699c": {
+   "html": "9fbd10d5f9a3712607e7192fb9d463b033d6ac81b2d23178da47e96a5ecb8646",
+   "subject": "[Sakura Ansible] ERROR: Comprehensive infrastructure report",
+   "text": "b665ff2ddb46b393ff20408df469551de075dbc7117bdac005ebc632bceb87bb"
+  },
+  "20261214T054005-550c618a9261": {
+   "html": "4df11dd781ec38893d1aa30351175d897dc8540bd4791d0da505efdb97519484",
+   "subject": "[Sakura Ansible] ERROR: Comprehensive infrastructure report",
+   "text": "60f083af1fcec35b868c3abc68fc22dac55ea23c92eebb24f39dc022694f3709"
+  }
+ }
+}

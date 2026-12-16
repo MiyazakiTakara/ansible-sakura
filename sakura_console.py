@@ -29,6 +29,7 @@ from sakura_jobs import jobs_ui, readable_status, load_job, selected_hosts, play
 from sakura_playbooks import playbook_action
 import sakura_smtp_vault as smtp_vault
 import sakura_report_lifecycle as lifecycle
+import sakura_report_link as report_link
 import sakura_report_model as report_model
 import sakura_report_publish as report_publish
 import sakura_report_registry as report_registry
@@ -155,7 +156,7 @@ def send_mail(cfg, subject, body, html_body=None):
         raise
 
 
-def render(report, *, compact=False, include_delivery=True):
+def render(report, *, compact=False, include_delivery=True, link=None):
     rows = ["Sakura Ansible | " + display_title(report["title"]),
             "Result: " + display_status(report["status"]),
             "Started: " + local_time(report["started"]), "Finished: " + local_time(report["finished"])]
@@ -163,6 +164,8 @@ def render(report, *, compact=False, include_delivery=True):
         rows.append("Mail: " + display_delivery(report.get("delivery", {}).get("status", "Unknown")))
     if report.get("target"):
         rows.append("Target: " + report["target"])
+    if link:
+        rows.append(report_link.LABEL + ": " + link)  # stage 10: only for a published report
     profile = report.get("profile")
     if profile:
         rows.append("Profile: " + profile["id"])
@@ -339,10 +342,13 @@ class Store:
         report["delivery"] = {"status": "Błąd wysyłki: InterruptedAttempt", "at": now(),
                               "attempts": attempts, "fingerprint": identity, "retryable": False}
         atomic_json(path, report)
+        # Stage 10: a link to the viewer when it is configured and this report was published.
+        # It never stops the message; without it the message is exactly what it always was.
+        link = report_link.report_url(self, report, path)
         try:
             send_mail(cfg, f'[Sakura Ansible] {display_status(report["status"])}: {display_title(report["title"])}',
-                      render(report, compact=bool(report.get("profile")), include_delivery=False),
-                      html_body=report_html(report))
+                      render(report, compact=bool(report.get("profile")), include_delivery=False, link=link),
+                      html_body=report_html(report, link=link))
             report["delivery"]["status"] = "Wysłano"
         except (ValueError, OSError, smtplib.SMTPException) as exc:
             report["delivery"]["status"] = "Błąd wysyłki: " + type(exc).__name__
