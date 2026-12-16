@@ -80,9 +80,10 @@ describe("other engines", () => {
           await page.goto(`${server.url}/reports/${REPORTS.comprehensive}`);
           await expandSummary(page);
           await visitAll(page);
-          await page.screenshot({ path: join(ARTIFACTS, `engine-${name}-${scheme}-comprehensive.png`), fullPage: true });
           assert.deepEqual(errors(problems), []);
           assert.deepEqual(foreign, []);
+          /* Last: WebKit reports the style element Playwright injects for a screenshot as a CSP refusal. */
+          await page.screenshot({ path: join(ARTIFACTS, `engine-${name}-${scheme}-comprehensive.png`), fullPage: true });
           await context.close();
         });
       }
@@ -94,7 +95,7 @@ describe("other engines", () => {
         await expandSummary(page);
         const plot = page.locator(`${MEMORY} .viz-plot`);
         await plot.scrollIntoViewIfNeeded();
-        await page.waitForFunction(() => document.querySelectorAll(".viz-plot svg").length > 0);
+        await plot.locator("svg").waitFor();  // this chart drawn, not just any chart
         await plot.focus();
         await page.keyboard.press("ArrowDown");
         assert.equal(await page.locator(`${MEMORY} [aria-live="polite"]`).textContent(),
@@ -175,7 +176,8 @@ describe("other engines", () => {
           await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
           await page.waitForTimeout(150);
           assert.equal(await page.evaluate(() => location.hash), "");
-          assert.match(await page.locator(".viz-tip").first().textContent(), /88\.6%/);
+          /* Every drawn chart has its own (empty until shown) tooltip element: read the tapped chart's. */
+          assert.match(await fig.locator(".viz-tip").first().textContent(), /88\.6%/);
           await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
           await page.waitForFunction(() => location.hash === "#m-diagnostyka-rozszerzona--db-01");
           assert.deepEqual(errors(problems), []);
