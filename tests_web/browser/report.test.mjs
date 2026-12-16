@@ -72,7 +72,9 @@ describe("report page", () => {
   test("works without JavaScript: every section, data tables, folded hosts and fragment links", async () => {
     const { context, page, problems } = await session(server, { javaScriptEnabled: false });
     await page.goto(`${server.url}/reports/${COMPREHENSIVE}`);
-    assert.equal(await page.locator("script:not([src])").count(), 0);
+    // Chart data is JSON in data blocks, which the browser never runs; there is no inline code.
+    assert.equal(await page.locator('script:not([src]):not([type="application/json"])').count(), 0);
+    assert.ok(await page.locator('script[type="application/json"][data-chart-spec]').count() > 0);
     assert.equal(await page.locator("canvas").count(), 0);
     // Every chart has its data table in the markup; closed groups open by their summary.
     const figures = await page.locator(".viz").count();
@@ -203,7 +205,9 @@ describe("report page", () => {
     assert.match(headers["content-security-policy"], /style-src 'self'/);
     assert.equal(headers["cache-control"], "no-store");
     assert.equal(headers["x-frame-options"], "DENY");
-    assert.equal(await page.locator("script:not([src])").count(), 0);
+    // Chart data is JSON in data blocks, which the browser never runs; there is no inline code.
+    assert.equal(await page.locator('script:not([src]):not([type="application/json"])').count(), 0);
+    assert.ok(await page.locator('script[type="application/json"][data-chart-spec]').count() > 0);
     assert.equal(await page.locator("[style]").count(), 0);
     const missing = await page.goto(`${server.url}/reports/20261214T054005-000000000000`);
     assert.equal(missing.status(), 404);

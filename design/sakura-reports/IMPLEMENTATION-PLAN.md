@@ -928,6 +928,90 @@ wide table scrolled on a phone); full
 pages of 12 reviewed reports in both themes from the CI job `browser`,
 artifact `viewer-screenshots`.
 
+### Stage 9 notes (progressive JavaScript and interactive charts)
+
+- Charts are drawn by vendored ECharts 6.1.0 (SVG renderer) from typed
+  JSON specs that the view model writes and `charts.clean` checks: closed
+  kinds, tones and scopes, finite numbers, capped texts, link targets that
+  must be element IDs. `charts.js` has one builder per kind and never reads
+  a playbook name; a registry-only playbook gets interactive charts.
+- Chart kinds: bars (horizontal and vertical), bullet with the declared
+  bands, stacked, pie, donut, histogram, scatter, heatmap, Before/After and
+  the execution timeline. Thresholds come from the levels stored with the
+  report, never from the script.
+- Honest data: missing values are left out of rankings or kept as `null`
+  with their reason; overlapping update categories are split, not summed;
+  counts are counted again per host from facts in the spec when the host
+  filter narrows them; no history is drawn.
+- Interaction: tooltips with exact values and units, links from marks to
+  the measurement (opening closed groups and folded hosts), keyboard
+  reading through a live region, host filter for Visual summary charts and
+  their tables, finding filter, Expand all and Collapse all, Copy ID.
+- Lifecycle: lazy start near the viewport in open groups, disposal when a
+  group closes, `ResizeObserver` resizing, redraw on theme or breakpoint
+  change, and a per-chart fallback to the static figure.
+- The page without JavaScript is unchanged from stage 8. A stage 8 bug is
+  fixed on the way: the cap note printed its dictionary, and static bars
+  were not capped to the rows the note announced.
+- 40-host report in Chromium: no chart drawn at load, all 19 drawn after
+  Expand all in about 1.4 s, longest task about 0.14 s, heap growth under
+  4 MB over three rounds of filtering, closing and opening.
+- Manual checks required before deployment: screen readers (NVDA, JAWS,
+  VoiceOver, TalkBack), physical phones, real Windows High Contrast, real
+  printouts and Safari. See "Mandatory acceptance checks before deployment"
+  in `sakura_reports_web/README.md`.
+- Stage 9a (the extensibility acceptance test with a new playbook) stays a
+  separate stage after stage 9 is approved.
+- Screenshots: `design/sakura-reports/screenshots/stage-9/` (17 views in
+  both themes, 33 files: chart groups, tooltip and keyboard reading, host
+  and finding filters, the link to a measurement, Before/After, heatmap,
+  timeline, the 40-host report, Copy ID, phone, and the page without
+  JavaScript); full pages come from the CI job `browser`.
+
+### Review fixes before merge (PR #55)
+
+1. **Backup verification grid.** It drew nothing: ECharts skips a heatmap
+   cell whose value is "-", and every state and missing cell had one. Cells
+   are now always placed; a state cell shows its word in its state colour
+   ("OK", "Mismatch", "Not performed"), and a missing value shows "No data",
+   "Not recorded" or "No swap configured" on the track colour, never 0 or OK.
+   A browser test checks every heatmap cell of the 39 reports.
+2. **Threshold statistics** read in the policy's direction: "at or above
+   the warning level" (`higher_is_worse`), "at or below the warning level"
+   with "lower is worse" (`lower_is_worse`, so days to certificate expiry
+   reads "Days remaining, at or below the warning level", "(30 d); lower is
+   worse"), "outside the warning range" (`outside_range`). The warning level
+   is named when all values share it; mixed policies say "past a warning
+   threshold". The registry stat key stays `above`.
+3. **`18-mobile-scale-charts-light.png`.** Two causes. The section bar
+   pasted into a figure is a screenshot artefact (Playwright stitches
+   element shots from scrolled frames and the bar is sticky); the screenshot
+   script now unsticks it. The rest were application faults, fixed: a legend
+   wrapping onto the first bar (room for the legend is now measured), value
+   labels struck through by threshold lines (labels sit on a surface patch,
+   lines below them), crowded point names on a dense scatter (only a few
+   flagged points are named, never on a phone), the last two axis numbers
+   touching (the axis ends on a round tick), the empty backup grid, and
+   "Highest cPU busy" (abbreviations are no longer lower-cased).
+4. **Filtered charts agree with themselves.** A browser test narrows the
+   hosts on the 6- and 40-host reports and checks, for every Visual summary
+   chart, the drawn values against the spec counted again, the keyboard
+   reading against the drawing, the tooltip against the reading, the donut
+   centre and legend counts, the data table rows and the scope note. It
+   found a tooltip left over from the previous chart (hidden now without
+   delay) and a scatter reading worded unlike its tooltip.
+5. **A chart alone in the last row of a group takes the full width**,
+   except a pie or donut, which reads best compact.
+6. **Firefox and WebKit** through Playwright, forced colours, browser zoom
+   at 200 % and 400 %, text at 200 %, and emulated touch (first tap shows the
+   value, second tap opens the measurement; 44 px targets, which found the
+   Copy ID button at 28 px on phones).
+7. **Print** gives the whole report with static figures and data tables,
+   readable without colour; selected filter chips carry a tick.
+8. **Screen readers and a physical phone** were not available here; they
+   are listed as mandatory acceptance checks before deployment in
+   `sakura_reports_web/README.md`.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

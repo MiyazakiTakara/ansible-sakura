@@ -46,8 +46,10 @@ export function preview(...args) {
   return { url: `https://localhost:${port}`, ready, stop: () => child.kill("SIGTERM"), log: () => log };
 }
 
+/* ``options.engine``: another launched browser (Firefox, WebKit); the shared Chromium otherwise. */
 export async function session(server, options = {}) {
-  const context = await shared.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, ...options });
+  const { engine, ...rest } = options;
+  const context = await (engine || shared).newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, ...rest });
   const page = await context.newPage();
   const problems = [];
   page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(m.text()); });

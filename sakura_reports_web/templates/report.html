@@ -2,6 +2,10 @@
 {% import "_report.html" as r with context %}
 {% block title %}{{ model.title }}{% endblock %}
 {% block crumbs %}<a href="/reports">Reports</a><span aria-hidden="true">/</span><span aria-current="page">{{ model.title }}</span>{% endblock %}
+{% block head %}{% if page.summary_count or (model.execution.timeline and model.execution.timeline.get("chart")) %}
+<script src="/static/vendor/echarts/echarts.sakura.min.js" defer></script>
+<script src="/static/js/charts.js" defer></script>{% endif %}
+<script src="/static/js/report.js" defer></script>{% endblock %}
 {% block main %}
 {%- set v = model.verdict -%}
 {%- set ex = model.execution -%}
@@ -15,7 +19,7 @@
     <div><dt>Duration</dt><dd>{{ ex.duration }}</dd></div>
     <div><dt>Target</dt><dd class="mono">{{ model.target or "All hosts (legacy)" }}</dd></div>
     <div><dt>Scope</dt><dd>{{ plural(model.hosts | length, "host") }}, {{ plural(model.checks, "check") }}</dd></div>
-    <div class="meta-id"><dt>Report ID</dt><dd><span class="mono">{{ report_id }}</span></dd></div>
+    <div class="meta-id"><dt>Report ID</dt><dd><span class="mono" id="report-id">{{ report_id }}</span> <button class="btn btn-quiet btn-s copy" type="button" data-copy="report-id" aria-label="Copy ID: the full report ID {{ report_id }}" hidden>Copy ID</button></dd></div>
   </dl>
 </header>
 
@@ -74,7 +78,13 @@
   {% else %}
   {%- set top = model.findings.groups | rejectattr("quiet") | list -%}
   {%- set low = model.findings.groups | selectattr("quiet") | list -%}
-  <p class="hint list-count">{{ plural(model.findings.groups | length, "finding group") }}. Open a group for its hosts and recorded values.</p>
+  {%- set levels = model.findings.groups | map(attribute="severity") | unique | list -%}
+  {%- set finding_hosts = page.finding_hosts -%}
+  <div class="tools" data-finding-filters hidden>
+    <fieldset class="chipset"><legend>Severity</legend>{% for level in LEVELS if level in levels %}<label class="chip"><input type="checkbox" value="{{ level }}" data-sev checked><span>{{ LEVEL_LABEL[level] }} <span class="count">{{ model.findings.groups | selectattr("severity", "equalto", level) | list | length }}</span></span></label>{% endfor %}</fieldset>
+    {% if finding_hosts | length > 1 %}<div class="field"><label for="f-host">Host</label><select class="select" id="f-host" data-finding-host><option value="">All hosts</option>{% for h in finding_hosts %}<option value="{{ h }}">{{ h }}</option>{% endfor %}</select></div>{% endif %}
+  </div>
+  <div class="list-tools"><p class="hint list-count" data-findings-count>{{ plural(model.findings.groups | length, "finding group") }}. Open a group for its hosts and recorded values.</p>{{ expand_buttons("#attention details.finding", "finding groups") }}</div>
   {% if top %}<div class="findings">{% for g in top %}{{ finding(g) }}{% endfor %}</div>{% endif %}
   {% if low %}<h3 class="subhead quiet-findings">Low and informational</h3><div class="findings">{% for g in low %}{{ finding(g) }}{% endfor %}</div>{% endif %}
   {% endif %}
@@ -83,19 +93,37 @@
 {% if page.summary_count %}
 <section class="block" id="summary" aria-labelledby="h-summary">
   <div class="block-head"><h2 id="h-summary">Visual summary</h2>
-  <p>Recorded values compared across hosts, as bars and data tables. They help spot outliers; the evidence stays in Results below. Interactive charts are added in a later release.</p></div>
-  <p class="hint list-count">{{ plural(page.summary | length, "chart group") }}, {{ plural(page.summary_count, "chart") }}. Closed groups open on request.</p>
+  <p>Recorded values compared across hosts. They help spot outliers; the evidence stays in Results below. Point at or focus a mark for its exact value, and select it to open the measurement.</p></div>
+  {% if page.chart_hosts | length > 1 %}
+  <div class="tools host-filter" data-host-filter hidden>
+    <fieldset class="chipset"><legend>Hosts in these charts</legend>
+    {% if page.chart_hosts | length > 12 %}<details class="choose-hosts"><summary class="btn btn-s">Choose hosts</summary><div class="chips">{% endif %}
+    {% for h in page.chart_hosts %}<label class="chip"><input type="checkbox" value="{{ h }}" data-chart-host checked><span class="mono">{{ h }}</span></label>{% endfor %}
+    {% if page.chart_hosts | length > 12 %}</div></details>{% endif %}
+    <button class="btn btn-quiet btn-s" type="button" data-all-hosts>All hosts</button></fieldset>
+    <p class="hint" data-host-scope role="status">Showing all {{ page.chart_hosts | length }} hosts. This filter changes the charts and their data tables in Visual summary only. Tiles, Requires attention, Results, Hosts, Coverage and Execution always list every host.</p>
+  </div>
+  {% endif %}
+  <div class="list-tools"><p class="hint list-count">{{ plural(page.summary | length, "chart group") }}, {{ plural(page.summary_count, "chart") }}. Closed groups open on request.</p>{{ expand_buttons("#summary details.viz-group", "chart groups") }}</div>
   {% for g in page.summary %}
   <details class="viz-group" id="vg-{{ g.id }}"{% if g.open %} open{% endif %}>
-    <summary><h3>{{ g.title }}</h3><span class="viz-count">{{ plural(g.count, "chart") }}</span>{{ ui.icon("chev") }}</summary>
+    <summary><h3>{{ g.title }}</h3><span class="viz-count">{{ plural(g.count, "chart") }}<span class="viz-scope" data-group-scope></span></span>{{ ui.icon("chev") }}</summary>
     <div class="viz-body">
       {% if g.tiles or g.extra_tiles %}<div class="tiles">
       {% for t in g.tiles %}<div class="tile"><span class="tile-label">{{ tile_label(t) }}</span><span class="tile-value">{{ t.text }}</span><span class="tile-sub">{{ tile_sub(t) }}</span></div>{% endfor %}
       {% for t in g.extra_tiles %}<div class="tile"><span class="tile-label">{{ t.label }}</span><span class="tile-value">{{ t.text }}</span><span class="tile-sub">{{ t.sub }}</span></div>{% endfor %}
       </div>{% endif %}
       <div class="viz-grid">
-      {% for f in g.figures %}{{ r.figure(f, wide=(f.type == "stacked" and f.categories | length > 8)) }}{% endfor %}
-      {% for f in g.extra %}{{ r.figure(f) }}{% endfor %}
+      {#- A chart left alone in the last row takes the full width, except a pie or donut, which reads
+          best compact. Wide stacked charts already span the row. -#}
+      {%- set items = [] -%}
+      {%- for f in g.figures %}{% set _ = items.append((f, f.type == "stacked" and f.categories | length > 8)) %}{% endfor -%}
+      {%- for f in g.extra %}{% set _ = items.append((f, False)) %}{% endfor -%}
+      {%- set run = namespace(n=0) -%}
+      {%- for f, w in items %}{% set run.n = 0 if w else run.n + 1 %}{% endfor -%}
+      {%- for f, w in items %}
+      {{ r.figure(f, wide=w or (loop.last and run.n % 2 == 1 and f.type not in ("pie", "donut"))) }}
+      {%- endfor %}
       </div>
     </div>
   </details>
@@ -106,6 +134,7 @@
 <section class="block" id="results" aria-labelledby="h-results">
   <div class="block-head"><h2 id="h-results">Results by check</h2>
   <p>Every recorded measurement, grouped by area. {% if model.checks > 5 %}This report has many checks, so only checks with a high or critical finding, an error or a missing measurement are open; every other check keeps its counts in the header and opens with a click.{% else %}Checks with findings or non-OK results are open.{% endif %}</p></div>
+  <div class="list-tools list-tools-end">{{ expand_buttons("#results details.check", "checks") }}</div>
   {% for s in model.results %}
   <section class="category" aria-labelledby="cat-{{ s.id }}"><h3 id="cat-{{ s.id }}">{{ s.title }}</h3>
   {% if s.before_after %}{{ before_after() }}{% endif %}
@@ -195,7 +224,7 @@
 {% endblock %}
 
 {% macro finding(g) -%}
-<details class="finding" data-level="{{ g.severity }}">
+<details class="finding" data-level="{{ g.severity }}" data-hosts="{{ g['items'] | map(attribute='host') | select | unique | join(' ') }}">
   <summary><span class="sev" data-level="{{ g.severity }}"><span class="sev-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ LEVEL_LABEL[g.severity] }}</span>
     <div><h3>{{ g.title }}</h3><p class="where">{{ g.where }}</p>
     <p class="rec"><b>Recommended:</b> {{ g.recommendation }}</p></div>
@@ -232,12 +261,21 @@
 </div></details>
 {%- endmacro %}
 
+{% macro expand_buttons(selector, what) -%}
+<div class="expand" role="group" aria-label="Open or close all {{ what }}" data-expand-group hidden><button class="btn btn-quiet btn-s" type="button" data-expand="{{ selector }}" data-open="1">Expand all</button><button class="btn btn-quiet btn-s" type="button" data-expand="{{ selector }}" data-open="0">Collapse all</button></div>
+{%- endmacro %}
+
+{% macro beyond(t) -%}
+{{ {"higher_is_worse": "at or above the warning level", "lower_is_worse": "at or below the warning level",
+    "outside_range": "outside the warning range"}.get(t.get("direction"), "past a warning threshold") }}
+{%- endmacro %}
+
 {% macro tile_label(t) -%}
-{{ {"min": "Lowest ", "max": "Highest ", "sum": "", "above": ""}.get(t.stat, "") }}{{ t.label if t.stat in ("sum", "above") else t.label[:1] | lower ~ t.label[1:] }}{{ ", total" if t.stat == "sum" else ", above a threshold" if t.stat == "above" else "" }}
+{{ {"min": "Lowest ", "max": "Highest ", "sum": "", "above": ""}.get(t.stat, "") }}{{ t.label if t.stat in ("sum", "above") or not t.label[1:2].islower() else t.label[:1] | lower ~ t.label[1:] }}{{ ", total" if t.stat == "sum" else ", " ~ beyond(t) if t.stat == "above" else "" }}
 {%- endmacro %}
 
 {% macro tile_sub(t) -%}
-{%- if t.stat == "above" -%}Hosts at or above the warning level{% if t.unassessed %}, {{ t.unassessed }} not assessed{% endif %}{% if t.missing_count %}, {{ t.missing_count }} not recorded{% endif %}
+{%- if t.stat == "above" -%}{{ "Hosts" if t.get("subject") == "hosts" else "Values" }} {{ beyond(t) }}{% if t.get("warning") %} ({{ t.warning }}){% endif %}{% if t.get("direction") == "lower_is_worse" %}; lower is worse{% endif %}{% if t.unassessed %}, {{ t.unassessed }} not assessed{% endif %}{% if t.missing_count %}, {{ t.missing_count }} not recorded{% endif %}
 {%- else -%}{{ plural(t.hosts, "host") }} recorded{% if t.missing %}; not recorded on {{ t.missing | join(", ") }}{% endif %}{% endif -%}
 {%- if t.excluded %}; other units not included{% endif -%}
 {%- endmacro %}

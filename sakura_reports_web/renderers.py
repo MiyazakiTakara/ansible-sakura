@@ -17,6 +17,7 @@ import ipaddress
 import re
 
 import sakura_reports_view as view
+from sakura_reports_web import charts
 
 QUIET_MIN_HOSTS = view.QUIET_MIN_HOSTS  # fold OK hosts only in tables with more groups than this
 QUIET_MIN_FOLD = 6
@@ -822,9 +823,9 @@ def link(label, anchor):
     return {"t": "link", "v": label, "href": "#" + anchor} if anchor else text(label)
 
 
-def figure(title, sub, head_cells, rows, note_=None, visual=None):
+def figure(title, sub, head_cells, rows, note_=None, visual=None, chart=None):
     return {"type": "table", "title": title, "sub": sub, "head": head_cells, "rows": rows, "note": note_,
-            "visual": visual}
+            "visual": visual, "chart": charts.safe(chart)}
 
 
 def stacked_visual(items, legend):
@@ -838,12 +839,28 @@ def stacked_visual(items, legend):
     return {"kind": "stacked", "rows": rows, "legend": [{"cls": c, "name": n} for c, n in legend]}
 
 
+def _levels_of(rows, pick):
+    """The stored threshold levels of the first value that has them (one policy per field and report)."""
+    for _, r in rows:
+        for v in pick(r):
+            if v and v.get("levels"):
+                return [x for x in v["levels"] if view._number(x)]
+    return []
+
+
+def _refs(levels):
+    return [{"value": v, "short": view.value_text("percent", v),
+             "label": f"{charts.LEVEL_NAME.get(i, 'Level')} {view.value_text('percent', v)}"}
+            for i, v in enumerate(levels[:2])]
+
+
 def resources_extra(model):
     rows = [(c, r) for c, r in all_rows(model, {"diagnostyka-rozszerzona.yml"}) if measured(r)]
     if not rows:
         return None
     util, scatter = [], []
-    for _, r in rows:
+    cells, points, hosts = [], [], []
+    for y, (_, r) in enumerate(rows):
         disks = [(k[13:], r["values"][k]) for k in matching(r, "Disk percent ")]
         inodes = [(k[14:], r["values"][k]) for k in matching(r, "Inode percent ")]
         top = max(disks, key=lambda d: d[1]["value"], default=None)
@@ -857,15 +874,35 @@ def resources_extra(model):
                      num(mem["text"] if mem else "No data"), num(swap),
                      num(f"{top[1]['text']} {top[0]}" if top else "No data"),
                      num(f"{top_inode[1]['text']} {top_inode[0]}" if top_inode else "No data")])
+        cpu = r["values"].get("CPU busy percent")
+        hosts.append((r["label"], r["host"], r["anchor"]))
+        swap_value = 100.0 * used["value"] / total["value"] if state == "used" else None
+        for x, (v, t) in enumerate((
+                (cpu["value"] if cpu else None, cpu["text"] if cpu else "No data"),
+                (mem["value"] if mem else None, mem["text"] if mem else "No data"),
+                (swap_value, swap),
+                (top[1]["value"] if top else None, f"{top[1]['text']} {top[0]}" if top else "No data"),
+                (top_inode[1]["value"] if top_inode else None,
+                 f"{top_inode[1]['text']} {top_inode[0]}" if top_inode else "No data"))):
+            cells.append((x, y, v, t, None))
         if top and mem:
             scatter.append([link(r["label"], r["anchor"]), num(mem["text"]), num(top[1]["text"]), code(top[0])])
+            points.append({"name": r["label"], "host": r["host"], "goto": r["anchor"], "x": mem["value"],
+                           "y": top[1]["value"], "xtext": mem["text"], "ytext": f"{top[1]['text']} {top[0]}"})
     figs = [figure("How loaded is each host?", "Recorded utilisation per host. Highest disk and inode values are the "
                    "fullest mount on the host. A single CPU reading is not assessed.",
                    head("Host", "CPU busy", "Memory", "Swap", "Highest disk", "Highest inode", nums=(1, 2, 3, 4, 5)),
-                   util)]
+                   util, chart=charts.heatmap("How loaded is each host?", ["CPU busy", "Memory", "Swap",
+                                                                           "Highest disk", "Highest inode"],
+                                              hosts, cells, [h for _, h, _ in hosts]))]
     if scatter:
+        levels = {"memory": _levels_of(rows, lambda r: [r["values"].get("Memory used percent")]),
+                  "disk": _levels_of(rows, lambda r: [r["values"][k] for k in matching(r, "Disk percent ")])}
         figs.append(figure("Which hosts stand out on memory and disk?", "Memory used against the fullest mount of "
-                           "each host.", head("Host", "Memory used", "Fullest disk", "Mount", nums=(1, 2)), scatter))
+                           "each host.", head("Host", "Memory used", "Fullest disk", "Mount", nums=(1, 2)), scatter,
+                           chart=charts.scatter("Which hosts stand out on memory and disk?", points,
+                                                {"name": "Memory used", "refs": _refs(levels["memory"]), "max": 100},
+                                                {"name": "Fullest disk", "refs": _refs(levels["disk"]), "max": 100})))
     return {"id": "resources", "figures": figs, "tiles": []}
 
 
@@ -873,11 +910,12 @@ def security_extra(model):
     rows = [(c, r) for c, r in all_rows(model, {"porty-audyt.yml"}) if measured(r) and value(r, "Listeners")]
     if not rows:
         return None
-    out, bars = [], []
+    out, bars, per_host = [], [], []
     kinds = [("any", "c0"), ("address", "c1"), ("loopback", "c2"), ("unknown", "c3")]
     for _, r in rows:
         found = [exposure(listener(e)[1]) for e in value(r, "Listeners")]
         counts = {k: found.count(k) for k, _ in kinds}
+        per_host.append([counts[k] for k, _ in kinds])
         out.append([link(r["label"], r["anchor"])] + [num(counts[k]) for k, _ in kinds] + [num(len(found))])
         bars.append((r["label"], r["anchor"], [(cls, counts[k]) for k, cls in kinds]))
     shown = [(k, cls) for k, cls in kinds if k != "unknown" or any(row[4]["v"] != "0" for row in out)]
@@ -887,7 +925,10 @@ def security_extra(model):
         "Where do the hosts listen?", "Listening sockets by bind address: every interface, one specific address, "
         "or loopback only. Each socket is counted once. The rules do not judge which ports are expected.",
         head("Host", *[EXPOSURE[k] for k, _ in shown], "Total", nums=tuple(range(1, len(shown) + 2))), out,
-        visual=stacked_visual(bars, [(cls, EXPOSURE[k]) for k, cls in shown]))]}
+        visual=stacked_visual(bars, [(cls, EXPOSURE[k]) for k, cls in shown]),
+        chart=charts.stacked_rows("Where do the hosts listen?", [
+            (r["label"], r["host"], r["anchor"], [c for kind, c in zip(kinds, counts_) if kind in shown])
+            for (_, r), counts_ in zip(rows, per_host)], [(EXPOSURE[k], cls) for k, cls in shown], what="sockets"))]}
 
 
 def updates_extra(model):
@@ -904,17 +945,28 @@ def updates_extra(model):
                    head("Host", "Ubuntu security", "Other", "All candidates", nums=(1, 2, 3)), split,
                    visual=stacked_visual([(r["label"], r["anchor"], [("c0", a(r)["ubuntu_security"]),
                                                                       ("c2", a(r)["kandydaci"] - a(r)["ubuntu_security"])])
-                                          for r in rows], [("c0", "Ubuntu security"), ("c2", "Other candidates")])),
+                                          for r in rows], [("c0", "Ubuntu security"), ("c2", "Other candidates")]),
+                   chart=charts.stacked_rows("How many updates wait on each host?", [
+                       (r["label"], r["host"], r["anchor"], [a(r)["ubuntu_security"],
+                                                             a(r)["kandydaci"] - a(r)["ubuntu_security"]])
+                       for r in rows], [("Ubuntu security", "c0"), ("Other candidates", "c2")], what="packages")),
             figure("Does the simulated upgrade cover every candidate?", "Candidates against packages the APT "
                    "simulation would upgrade. A gap means packages the simulation keeps back.",
-                   head("Host", "Candidates", "Simulated upgrade", "Not upgraded", nums=(1, 2, 3)), sim)]
+                   head("Host", "Candidates", "Simulated upgrade", "Not upgraded", nums=(1, 2, 3)), sim,
+                   chart=charts.pairs("Does the simulated upgrade cover every candidate?",
+                                      [(r["label"], r["host"], r["anchor"], a(r)["kandydaci"],
+                                        a(r)["symulacja_upgrade"]) for r in rows],
+                                      ("Candidates", "Simulated upgrade"), "count"))]
     held = [r for r in rows if a(r)["held_candidates"] is not None]
     if held:
         figs.append(figure("Are any candidates held?", "Held candidates per host. Holds are reported, never removed "
                            "automatically.", head("Host", "Held candidates", nums=(1,)),
                            [[link(r["label"], r["anchor"]), num(a(r)["held_candidates"])] for r in held],
                            visual=stacked_visual([(r["label"], r["anchor"], [("c3", a(r)["held_candidates"])])
-                                                  for r in held], [("c3", "Held candidates")])))
+                                                  for r in held], [("c3", "Held candidates")]),
+                           chart=charts.ranking("Are any candidates held?",
+                                                [(r["label"], r["host"], r["anchor"], a(r)["held_candidates"])
+                                                 for r in held], "count")))
     reboot = [r["label"] for r in rows if a(r)["restart"]]
     tiles = [{"label": "Reboot required", "text": f"{len(reboot)} of {len(rows)}",
               "sub": ", ".join(reboot) if reboot else "No host"},
@@ -939,7 +991,7 @@ def maintenance_extra(model):
     figs = []
     deltas = [r for r in rows if r["records"].get("package_delta")]
     if len({r["host"] for r in deltas}) >= 2:
-        out, bars = [], []
+        out, bars, chart_rows = [], [], []
         for r in deltas:
             d = r["records"]["package_delta"]
             planned = {p.get("name"): p.get("new") for p in d["planned"] or []}
@@ -951,11 +1003,15 @@ def maintenance_extra(model):
                             "flag" if d["planned"] is not None and changed - ok else ""), num(changed)])
             if d["planned"] is not None:
                 bars.append((r["label"], r["anchor"], [("ok", ok), ("err", changed - ok)]))
+                chart_rows.append((r["label"], r["host"], r["anchor"], [ok, changed - ok]))
         figs.append(figure("Did package changes match the plan?", "Packages changed per host, compared with the plan "
                            "recorded before the change.", head("Host", "As planned", "Not in plan", "Changed",
                                                                 nums=(1, 2, 3)), out,
                            visual=stacked_visual(bars, [("ok", "As planned"), ("err", "Not in plan")]) if bars
-                           else None))
+                           else None,
+                           chart=charts.stacked_rows("Did package changes match the plan?", chart_rows,
+                                                     [("As planned", "ok"), ("Not in plan", "err")], what="packages")
+                           if chart_rows else None))
     mts = [r for r in rows if r["records"].get("maintenance")]
     units = [r for r in mts if isinstance(r["records"]["maintenance"]["failed_before"], list)
              and isinstance(r["records"]["maintenance"]["failed_after"], list)]
@@ -964,7 +1020,11 @@ def maintenance_extra(model):
                            head("Host", "Before", "After", "Units after", nums=(1, 2)),
                            [[link(r["label"], r["anchor"]), num(len(r["records"]["maintenance"]["failed_before"])),
                              num(len(r["records"]["maintenance"]["failed_after"])),
-                             text(", ".join(r["records"]["maintenance"]["failed_after"]) or "None")] for r in units]))
+                             text(", ".join(r["records"]["maintenance"]["failed_after"]) or "None")] for r in units],
+                           chart=charts.pairs("Did failed units change?", [
+                               (r["label"], r["host"], r["anchor"], len(r["records"]["maintenance"]["failed_before"]),
+                                len(r["records"]["maintenance"]["failed_after"])) for r in units],
+                               ("Before", "After"), "count")))
     tiles = []
     if mts:
         tiles.append({"label": "Reboot required",
@@ -992,17 +1052,21 @@ def backup_extra(model):
     if not rows:
         return None
     cols = ("SHA256 verification", "Archive structure", "Restore test")
-    out = []
-    for r in rows:
+    out, grid = [], []
+    for y, r in enumerate(rows):
         cells = [link(r["label"], r["anchor"])]
-        for k in cols:
+        for x, k in enumerate(cols):
             v = value(r, k)
             cells.append(tag("OK", v) if v in BACKUP_GOOD else tag("ERROR", v) if v in BACKUP_BAD
                          else tag("NA", v or "Not recorded"))
+            grid.append((x, y, None, str(v) if v else "Not recorded",
+                         "ok" if v in BACKUP_GOOD else "err" if v in BACKUP_BAD else "na"))
         out.append(cells)
     return {"id": "backup", "tiles": [], "figures": [figure(
         "Did each archive pass verification?", "Recorded result of each verification step. A checksum and structure "
-        "check do not prove that a restore works.", head("Host", *cols), out)]}
+        "check do not prove that a restore works.", head("Host", *cols), out,
+        chart=charts.heatmap("Did each archive pass verification?", list(cols),
+                             [(r["label"], r["host"], r["anchor"]) for r in rows], grid, [r["host"] for r in rows]))]}
 
 
 EXTRAS = (resources_extra, security_extra, updates_extra, maintenance_extra, backup_extra)
@@ -1122,7 +1186,7 @@ def bar_list(fig):
                 for b in fig["bins"]]
         bands = []
     else:
-        rows = fig["rows"]
+        rows = fig["rows"][:fig.get("shown") or len(fig["rows"])]  # the cap note names what is left to the table
         bands = [x for b in fig.get("bands") or [] for x in (b if isinstance(b, list) else [b])]
     if not rows:
         return None
@@ -1224,8 +1288,10 @@ def prepare(model):
     for g in groups:
         for fig in g["figures"]:
             fig["visual"] = visual(fig)
+            fig["chart"] = charts.safe(charts.from_figure(fig))
     if model["execution"]["timeline"]:
         model["execution"]["timeline"]["visual"] = visual(model["execution"]["timeline"])
+        model["execution"]["timeline"]["chart"] = charts.safe(charts.from_figure(model["execution"]["timeline"]))
     skipped, first = [], set()
     for group in model["coverage"]["skipped"]:
         by_check = {}
@@ -1246,7 +1312,12 @@ def prepare(model):
         if not matrix_groups or matrix_groups[-1][0] != view.CATEGORY.get(row["category"], row["category"]):
             matrix_groups.append((view.CATEGORY.get(row["category"], row["category"]), []))
         matrix_groups[-1][1].append(row)
+    in_charts = {h for g in groups for f in g["figures"] + g["extra"] if f.get("chart")
+                 for h in charts.hosts_of(f["chart"])}
+    in_findings = {i["host"] for g in model["findings"]["groups"] for i in g["items"] if i.get("host")}
     return {
+        "chart_hosts": [h for h in model["hosts"] if h in in_charts] + sorted(in_charts - set(model["hosts"])),
+        "finding_hosts": [h for h in model["hosts"] if h in in_findings] + sorted(in_findings - set(model["hosts"])),
         "parts": checks, "summary": groups, "matrix_groups": matrix_groups, "skipped": skipped,
         "skipped_total": sum(g["count"] for g in skipped),
         "summary_count": sum(g["count"] for g in groups),

@@ -21,6 +21,7 @@ Rules kept everywhere:
 """
 from collections import Counter
 import datetime as dt
+import json
 import math
 import re
 
@@ -827,6 +828,27 @@ RANK_ORDER = {"lower_is_worse": "lowest", "outside_range": "furthest outside the
 
 # ------------------------------------------------------------ statistics
 
+def _above_terms(assessed):
+    """How an "above" count reads: its direction, the warning level when all values share it, and its subject.
+
+    The stat key stays "above" (a registry contract); what it counts follows each stored policy:
+    at or above the warning level, at or below it, or outside the warning range.
+    """
+    directions = {r["policy"].get("direction") for r in assessed}
+    direction = directions.pop() if len(directions) == 1 else None
+    warnings = {(json.dumps(r["policy"].get("warning")), (r.get("recorded") or [None, r.get("unit")])[1])
+                for r in assessed}
+    warning = None
+    if len(warnings) == 1 and direction:
+        bound, unit = next(iter(warnings))
+        bound = json.loads(bound)
+        if bound is not None:
+            warning = (" to ".join(fmt.value(unit, b) for b in bound) if direction == "outside_range"
+                       else fmt.value(unit, bound))
+    one_per_host = len({r["host"] for r in assessed}) == len(assessed)
+    return {"direction": direction, "warning": warning, "subject": "hosts" if one_per_host else "values"}
+
+
 def statistic(m, file, field_key, stat, records, unit=None):
     """One statistic over recorded values. Missing values are listed, never counted as zero.
 
@@ -852,7 +874,7 @@ def statistic(m, file, field_key, stat, records, unit=None):
         unassessed = [r for r in present if r not in assessed]
         result = len(flagged) if assessed else None
         extra = {"flagged": len(flagged), "assessed": len(assessed), "unassessed": len(unassessed),
-                 "missing_count": len(missing)}
+                 "missing_count": len(missing), **_above_terms(assessed)}
         text = f"{len(flagged)} of {len(assessed)}" if assessed else "Not assessed"
         if assessed and unassessed:
             text += f", {len(unassessed)} not assessed"
@@ -939,6 +961,7 @@ def _histogram(unit, rows):
         items = [r for r in rows if min(count - 1, math.floor((r["value"] - start) / width)) == i]
         if items:
             bins.append({"from": a, "to": a + width, "count": len(items), "labels": [r["label"] for r in items],
+                         "hosts": [r["host"] for r in items],
                          "text": f"{fmt.number(a)}–{fmt.number(a + width)}" + ("%" if unit == "percent" else "")})
     return bins
 
@@ -1107,23 +1130,34 @@ def _state_series(cats, counts):
     return keys, series, [sum(counts[x].values()) for x in cats]
 
 
+def _by_host(findings):
+    """Findings per host, so a host filter can recount a slice; findings with no host are under ""."""
+    return dict(Counter(f.get("host") or "" for f in findings))
+
+
 def findings_figures(m):
     if not m["assessed"] or not m["findings"]:
         return []
     fs = m["findings"]
     figs = []
     if len(fs) >= 3:
-        items = [{"level": level, "name": LEVEL_LABEL[level], "value": sum(f["severity"] == level for f in fs)}
+        items = [{"level": level, "name": LEVEL_LABEL[level], "value": sum(f["severity"] == level for f in fs),
+                  "hosts": _by_host(f for f in fs if f["severity"] == level)}
                  for level in LEVELS]
         items = [i for i in items if i["value"]]
         figs.append({"title": "How severe are the findings?", "type": "donut", "items": items,
                      "table": {"head": ["Severity", "Findings"], "rows": [[i["name"], i["value"]] for i in items]}})
     areas = {check_category(f["check"]) if f.get("check") else "" for f in fs}
     if len(fs) >= 3 and len(areas) >= 2:
-        by = Counter(CATEGORY[check_category(f["check"])] if f.get("check") else "Whole run or report" for f in fs)
-        items = [{"name": n, "value": v} for n, v in sorted(by.items(), key=lambda x: -x[1])]
-        if len(items) > 5:
-            items = items[:4] + [{"name": "Other areas", "value": sum(i["value"] for i in items[4:])}]
+        area = lambda f: CATEGORY[check_category(f["check"])] if f.get("check") else "Whole run or report"  # noqa: E731
+        by = Counter(area(f) for f in fs)
+        names = [n for n, _ in sorted(by.items(), key=lambda x: -x[1])]
+        if len(names) > 5:
+            names = names[:4] + ["Other areas"]
+        group = lambda f: area(f) if area(f) in names else "Other areas"  # noqa: E731
+        # Areas exclude each other: every finding has one check, so each is counted in exactly one slice.
+        items = [{"name": n, "value": sum(1 for f in fs if group(f) == n),
+                  "hosts": _by_host(f for f in fs if group(f) == n)} for n in names]
         figs.append({"title": "Which areas do the findings come from?", "type": "pie", "items": items,
                      "table": {"head": ["Area", "Findings"], "rows": [[i["name"], i["value"]] for i in items]}})
     finding_hosts = {f["host"] for f in fs if f.get("host")}
@@ -1171,9 +1205,12 @@ def results_figures(m):
                     per[f][s["key"] if m["assessed"] else "NOT_ASSESSED"] += 1
         shown = [f for f in files if per[f]]
         keys, series, totals = _state_series(shown, per)
+        # One state per planned pair: (check, host, state) lets a host filter recount without adding categories up.
+        pairs = [[i, h, s["key"] if m["assessed"] else "NOT_ASSESSED"] for i, f in enumerate(shown) for h in m["hosts"]
+                 for s in [pair_state(m, f, h)] if s and s["key"] != "SKIPPED"]
         figs.append({"title": "What did each check return?", "type": "stacked",
                      "categories": [check_name(f) for f in shown], "anchors": [check_anchor(f) for f in shown],
-                     "series": series, "totals": totals,
+                     "series": series, "totals": totals, "pairs": pairs,
                      "table": {"head": ["Check"] + [label for _, label in keys] + ["Hosts"],
                                "rows": [[check_name(f)] + [per[f][k] for k, _ in keys] + [t]
                                         for f, t in zip(shown, totals)]}})
@@ -1211,6 +1248,7 @@ def before_after_figures(m, ba):
 
     rows = [{"name": f"{p['name']}, {p['host']}", "before": word(p["before"], p["records"]["Before"]),
              "after": word(p["after"], p["records"]["After"]), "note": p["note"], "goto": p["anchor"],
+             "host": p["host"],
              # Only states on the ordinal scale are drawn; Not applicable and Ambiguous are listed, not placed.
              "plotted": [x in RANK for x in (p["before"], p["after"])] if not p["ambiguous"] else [False, False]}
             for p in ba["pairs"]]
@@ -1229,7 +1267,7 @@ def before_after_figures(m, ba):
                 continue
             base = family(v["unit"])
             by_family.setdefault(base, []).append({
-                "name": f"{v['label']}, {p['name']}, {p['host']}", "key": v["key"], "unit": base,
+                "name": f"{v['label']}, {p['name']}, {p['host']}", "host": p["host"], "key": v["key"], "unit": base,
                 "recorded_unit": v["unit"], "before": to_family(v["unit"], v["before"]),
                 "after": to_family(v["unit"], v["after"]), "goto": p["anchor"], "text": v["text"]})
     dimensions = Counter(registry.UNITS[base].dimension for base in by_family)
