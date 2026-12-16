@@ -1093,10 +1093,15 @@ Operator reference: `docs/REPORTING-V2.md`, RF-09.
   - plain text: a line `View full report: <url>` after `Target`;
   - HTML: one link paragraph in the same place.
   Without a link, both functions produce exactly what they did before.
-- **Published means the file exists.**
-  `sakura_report_publish.is_published` checks that `<report_id>.json` is in
-  the configured, safe publication directory. It never raises. Publication
-  links the final name only after a complete, synced write.
+- **Published means a sound publication of this report.**
+  `sakura_report_publish.is_published` reuses publication's own checks:
+  - `_open_directory` for the directory;
+  - `_read_existing`, the read `write()` uses, now also checking the group;
+  - `verify`, the viewer's file check, moved from `sakura_reports_web/store.py`
+    into the publication module so both sides share one implementation;
+  - a comparison with `project(report)`: identical bytes, or the same
+    identity for a report published by earlier projection rules.
+  It never raises. (Review of PR #57: file existence alone was not enough.)
 - **Never blocks mail.** `report_url` catches everything and returns
   `None`. A refused configuration logs only its reason code.
 - **Retries.** SMTP retries and Resend rebuild the message from the stored
@@ -1112,6 +1117,7 @@ Tests:
 |---|---|
 | Before and after | `tests/test_report_link.py`. For all 39 reference reports, with the integration off, subject, text and HTML match fingerprints of the code before stage 10 (`tests/data/email-before-stage-10.json`, from `main` at 404e9ef). With it on, removing the one link line and the one link paragraph gives the same fingerprints. |
 | No link | Publication off, report not published, missing or unsafe directory, 22 invalid base URLs, and unusable files (group-readable, not JSON, unknown key, later version, symlink). An exception while working out the link also gives no link. Each case still sends the message unchanged. |
+| Publication check | Corrupted files: empty, truncated, not UTF-8, not JSON, NaN, duplicate key, unknown key, other version, other ID inside, withheld record missing or lowered. Wrong mode, group, symlink, hard link, directory, size, unsafe or linked directory. Conflicts: another report under this ID, other status, title, finish time, run count or exit code. Accepted: a report published by earlier rules, any delivery status, legacy and partial reports. Concurrency: 8 writers and 3 checkers at once (exactly one `published`, never back to unpublished), and a writer's link window waited for. |
 | Flow | `save_report` links only after publication. When publication fails, the message goes out without the link. Its retry publishes, sends nothing and keeps the ID. An automatic SMTP retry and Resend carry the link and create no report. Historical cases: a legacy report by file name, a non-ID file name, and a report published before the link was switched on. Partial and failed reports get the link too. |
 | Viewer | `tests_web/test_email_link.py`. Without a session, a link leads only to sign-in, also for an unknown ID. Local and Keycloak sign-in return to the report for current, historical, failed and partial reports. An edited link cannot add a destination or a credential. |
 | Real Keycloak | `test_keycloak_live.py` follows the e-mail link through Keycloak 25.0.6 and back to the report. |

@@ -152,7 +152,7 @@ def report_url(store, report, path=None):
         report_id = report_id_of(report, path)
         if report_id is None:
             return None  # no ID and no ID-shaped file name: there is no page to link to
-        if not publish.is_published(store, report_id):
+        if not publish.is_published(store, report, report_id):
             LOG.info("Report link left out of e-mail: %s is not published", report_id)
             return None
         return origin + "/reports/" + report_id

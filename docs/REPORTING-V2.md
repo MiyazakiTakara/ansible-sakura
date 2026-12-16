@@ -388,8 +388,23 @@ message is built:
 - the file above is valid;
 - publication (RF-07) is configured, and its directory passes its own
   checks;
-- `<report_id>.json` is in the publication directory. Publication creates
-  that name only after the whole projection is written and synced.
+- `<report_id>.json` in that directory is a sound publication of this very
+  report (`sakura_report_publish.is_published`):
+  - it is read the way publication reads an existing file: a regular file,
+    not a link, one link (a concurrent writer's short second link is waited
+    for), owned by the controller user, mode 0640, within the size limit;
+  - its group is the directory's group, the group the viewer reads with;
+  - `verify` accepts it. This is the same check the viewer makes before it
+    serves a file: UTF-8 JSON without duplicate keys or NaN, format version,
+    ID, withheld record and an exact re-projection;
+  - it matches the source report. Either it is byte for byte what
+    publication would write now, or, for a report published by an earlier
+    version of the projection rules, it has the same identity: ID, title,
+    status, target, times, profile ID and, for every run, its ID, task,
+    playbook, exit code and times. Anything else is a conflict.
+
+  The delivery status is never part of a publication, so the changing e-mail
+  status does not affect the check.
 
 The report ID is the report's own `report_id`. For a report saved before IDs
 were stored in reports, it is the history file name, which is also how

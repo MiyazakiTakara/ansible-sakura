@@ -291,6 +291,201 @@ class NoLinkTests(Controller):
         self.assertUnchanged(REPORTS[8].stem, parts)
 
 
+class PublicationCheckTests(Controller):
+    """is_published accepts only a sound publication of this very report (review of PR #57)."""
+
+    SOURCE = REPORTS[9]
+
+    def setUp(self):
+        super().setUp()
+        self.publication()
+        self.integration()
+        self.path, self.report = self.stored(self.SOURCE)
+        self.report_id = self.report["report_id"]
+        self.file = self.published / (self.report_id + ".json")
+        self.assertEqual(publish.publish_file(self.SOURCE, self.published), "published")
+        self.good = self.file.read_bytes()
+
+    def replace(self, data, mode=publish.FILE_MODE):
+        """Put ``data`` where the publication was, as the controller account (owner and group unchanged)."""
+        self.file.unlink(missing_ok=True)
+        handle = os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        os.chmod(self.file, mode)
+
+    def assertNoLink(self, reason):
+        self.assertFalse(publish.is_published(self.store, self.report, self.report_id), reason)
+        status = self.store.deliver(self.path, self.report, MAIL)
+        self.assertEqual(status, "Wysłano", reason)  # the message always goes out
+        self.assertUnchanged(self.SOURCE.stem, self.parts(self.sent[-1]))
+
+    def assertLink(self):
+        self.assertTrue(publish.is_published(self.store, self.report, self.report_id))
+        self.store.deliver(self.path, self.report, MAIL)
+        self.assertIn("View full report: " + ORIGIN + "/reports/" + self.report_id, self.parts(self.sent[-1])["text"])
+
+    def test_the_sound_publication(self):
+        self.assertLink()
+
+    def test_corrupted_files(self):
+        value = json.loads(self.good)
+        cases = {
+            "empty": b"",
+            "truncated": self.good[: len(self.good) // 2],
+            "not UTF-8": b"\xff" + self.good,
+            "not JSON": b"<html>report</html>\n",
+            "NaN": self.good.replace(b'"schema_version":', b'"x":NaN,"schema_version":', 1),
+            "duplicate key": self.good.replace(b'"status":', b'"status":"OK","status":', 1),
+            "unknown key": json.dumps({**value, "delivery": {"status": "Wysłano"}}).encode(),
+            "other format version": json.dumps({**value, "publication_version": 2}).encode(),
+            "other report ID inside": json.dumps({**value, "report_id": REPORTS[3].stem}).encode(),
+            "withheld record missing": json.dumps({k: v for k, v in value.items() if k != "withheld"}).encode(),
+            "withheld counts lowered": json.dumps({**value, "withheld": dict.fromkeys(publish.WITHHELD_KEYS, 0)}).encode()
+            if any(value["withheld"].values()) else b"[]",
+            "a list": b"[]\n",
+        }
+        for name, data in cases.items():
+            with self.subTest(case=name):
+                self.replace(data)
+                self.assertNoLink(name)
+        self.replace(self.good)
+        self.assertLink()
+
+    def test_wrong_permissions_owner_group_and_links(self):
+        for mode in (0o644, 0o600, 0o660, 0o440, 0o2640):
+            with self.subTest(mode=oct(mode)):
+                self.replace(self.good, mode)
+                self.assertNoLink(oct(mode))
+        self.replace(self.good)
+        others = [g for g in os.getgroups() if g != os.stat(self.published).st_gid]
+        if others:  # the viewer reads with the directory's group; a file in another group is not served
+            os.chown(self.file, -1, others[0])
+            self.assertNoLink("group")
+            os.chown(self.file, -1, os.stat(self.published).st_gid)
+        elsewhere = self.tmp / "copy.json"
+        elsewhere.write_bytes(self.good)
+        os.chmod(elsewhere, publish.FILE_MODE)
+        self.file.unlink()
+        self.file.symlink_to(elsewhere)
+        self.assertNoLink("symlink")
+        self.file.unlink()
+        os.link(elsewhere, self.file)  # a second name that never goes away
+        self.assertNoLink("hard link")
+        self.file.unlink()
+        self.file.mkdir()
+        self.assertNoLink("directory")
+        self.file.rmdir()
+        self.replace(self.good)
+        with patch.object(publish, "MAX_OUTPUT_BYTES", len(self.good) - 1):
+            self.assertNoLink("size")
+        self.assertLink()
+
+    def test_unsafe_directory(self):
+        for mode in (0o770, 0o755, 0o751):
+            with self.subTest(mode=oct(mode)):
+                os.chmod(self.published, mode)
+                self.assertNoLink(oct(mode))
+        os.chmod(self.published, 0o750)
+        moved = self.tmp / "moved"
+        self.published.rename(moved)
+        self.published.symlink_to(moved)
+        self.assertNoLink("directory reached through a link")
+        self.published.unlink()
+        moved.rename(self.published)
+        self.assertLink()
+
+    def test_a_conflict_is_not_a_publication(self):
+        other = json.loads(REPORTS[3].read_text())
+        cases = {
+            "another report under this ID": {**other, "report_id": self.report_id},
+            "another status": {**self.report, "status": "OK" if self.report["status"] != "OK" else "BŁĄD"},
+            "another title": {**self.report, "title": "Something else"},
+            "another finish time": {**self.report, "finished": other["finished"]},
+            "a run fewer": {**self.report, "runs": self.report["runs"][:-1]},
+            "another exit code": {**self.report, "runs": [{**self.report["runs"][0], "rc": 99},
+                                                          *self.report["runs"][1:]]},
+        }
+        for name, source in cases.items():
+            with self.subTest(case=name):
+                data = publish.encode(publish.project(source, self.report_id))
+                publish.verify(self.report_id, data)  # a sound publication in itself
+                self.replace(data)
+                self.assertNoLink(name)
+
+    def test_a_report_published_by_earlier_rules_keeps_its_link(self):
+        # Same report, same identity, but its measurements projected differently, as by an
+        # earlier version of the projection rules: still this report's page.
+        runs = [{**run, "events": run["events"][:-1]} if run["events"] else run for run in self.report["runs"]]
+        older = publish.encode(publish.project({**self.report, "runs": runs}, self.report_id))
+        self.assertNotEqual(older, self.good)
+        self.replace(older)
+        self.assertLink()
+
+    def test_the_delivery_status_is_not_part_of_the_check(self):
+        for delivery in ({"status": "Nie wysłano"}, {"status": "Wysłano", "at": "2026-12-16T10:00:00+00:00"},
+                         {"status": "Błąd: SMTP", "retryable": True, "attempts": 2}):
+            with self.subTest(delivery=delivery["status"]):
+                self.report = {**self.report, "delivery": delivery}
+                self.assertLink()
+
+    def test_historical_and_partial_reports(self):
+        legacy = FIXTURES / "reports" / "20261102T053210-a95d3fc31a98.json"
+        report = json.loads(legacy.read_text())
+        publish.publish_file(legacy, self.published)
+        self.assertTrue(publish.is_published(self.store, report, legacy.stem))
+        self.assertFalse(publish.is_published(self.store, report, self.report_id))  # another report's file
+        partial = [p for p in REPORTS if json.loads(p.read_text()).get("status") == "BŁĄD" and p != legacy]
+        for path in partial[:3]:
+            with self.subTest(report=path.stem):
+                publish.publish_file(path, self.published)
+                self.assertTrue(publish.is_published(self.store, json.loads(path.read_text()), path.stem))
+
+    def test_concurrent_publication(self):
+        import threading
+        self.file.unlink()
+        seen, errors, stop = [], [], threading.Event()
+
+        def check():
+            while not stop.is_set():
+                try:
+                    seen.append(publish.is_published(self.store, self.report, self.report_id))
+                except BaseException as exc:  # noqa: BLE001 - must never raise
+                    errors.append(exc)
+
+        def writer(results):
+            results.append(publish.publish(self.report, self.published, self.report_id))
+
+        readers = [threading.Thread(target=check) for _ in range(3)]
+        for t in readers:
+            t.start()
+        results = []
+        writers = [threading.Thread(target=writer, args=(results,)) for _ in range(8)]
+        for t in writers:
+            t.start()
+        for t in writers:
+            t.join()
+        stop.set()
+        for t in readers:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(results), ["published"] + ["unchanged"] * 7)
+        first = seen.index(True) if True in seen else len(seen)
+        self.assertNotIn(False, seen[first:])  # once published, it stays published
+        self.assertLink()
+
+    def test_the_link_window_of_a_concurrent_writer_is_waited_for(self):
+        import threading
+        temp = self.published / ("." + self.report_id + ".0123456789abcdef.tmp")
+        os.link(self.file, temp)  # the writer between link() and unlink()
+        timer = threading.Timer(0.2, temp.unlink)
+        timer.start()
+        try:
+            self.assertTrue(publish.is_published(self.store, self.report, self.report_id))
+        finally:
+            timer.join()
+
+
 class ControllerFlowTests(Controller):
     """save_report, publication retry, SMTP retry and resend through the controller."""
 
