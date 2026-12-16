@@ -7,10 +7,13 @@ from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 from pathlib import Path
+import random
 import re
 import sqlite3
+import stat as stat_module
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -605,6 +608,70 @@ class FailClosedTests(Viewer):
         client = self.signed_in()
         with mock.patch.object(self.manager, "resume", side_effect=RuntimeError("bug")):
             self.assertEqual(client.get("/reports/" + GOOD).status_code, 303)
+
+
+# CI runs the storage churn for longer (SAKURA_STORAGE_CHURN_SECONDS): before the fix about one open in
+# 6,000 was refused here, with -wal or -shm caught by lstat while SQLite deleted it.
+CHURN_SECONDS = float(os.environ.get("SAKURA_STORAGE_CHURN_SECONDS", "3"))
+
+
+class AuxiliaryFileRaceTests(Viewer):
+    """SQLite deletes -wal and -shm when the last connection closes; a check in that moment sees no link."""
+
+    def stat_with(self, suffix, nlink, again=None):
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            info = real(path, *args, **kwargs)
+            if str(path).endswith(acc.DB_NAME + suffix):
+                calls.append(path)
+                links = nlink if len(calls) == 1 or again is None else again
+                fields = list(info)
+                fields[stat_module.ST_NLINK] = links
+                return os.stat_result(fields)
+            return info
+        calls = []
+        return mock.patch.object(acc.os, "lstat", side_effect=lstat), calls
+
+    def test_a_file_being_deleted_counts_as_absent(self):
+        with acc.AccountStore.open(self.data):  # -wal and -shm exist while a connection is open
+            for suffix in ("-wal", "-shm"):
+                for again in (0, None):
+                    with self.subTest(suffix=suffix, again=again):
+                        patch, calls = self.stat_with(suffix, 0, again)
+                        with patch:
+                            acc.check_files(self.data)
+                        self.assertEqual(len(calls), 2)
+
+    def test_a_link_count_other_than_one_is_still_refused(self):
+        with acc.AccountStore.open(self.data):
+            for suffix, nlink, again in (("-shm", 2, None), ("-wal", 0, 2), ("", 0, None), ("", 2, None)):
+                with self.subTest(suffix=suffix, nlink=nlink, again=again):
+                    patch, _ = self.stat_with(suffix, nlink, again)
+                    with patch, self.assertRaises(acc.UnsafeStorage):
+                        acc.check_files(self.data)
+
+    def test_sessions_survive_connections_closing_and_opening(self):
+        """The real race: short pauses let the last connection close, so SQLite deletes -wal and -shm."""
+        stop = time.monotonic() + CHURN_SECONDS
+        refused, calls = [], [0]
+
+        def work():
+            while time.monotonic() < stop:
+                time.sleep(random.random() * 0.002)
+                try:
+                    self.manager.resume("A" * 43, "client")
+                    calls[0] += 1
+                except ses.Unavailable as error:
+                    refused.append(str(error))
+
+        threads = [threading.Thread(target=work) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertGreater(calls[0], 0)
+        self.assertEqual(refused, [], f"{len(refused)} of {calls[0] + len(refused)} opens refused")
 
 
 class UnavailableDiagnosticsTests(Viewer):

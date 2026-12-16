@@ -392,8 +392,14 @@ def check_files(path):
         name = os.path.join(path, DB_NAME + suffix)
         try:
             info = os.lstat(name)
+            if info.st_nlink == 0 and suffix:
+                # SQLite deletes -wal and -shm when the last connection closes. lstat can catch the
+                # file in that moment, with no link left: look again, and an absent file is fine.
+                info = os.lstat(name)
         except FileNotFoundError:
             continue
+        if info.st_nlink == 0 and suffix:
+            continue  # removed again meanwhile: no name points to it any more
         if not _private(info, uid):
             raise UnsafeStorage(f"{DB_NAME + suffix} must be a regular file owned by this account, mode 0600, "
                                 "with one link")

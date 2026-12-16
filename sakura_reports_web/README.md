@@ -444,7 +444,10 @@ Implemented in `sessions.py` (storage, throttling, the sign-in log),
 
   The line never quotes a path, a statement, a token, an account name or
   report data. A busy or damaged database is reported as such, never as an
-  unsupported schema version. Opening the database never changes the
+  unsupported schema version. SQLite deletes `-wal` and `-shm` when the last
+  connection closes; a file check that catches one in that moment (no link
+  left) looks again and treats it as absent, so it is not a refusal. A
+  hard-linked, foreign or wrongly moded file is still refused. Opening the database never changes the
   process umask; only creating the file does, under a lock.
 - **Schema version 2.** It adds `sessions`, `login_events`,
   `login_throttle` and `login_attempts`. A stage 4 database gains them in one transaction the
