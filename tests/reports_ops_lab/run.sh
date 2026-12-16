@@ -16,8 +16,7 @@ if ! { [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-h
     echo 'Only a disposable GitHub-hosted runner or lab container is supported.' >&2
     exit 1
 fi
-# A server's usual umask. With a group-writable umask install.sh's directories are group-writable
-# and the controller (rightly) refuses them, as it did on the CI runner.
+# A server's usual umask, whatever the caller's.
 umask 022
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 base=${1:-origin/main}
@@ -40,6 +39,12 @@ if [[ ! -x /opt/sakura-lab-ansible/bin/ansible ]]; then
 fi
 id "$ctl" >/dev/null 2>&1 || $sudo useradd --create-home --shell /bin/bash "$ctl"
 $sudo chmod 750 "/home/$ctl"
+# GitHub runners give /home a default ACL that makes new directories group-writable whatever the
+# umask; the controller (rightly) refuses such a working directory. A server has no such ACL.
+if command -v getfacl >/dev/null && $sudo getfacl -cp "/home/$ctl" | grep -q '^default:'; then
+    echo "Removing the inherited default ACL of /home/$ctl:"; $sudo getfacl -cp "/home/$ctl" | grep '^default:'
+    $sudo setfacl -bk "/home/$ctl"
+fi
 # The repository as the controller would have it: a clone of a local 'origin' at BASE.
 rgit() { git -c safe.directory="$repo" -C "$repo" "$@"; }
 head=$(rgit rev-parse HEAD)
@@ -58,11 +63,8 @@ as_ctl() { $sudo runuser -u "$ctl" -- /usr/bin/env -i HOME="/home/$ctl" LANG=C.U
 as_ctl git clone --quiet --branch main "/home/$ctl/origin.git" "/home/$ctl/ansible-sakura"
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.name "Sakura lab"
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.email "lab@example.invalid"
-$sudo stat -c 'before install: %A %n' "/home/$ctl/ansible-lab" 2>&1 || true
-as_ctl bash -c "cd /home/$ctl/ansible-sakura && bash -x install.sh /home/$ctl/ansible-lab" 2>&1 | grep -E 'umask|mkdir|chmod' || true
-# The controller refuses a working directory that is group- or world-writable: show what we have.
-$sudo stat -c '%A %U:%G %n' "/home/$ctl" "/home/$ctl/ansible-lab"
-echo "umask as $ctl: $(as_ctl sh -c umask)"
+as_ctl bash -c "cd /home/$ctl/ansible-sakura && bash install.sh /home/$ctl/ansible-lab" >/dev/null
+$sudo stat -c '%A %U:%G %n' "/home/$ctl/ansible-lab"
 echo "PASS: Sakura Ansible $(rgit rev-parse --short "$base_rev") installed for $ctl"
 $sudo bash -c 'umask 022 && exec "$@"' umask env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 python3 -s "$repo/tests/reports_ops_lab/exercise.py" \
     --controller "$ctl" --head "$head" --lab "$lab"
