@@ -96,7 +96,9 @@ def duration(seconds):
     sign = MINUS if seconds < 0 else ""
     remaining = abs(seconds)
     if remaining < 1:
-        return sign + number(remaining * 1000, 0) + NBSP + "ms"
+        # Three significant digits: 0.5 ms must not read as "0 ms".
+        ms = remaining * 1000
+        return sign + number(ms, _significant(ms)) + NBSP + "ms"
     parts = []
     for label, size in TIME_TABLE:
         if remaining >= size or (label == "s" and not parts):

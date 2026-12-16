@@ -36,6 +36,28 @@ jobs:
         run: |
           pip install ansible-core==2.20.1
           python -m unittest tests.test_reports_web_isolation -v
+  acceptance:
+    # Stage 9a: a typical new playbook (tests_web/acceptance) through Ansible and the callback, the
+    # producer contract, the assessment, publication, the view model and the pages. Nothing may be
+    # skipped here, and a change that adds a playbook must not touch routes, templates or scripts.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Own virtual environment from the hash-pinned lock, plus Ansible for the playbook run
+        run: |
+          sakura_reports_web/setup-venv.sh "$RUNNER_TEMP/sakura-web" --with-tests
+          "$RUNNER_TEMP/sakura-web/bin/pip" install --quiet ansible-core==2.20.1
+      - name: Registry-driven reporting acceptance test
+        env:
+          SAKURA_ACCEPTANCE_REQUIRED: '1'
+          SAKURA_GUARD_BASE: origin/main
+        run: PATH="$RUNNER_TEMP/sakura-web/bin:$PATH" python -m unittest -v tests_web.test_acceptance
   keycloak:
     # Stage 6 against a real, throw-away Keycloak 25.0.6 (container on 127.0.0.1, removed afterwards).
     runs-on: ubuntu-24.04
@@ -56,6 +78,7 @@ jobs:
     # no-JavaScript use, security headers, the approved prototype, all 39 reference
     # reports on the report page with every chart drawn, and 3000 reports in the list.
     # Firefox and WebKit for the report page and its charts; forced colours, zoom, touch and print.
+    # Stage 9a: the test-only playbook's charts, keyboard, links and axe-core (acceptance.test.mjs).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

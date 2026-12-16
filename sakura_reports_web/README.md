@@ -514,6 +514,32 @@ is deployed:
 5. A real printout or PDF from Chrome, Firefox and Safari.
 6. Safari on macOS (Playwright's WebKit is close, but not Safari).
 
+## Adding a playbook: the stage 9a acceptance test
+
+A typical new playbook needs a registry entry (fields, patterns and an
+optional `display` block), its threshold policies if any, the playbook file
+and fixtures. It needs nothing in this module: no route, template,
+stylesheet or script. `tests_web/test_acceptance.py` and
+`tests_web/browser/acceptance.test.mjs` prove it with the test-only playbook
+in `tests_web/acceptance/`.
+
+    # the Python half; with Ansible on PATH it also re-runs the playbook
+    PATH=<venv>/bin:$PATH <venv>/bin/python -m unittest -v tests_web.test_acceptance
+    # re-record the runs after a deliberate change to the playbook
+    <python with ansible-core> -m tests_web.acceptance.demo --record
+    # the preview with the playbook's two reports
+    <venv>/bin/python -m tests_web.preview --acceptance
+
+In CI the `acceptance` job installs `ansible-core`, sets
+`SAKURA_ACCEPTANCE_REQUIRED=1` (nothing may be skipped) and
+`SAKURA_GUARD_BASE=origin/main`. The guard reads what the change adds.
+Every added playbook must be registered, and no line added to `app.py`,
+`charts.py`, `templates/` or `static/` may name it (file name, stem or page
+anchor). Other front-end changes in the same change, and changes to
+existing playbooks, are allowed and only listed. The integration part runs
+the console's own path (`run_manual`, `Store.run_one`, `Store.save_report`)
+in a temporary working directory.
+
 ## Local accounts (stage 4)
 
 Accounts live in `<data_dir>/accounts.sqlite3` and are managed only with the

@@ -1,0 +1,41 @@
+---
+# Test-only playbook of the stage 9a acceptance test (issue #41). Never scheduled, never in playbooks/.
+#
+# It is written like the repository's read-only diagnostics: a Python step prints one
+# {"status", "metrics"} object and the task "Sakura operations result" hands it to the
+# sakura_report callback. Instead of measuring a service, it reports the values set for
+# each host in the test inventory (host variable sakura_demo), so the acceptance test
+# controls every case: values over a threshold, UNKNOWN and NA hosts, an unreachable host,
+# an unregistered metric, and unsafe values that the callback or the registry must refuse.
+- name: Demo metrics (acceptance test only)
+  hosts: demo
+  gather_facts: false
+  tasks:
+    - name: Collect demo metrics
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/env
+          - python3
+          - -c
+          - |
+            import json, sys
+            cfg = json.load(sys.stdin)
+            status = cfg.get("status", "OK")
+            metrics = {} if status in ("UNKNOWN", "NA") else dict(cfg.get("values") or {})
+            # Values JSON from the inventory cannot carry: a broken sensor reporting NaN.
+            for key in cfg.get("nan", []):
+                metrics[key] = float("nan")
+            if status == "OK":
+                heap = metrics.get("Heap used percent")
+                cache = metrics.get("Cache hit percent")
+                if isinstance(heap, (int, float)) and heap >= 80 or isinstance(cache, (int, float)) and cache <= 90:
+                    status = "WARNING"
+            print(json.dumps({"status": status, "metrics": metrics}))
+        stdin: "{{ sakura_demo | default({}) | to_json }}"
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"
