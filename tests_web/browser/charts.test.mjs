@@ -580,6 +580,7 @@ describe("interactive charts", () => {
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     assert.equal(await plot.evaluate((el) => getComputedStyle(el).outlineStyle), "solid");
+    await page.evaluate(() => { document.querySelector(".sections").style.position = "static"; });  // element shots stitch frames
     await page.locator("#summary").screenshot({ path: join(ARTIFACTS, "charts-forced-colours.png") });
     assert.deepEqual(problems, []);
     await context.close();
