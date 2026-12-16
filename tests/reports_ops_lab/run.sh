@@ -59,6 +59,9 @@ as_ctl git clone --quiet --branch main "/home/$ctl/origin.git" "/home/$ctl/ansib
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.name "Sakura lab"
 as_ctl git -C "/home/$ctl/ansible-sakura" config user.email "lab@example.invalid"
 as_ctl bash -c "cd /home/$ctl/ansible-sakura && bash install.sh /home/$ctl/ansible-lab" >/dev/null
+# The controller refuses a working directory that is group- or world-writable: show what we have.
+$sudo stat -c '%A %U:%G %n' "/home/$ctl" "/home/$ctl/ansible-lab"
+echo "umask as $ctl: $(as_ctl sh -c umask)"
 echo "PASS: Sakura Ansible $(rgit rev-parse --short "$base_rev") installed for $ctl"
 $sudo bash -c 'umask 022 && exec "$@"' umask env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 python3 -s "$repo/tests/reports_ops_lab/exercise.py" \
     --controller "$ctl" --head "$head" --lab "$lab"
