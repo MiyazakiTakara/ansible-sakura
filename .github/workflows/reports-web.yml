@@ -19,6 +19,10 @@ jobs:
         run: sakura_reports_web/setup-venv.sh "$RUNNER_TEMP/sakura-web" --with-tests
       - name: Viewer tests
         run: '"$RUNNER_TEMP/sakura-web/bin/python" -m unittest discover -s tests_web -t . -v'
+      - name: Concurrent sign-ins and requests, 100 rounds (a 503 fails with its logged cause)
+        env:
+          SAKURA_CONCURRENCY_ROUNDS: '100'
+        run: '"$RUNNER_TEMP/sakura-web/bin/python" -m unittest tests_web.test_sessions.ConcurrencyTests -v'
       - name: Known vulnerabilities (pip-audit, pinned)
         run: |
           python -m venv "$RUNNER_TEMP/audit"

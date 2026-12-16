@@ -172,7 +172,9 @@ def create_app(config, authenticator, store=None, index=None):
             LOG.warning("Authenticator failed; request treated as signed out")
             return None
 
-    def unavailable(request):
+    def unavailable(request, error):
+        """503: the account database could not be used. The log names the step and the error class only."""
+        LOG.error("Unavailable (503), account database: %s", error)
         title, text = SIGN_IN_UNAVAILABLE
         return page(request, "error.html", 503, title=title, text=text, code=503, principal=None)
 
@@ -186,9 +188,8 @@ def create_app(config, authenticator, store=None, index=None):
     def protected(request, render):
         try:
             principal = principal_of(request)
-        except Unavailable:
-            LOG.error("Account database unavailable; request refused")
-            return unavailable(request)
+        except Unavailable as error:
+            return unavailable(request, error)
         if principal is None:
             return to_login(request, request.url.path)
         return render(principal)
@@ -259,8 +260,8 @@ def create_app(config, authenticator, store=None, index=None):
         try:
             if principal_of(request) is not None:
                 return RedirectResponse(next_path, status_code=303)
-        except Unavailable:
-            return unavailable(request)
+        except Unavailable as error:
+            return unavailable(request, error)
         return login_page(request, next_path, error if error in LOGIN_NOTICES else None)
 
     @app.post("/login", include_in_schema=False)
@@ -283,9 +284,8 @@ def create_app(config, authenticator, store=None, index=None):
             return login_page(request, next_path, status=400, username=username, missing=missing)
         try:
             result = await run_in_threadpool(authenticator.sign_in, request, username, posted["password"])
-        except Unavailable:
-            LOG.error("Account database unavailable; sign-in refused")
-            return unavailable(request)
+        except Unavailable as error:
+            return unavailable(request, error)
         if result.outcome != "signed_in":
             notice = {"failed": "invalid"}.get(result.outcome, result.outcome)
             return RedirectResponse(login_url(next_path, notice), status_code=303)
@@ -304,16 +304,16 @@ def create_app(config, authenticator, store=None, index=None):
         posted = await form(request, ("csrf",))
         try:
             principal = await run_in_threadpool(principal_of, request, True)
-        except Unavailable:
-            return unavailable(request)
+        except Unavailable as error:
+            return unavailable(request, error)
         if principal is None:
             return to_login(request, "/reports")
         if posted is None or not form_token_matches(posted["csrf"], principal.form_token):
             return error_page(request, 403, principal=principal)
         try:
             await run_in_threadpool(authenticator.sign_out, request)
-        except Unavailable:
-            return unavailable(request)
+        except Unavailable as error:
+            return unavailable(request, error)
         response = RedirectResponse(login_url("/reports", "signed_out"), status_code=303)
         clear(response, SESSION_COOKIE)
         return response
@@ -325,8 +325,8 @@ def create_app(config, authenticator, store=None, index=None):
             next_path = safe_next(next)
             try:
                 url, binding = authenticator.begin_sso(request, next_path)
-            except Unavailable:
-                return unavailable(request)
+            except Unavailable as error:
+                return unavailable(request, error)
             except OidcError:
                 LOG.warning("Keycloak sign-in could not start")
                 return RedirectResponse(login_url(next_path, "sso_failed"), status_code=303)
@@ -348,8 +348,8 @@ def create_app(config, authenticator, store=None, index=None):
                 error = query.get("error")
             try:
                 result = authenticator.complete_sso(request, state, code, error)
-            except Unavailable:
-                return unavailable(request)
+            except Unavailable as error:
+                return unavailable(request, error)
             next_path = safe_next(result.next or "/reports")
             if result.outcome != "signed_in":
                 response = RedirectResponse(login_url(next_path, result.outcome), status_code=303)
@@ -374,7 +374,8 @@ def create_app(config, authenticator, store=None, index=None):
         context = {"principal": principal, "query": query, "link": link}
         try:
             snapshot = index.snapshot()
-        except listing.Unavailable:
+        except listing.Unavailable as error:
+            LOG.error("Unavailable (503), report index: %s", error.reason)
             return page(request, "reports.html", 503, state="error", **context)
         except Exception as error:  # noqa: BLE001 - its text could quote report data
             LOG.error("Report list failed: %s", type(error).__name__)
@@ -408,6 +409,7 @@ def create_app(config, authenticator, store=None, index=None):
         if state == REMOVED:
             return error_page(request, 410, PAGES, principal)
         if state == UNAVAILABLE:
+            LOG.error("Unavailable (503), report store: publication directory refused")
             return error_page(request, 503, PAGES, principal)
         if state == INVALID or state != OK:
             return error_page(request, 500, PAGES, principal)

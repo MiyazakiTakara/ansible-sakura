@@ -4,6 +4,7 @@ Run with the viewer's virtual environment (argon2-cffi is needed):
     python -m unittest discover -s tests_web -t .
 """
 from concurrent.futures import ThreadPoolExecutor
+import logging
 import os
 from pathlib import Path
 import re
@@ -606,16 +607,118 @@ class FailClosedTests(Viewer):
             self.assertEqual(client.get("/reports/" + GOOD).status_code, 303)
 
 
+class UnavailableDiagnosticsTests(Viewer):
+    """A 503 names the part that refused (account database, report index, report store) and the step,
+    never a path, a statement, a token or an account name."""
+
+    def logged(self, client, path="/reports"):
+        with self.assertLogs("sakura.reports.web", "ERROR") as logs:
+            self.assertEqual(client.get(path).status_code, 503)
+        return "\n".join(logs.output)
+
+    def test_account_database_steps(self):
+        client = self.signed_in()
+        token = client.cookies.get(auth.SESSION_COOKIE)
+        secret = str(self.data)
+        error = sqlite3.OperationalError(f"unable to open database file {secret}")
+        with mock.patch.object(acc.sqlite3, "connect", side_effect=error):
+            text = self.logged(client)
+        self.assertIn("account database: connect: OperationalError", text)
+        os.chmod(self.data, 0o755)
+        try:
+            text += self.logged(client)
+        finally:
+            os.chmod(self.data, 0o700)
+        self.assertIn("account database: data directory: UnsafeStorage (data_dir must have mode 0700)", text)
+        with mock.patch.object(ses.SessionManager, "_resume", side_effect=sqlite3.OperationalError("SELECT secret")):
+            text += self.logged(client)
+        self.assertIn("account database: query: OperationalError", text)
+        for private in (secret, token, "alice", "SELECT"):
+            self.assertNotIn(private, text)
+
+    def test_a_busy_read_is_not_reported_as_an_unsupported_schema(self):
+        with acc.AccountStore.open(self.data) as store:
+            busy = mock.Mock(wraps=store.connection)
+            busy.execute.side_effect = sqlite3.OperationalError("database is locked")
+            store.connection = busy
+            with self.assertRaises(sqlite3.OperationalError):
+                store._version()
+            store.connection = busy._mock_wraps
+        stage, reason = acc.storage_error(acc._tagged(sqlite3.OperationalError("database is locked"), "schema"))
+        self.assertEqual((stage, reason), ("schema", "OperationalError"))
+
+    def test_a_missing_meta_table_is_still_an_unknown_layout(self):
+        with acc.AccountStore.open(self.data) as store, store.transaction() as c:
+            c.execute("DROP TABLE meta")
+        with self.assertRaisesRegex(acc.UnsafeStorage, "unknown layout"):
+            acc.AccountStore.open(self.data)
+
+    def test_opening_never_changes_the_process_umask(self):
+        with mock.patch.object(acc.os, "umask", side_effect=AssertionError("umask changed")):
+            acc.AccountStore.open(self.data).close()
+            self.signed_in().get("/reports")
+
+    def test_report_index_and_store(self):
+        client = self.signed_in()
+        os.chmod(self.dir, 0o755)
+        try:
+            index = self.logged(client)
+            store = self.logged(client, "/reports/" + GOOD)
+        finally:
+            os.chmod(self.dir, 0o750)
+        self.assertIn("report index: publication directory refused", index)
+        self.assertIn("report store: publication directory refused", store)
+        self.assertNotIn("account database", index + store)
+
+
+class Recorded(logging.Handler):
+    """Every log record of the viewer, so a failed concurrency run says which part refused."""
+
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append(f"{record.levelname} {record.getMessage()}")
+
+
+# CI runs this test again with SAKURA_CONCURRENCY_ROUNDS set: an intermittent refusal has to show up
+# there with its logged cause, not pass on a rerun.
+ROUNDS = max(1, int(os.environ.get("SAKURA_CONCURRENCY_ROUNDS", "1")))
+
+
 class ConcurrencyTests(Viewer):
+    def setUp(self):
+        super().setUp()
+        self.log = Recorded()
+        logger = logging.getLogger("sakura.reports.web")
+        logger.addHandler(self.log)
+        self.addCleanup(logger.removeHandler, self.log)
+
     def test_concurrent_sign_ins_and_requests(self):
+        for round_no in range(ROUNDS):
+            if round_no:
+                self.tearDown_round()
+            self.one_round(round_no)
+
+    def tearDown_round(self):
+        with self.accounts() as store, store.transaction() as c:
+            c.execute("DELETE FROM sessions")
+            c.execute("DELETE FROM login_throttle")
+            c.execute("DELETE FROM login_attempts")
+
+    def one_round(self, round_no):
         def one(i):
             client = self.signed_in("alice" if i % 2 else "bob")
             return client.cookies.get(auth.SESSION_COOKIE), [client.get("/reports").status_code for _ in range(3)]
 
         with ThreadPoolExecutor(6) as pool:
             results = list(pool.map(one, range(6)))
+        logged = [line for line in self.log.lines if "Unavailable" in line]
         self.assertEqual(len({token for token, _ in results}), 6)
-        self.assertTrue(all(codes == [200, 200, 200] for _, codes in results), results)
+        self.assertTrue(all(codes == [200, 200, 200] for _, codes in results),
+                        f"round {round_no + 1} of {ROUNDS}: {results}; logged: {logged or 'nothing'}")
+        self.assertEqual(logged, [])
         self.assertEqual(self.rows("SELECT count(*) FROM sessions"), [(6,)])
 
     def test_requests_racing_a_password_change(self):

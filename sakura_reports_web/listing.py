@@ -23,6 +23,7 @@ What is not listed
     reports removed by retention (``.removed`` markers) and any other file.
 """
 from dataclasses import dataclass
+import errno
 import logging
 import os
 import re
@@ -131,7 +132,14 @@ class Snapshot:
 
 
 class Unavailable(Exception):
-    """The publication directory cannot be listed (fail-closed: no list is shown)."""
+    """The publication directory cannot be listed (fail-closed: no list is shown).
+
+    ``reason`` names the step, safe to log: no path, report data or error text.
+    """
+
+    def __init__(self, reason="index"):
+        super().__init__(reason)
+        self.reason = reason
 
 
 class ReportIndex:
@@ -153,7 +161,7 @@ class ReportIndex:
             fd = self.store._open_dir()
         except UnsafeDirectory as error:
             LOG.error("Publication directory refused: %s", error)
-            raise Unavailable() from None
+            raise Unavailable("publication directory refused") from None
         files = []
         try:
             with os.scandir(fd) as entries:
@@ -170,9 +178,10 @@ class ReportIndex:
                     if len(files) > MAX_REPORTS:
                         LOG.error("Publication directory holds more than %d reports; the list is refused",
                                   MAX_REPORTS)
-                        raise Unavailable()
-        except OSError:
-            raise Unavailable() from None
+                        raise Unavailable("too many reports")
+        except OSError as error:
+            raise Unavailable("publication directory unreadable: " + errno.errorcode.get(error.errno, "OSError")) \
+                from None
         finally:
             os.close(fd)
         return files
@@ -220,7 +229,7 @@ class ReportIndex:
         if state in (MISSING, REMOVED):
             return False
         if state == UNAVAILABLE:
-            raise Unavailable()
+            raise Unavailable("report store unavailable")
         if state != OK:
             return None
         try:
@@ -252,7 +261,7 @@ class ReportIndex:
         except UnsafeDirectory as error:
             LOG.error("Publication directory refused: %s", error)
             self._error = True
-            raise Unavailable() from None
+            raise Unavailable("publication directory refused") from None
         os.close(fd)
 
     def snapshot(self, wait=2.0):
@@ -283,7 +292,7 @@ class ReportIndex:
                 self._lock.release()
         # Another request is refreshing.
         if self._error:
-            raise Unavailable()
+            raise Unavailable("the last refresh failed; another request is refreshing")
         return self._snapshot
 
 
