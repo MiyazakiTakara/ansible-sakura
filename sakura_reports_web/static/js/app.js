@@ -1,6 +1,7 @@
 /* Sakura Reports: small enhancements. Every feature also works without this file:
    the theme follows the system, filters apply with the "Search" button,
-   and each report row has a real link. */
+   and each report row has a real link. On a report page every section and
+   table is in the HTML; this file only opens the folded section a link points into. */
 (function () {
   "use strict";
   var KEY = "sakura-theme";
@@ -85,9 +86,25 @@
     });
   }
 
+  function revealTarget() {
+    // Report links point into folded sections (a finding to its measurement, a matrix
+    // cell to its check). Open every closed disclosure around the target, then scroll.
+    // Browsers that already expand <details> on fragment navigation do the same.
+    var id = decodeURIComponent(window.location.hash.slice(1));
+    var target = id && document.getElementById(id);
+    if (!target) return;
+    var opened = false;
+    for (var node = target; node; node = node.parentElement) {
+      if (node.tagName === "DETAILS" && !node.open) { node.open = true; opened = true; }
+    }
+    if (opened) target.scrollIntoView();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     setupTheme();
     setupFilters();
     setupRows();
+    revealTarget();
+    window.addEventListener("hashchange", revealTarget);
   });
 })();

@@ -7,79 +7,11 @@
 // instead of Playwright's own download. Screenshots go to artifacts/.
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { chromium } from "playwright";
-
-const require = createRequire(import.meta.url);
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, "..", "..");
-const ARTIFACTS = join(HERE, "artifacts");
-const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
-const PROTOTYPE = pathToFileURL(join(ROOT, "design", "sakura-reports", "prototype", "app.html")).href;
-const PASSWORD = "Lantern-Orchard-Pebble-42";
-const PYTHON = process.env.SAKURA_PYTHON || "python3";
-mkdirSync(ARTIFACTS, { recursive: true });
-
-let browser;
-before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined }); });
-after(async () => { await browser?.close(); });
-
-let nextPort = 18700 + Math.floor(Math.random() * 200);
-function preview(...args) {
-  const port = nextPort++;
-  const child = spawn(PYTHON, ["-m", "tests_web.preview", "--port", String(port), ...args], {
-    cwd: ROOT, env: { ...process.env, SAKURA_PREVIEW_PASSWORD: PASSWORD }, stdio: ["ignore", "pipe", "pipe"],
-  });
-  let log = "";
-  const ready = new Promise((ok, fail) => {
-    const timer = setTimeout(() => fail(new Error("preview did not start:\n" + log)), 120_000);
-    const read = (chunk) => {
-      log += chunk;
-      if (log.includes("Sakura Reports preview:")) { clearTimeout(timer); ok(); }
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    child.on("exit", (code) => { clearTimeout(timer); fail(new Error(`preview exited ${code}:\n${log}`)); });
-  });
-  return { url: `https://localhost:${port}`, ready, stop: () => child.kill("SIGTERM"), log: () => log };
-}
-
-async function session(server, options = {}) {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, ...options });
-  const page = await context.newPage();
-  const problems = [];
-  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(m.text()); });
-  page.on("pageerror", (e) => problems.push(String(e)));
-  const foreign = [];
-  page.on("request", (r) => { if (!r.url().startsWith(server.url) && !r.url().startsWith("data:")) foreign.push(r.url()); });
-  await page.goto(server.url + "/login");
-  await page.fill("#u", "preview");
-  await page.fill("#p", PASSWORD);
-  await Promise.all([page.waitForURL("**/reports"), page.click("button[type=submit]")]);
-  await page.waitForSelector("h1");
-  return { context, page, problems, foreign };
-}
-
-async function axe(page, label) {
-  await page.evaluate(AXE);  // through DevTools: the page's CSP (rightly) refuses injected script tags
-  const result = await page.evaluate(async () => (await window.axe.run(document, {
-    runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"],
-  })).violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`));
-  assert.deepEqual(result, [], `axe-core on ${label}`);
-}
-
-async function overflow(page) {
-  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-}
+import { join } from "node:path";
+import { ARTIFACTS, DARK_PAGE, LIGHT_PAGE, axe, background, measure, overflow, preview, prototypePage,
+  session } from "./helpers.mjs";
 
 const rowIds = (page) => page.$$eval("tr[data-href]", (rows) => rows.map((r) => r.dataset.href.split("/").pop()));
-const background = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-const LIGHT_PAGE = "rgb(245, 242, 244)";  // --page, light
-const DARK_PAGE = "rgb(20, 17, 20)";      // --page, dark
 
 describe("report list on the review fixtures", () => {
   const server = preview("--reports", "fixtures", "--damaged");
@@ -215,25 +147,13 @@ describe("report list on the review fixtures", () => {
       "warning tag": ".tag-warn", "ok tag": ".tag-ok", "high": '.sev[data-level="high"]',
       "no findings": '.sev[data-level="none"]', "current page": '.pager a[aria-current="page"]', "pager": ".pager",
     };
-    const props = ["color", "backgroundColor", "fontSize", "fontWeight", "fontFamily", "borderTopColor", "borderTopWidth",
-      "borderRadius", "paddingTop", "paddingLeft", "minHeight", "lineHeight"];
-    const measure = (page) => page.evaluate(([sel, keys]) => Object.fromEntries(Object.entries(sel).map(([name, s]) => {
-      const el = document.querySelector(s);
-      if (!el) return [name, null];
-      const st = getComputedStyle(el);
-      return [name, Object.fromEntries(keys.map((k) => [k, st[k]]))];
-    })), [selectors, props]);
     for (const theme of ["light", "dark"]) {
-      const proto = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-      const pp = await proto.newPage();
-      await pp.goto(`${PROTOTYPE}?theme=${theme}#/login`);
-      await pp.evaluate(() => sessionStorage.setItem("sakura.session", JSON.stringify({ name: "tester", method: "local" })));
-      await pp.goto(`${PROTOTYPE}?theme=${theme}#/reports`);
+      const { proto, pp } = await prototypePage(theme, "/reports");
       await pp.waitForSelector("table.reports");
-      const expected = await measure(pp);
+      const expected = await measure(pp, selectors);
       await proto.close();
       const { context, page } = await session(server, { colorScheme: theme });
-      const actual = await measure(page);
+      const actual = await measure(page, selectors);
       for (const name of Object.keys(selectors)) {
         assert.ok(actual[name], `${name} missing in the viewer`);
         assert.ok(expected[name], `${name} missing in the prototype`);

@@ -556,6 +556,8 @@ class NewPlaybookTests(unittest.TestCase):
         self.assertEqual(tiles["Queue depth", "sum"]["missing"], ["app-03", "app-04", "app-05"])
         found = {g["rule_id"] for g in out["findings"]["groups"]}
         self.assertIn("demo.heap", found)
+        heap_group = next(g for g in out["findings"]["groups"] if g["rule_id"] == "demo.heap")
+        self.assertEqual(heap_group["title"], "Heap use above threshold")  # the declared policy's own title
         self.assertIn("measurement.invalid", found)
         self.assertNotIn("SyntheticSecret", json.dumps(out))
         self.assertNotIn("Api token", json.dumps(out))
