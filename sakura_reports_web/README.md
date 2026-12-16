@@ -348,8 +348,9 @@ Tests:
 - `tests_web/test_report_view.py`: all 37 fixtures and both 40-host reports
   through publication, the store and HTTP: every section, every in-page link
   has a target, unique IDs, every finding, measured value, figure data table,
-  host and run present in the HTML, only the two static scripts and no
-  inline style or event handler; dedicated renderers; scale folding and
+  host and run present in the HTML, only the static scripts (the chart
+  scripts only on pages with charts), JSON data blocks that parse and hold
+  no `<`, `>` or `&`, and no inline style or event handler; dedicated renderers; scale folding and
   timing; legacy and partial reports; Before/After and package delta;
   hostile strings in every field, checked with an HTML parser; a synthetic
   playbook added only through a registry overlay (declared labels, units,
@@ -369,6 +370,117 @@ Tests:
   prototype in both themes; on a 390 px phone in both themes, every wide
   table keeps the host column in view while scrolled, its caption fits the
   screen, it has an edge shade and a column hint, and axe-core passes.
+
+## Interactive charts and report tools (stage 9)
+
+JavaScript only adds to the report page; with it off, the stage 8 page is
+unchanged: static bars, every data table, every finding and value.
+
+What it adds:
+
+- **Charts.** Apache ECharts 6.1.0, vendored as
+  `static/vendor/echarts/echarts.sakura.min.js` (SVG renderer; bar, pie,
+  scatter, heatmap and custom series; about 625 KB, cached for an hour, no
+  CDN). It and `static/js/charts.js` load only on pages that have a chart.
+  The static bars stay in the HTML and are hidden once the chart is drawn;
+  the data table moves into a closed "Data table" disclosure under it.
+- **Chart kinds.** Horizontal and vertical bars, bullet bars with the
+  declared threshold bands, stacked bars, pie and donut, histogram,
+  scatter, heatmap, Before/After (dumbbell) and the execution timeline.
+  Threshold lines carry their value and are explained once under the chart.
+- **Tooltips** give the exact value as the data table prints it, with its
+  unit, and say what selecting the mark does.
+- **Links.** Selecting a bar, cell, point or slice that belongs to one
+  host's measurement opens it: closed groups and folded hosts open, the URL
+  fragment changes, and the target is scrolled into view, focused and
+  highlighted.
+- **Keyboard.** Each chart is one tab stop (`role="img"`, its question and a
+  text summary as the name). Arrow keys, Home and End read each value into a
+  polite live region and show its tooltip; Enter opens the measurement;
+  Escape clears.
+- **Host filter** (Visual summary only): one chip per host held by a chart,
+  behind "Choose hosts" when there are more than 12, and "All hosts". Charts
+  are drawn again from the selected hosts' rows; their data tables hide the
+  other hosts' rows when each row is one host. Counts (pie, per-check
+  stacked bars, histograms, category bars) are counted again from the
+  per-host facts in the spec, so overlapping categories are never summed. A
+  chart not split by host says so and stays whole; one that the filter
+  empties says so instead of drawing zero. One host always stays selected.
+  Findings, Results, Hosts and Execution never change with it.
+- **Finding filter:** severity chips and, with more than one host, a host
+  select. A count line says how many groups are shown.
+- **Expand all and Collapse all** for finding groups, chart groups and
+  checks; hidden (filtered) items stay closed.
+- **Copy ID** copies the full report ID with the Clipboard API; where that
+  is not allowed, the ID is selected for copying by hand.
+
+Lifecycle and cost:
+
+- a chart starts when its figure comes within 300 px of the viewport and
+  its group is open (`IntersectionObserver`); closing the group disposes it
+  and frees its DOM;
+- `ResizeObserver` resizes each chart with its card; crossing the 720 px
+  breakpoint draws it again with the phone layout;
+- a theme change (the toggle or the system setting) draws every live chart
+  again with the new CSS tokens; colours are read from the stylesheet, never
+  written in the script;
+- a builder that throws leaves the static figure in place for that chart
+  only.
+
+The spec (`sakura_reports_web/charts.py`). Each figure carries one
+`<script type="application/json" data-chart-spec>` block, written by the view
+model and checked by `charts.clean` before it reaches the page:
+
+- a closed set of kinds, scopes and tones; finite numbers only; texts
+  capped; link targets must be element IDs; at most 5000 items. A spec that
+  fails the check is left out and the figure stays static;
+- `charts.js` picks its builder by `kind`, never by playbook name, so a new
+  playbook declared in the registry gets interactive charts with no
+  JavaScript change (a test adds one and checks its specs);
+- missing values are never numbers: rankings leave the host out of the
+  drawing (the table still lists it), heatmap cells keep `null` with "No
+  data", "Not recorded" or "No swap configured";
+- no history is drawn: every chart shows this report only;
+- the JSON is escaped (`<`, `>`, `&`, U+2028 and U+2029), so report text
+  cannot end the block. Tooltip and live-region text is escaped or set as
+  text, never parsed as HTML.
+
+Tests:
+
+- `tests_web/test_charts.py`: every figure of the 39 reports has a valid
+  spec, every chart link has a target, numbers are finite, missing values
+  stay missing, the updates split equals security plus other (held
+  candidates never added), per-host facts add up to each count, timeline
+  rows keep their own times, Before/After draws only recorded sides, the
+  host filter lists every host a chart holds, tools are hidden without
+  JavaScript; `charts.clean` refuses NaN, unknown tones and kinds,
+  `javascript:` links and long text; hostile text cannot leave the data
+  block; the scripts name no playbook and use no `innerHTML =`, `eval` or
+  `new Function`; a registry-only playbook gets typed specs.
+- `tests_web/browser/charts.test.mjs`: every chart of the 39 reports drawn
+  in both themes with no CSP violation, script error or overflow; tooltip
+  value and unit; click and Enter open the measurement; keyboard reading;
+  theme change on drawn charts; host filter on charts and tables, 40
+  repeated changes with no growth in drawn charts; an emptied chart; finding
+  filter; Expand all and Collapse all, with disposal and ten open and close
+  rounds; Copy ID; resizing from 1440 to 320 px; hostile text injected into
+  every spec string; no JavaScript; axe-core in both themes at 1440 and
+  390 px with charts drawn, a filter narrowed and a tooltip open; on the
+  40-host report, lazy start, load time, longest task and heap growth over
+  repeated use.
+
+What the automated tests cannot show, to check by hand before approval:
+
+- how NVDA, JAWS, VoiceOver and TalkBack read the chart names and the live
+  region (axe-core checks roles and names, not speech);
+- touch on a physical phone: tooltips on tap, chips and scrolling wide
+  charts with a finger;
+- Windows high contrast (forced colours) with charts drawn;
+- the chart colours under colour vision deficiency, beyond the validated
+  palette and the text labels that already carry every value;
+- Firefox and Safari (the suite runs Chromium only);
+- printing with charts drawn (print hides the tools; the static figure and
+  tables are what prints without JavaScript).
 
 ## Local accounts (stage 4)
 

@@ -117,7 +117,7 @@ def _templates():
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     env = templates.env
     env.undefined = StrictUndefined
-    env.globals.update(version=__version__, json_script=json_script, LEVEL_LABEL=view.LEVEL_LABEL,
+    env.globals.update(version=__version__, json_script=json_script, LEVEL_LABEL=view.LEVEL_LABEL, LEVELS=view.LEVELS,
                        STATUS={**view.STATUS, "UNKNOWN": "Unknown"}, plural=plural, short_id=short_id,
                        STATUS_FILTER=listing.STATUS_FILTER, SEVERITY_FILTER=listing.SEVERITY_FILTER,
                        KINDS=listing.KINDS, KIND_LABEL=listing.KIND_LABEL, ORDERS=listing.ORDERS,

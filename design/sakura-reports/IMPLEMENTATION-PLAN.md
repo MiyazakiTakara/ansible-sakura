@@ -928,6 +928,45 @@ wide table scrolled on a phone); full
 pages of 12 reviewed reports in both themes from the CI job `browser`,
 artifact `viewer-screenshots`.
 
+### Stage 9 notes (progressive JavaScript and interactive charts)
+
+- Charts are drawn by vendored ECharts 6.1.0 (SVG renderer) from typed
+  JSON specs that the view model writes and `charts.clean` checks: closed
+  kinds, tones and scopes, finite numbers, capped texts, link targets that
+  must be element IDs. `charts.js` has one builder per kind and never reads
+  a playbook name; a registry-only playbook gets interactive charts.
+- Chart kinds: bars (horizontal and vertical), bullet with the declared
+  bands, stacked, pie, donut, histogram, scatter, heatmap, Before/After and
+  the execution timeline. Thresholds come from the levels stored with the
+  report, never from the script.
+- Honest data: missing values are left out of rankings or kept as `null`
+  with their reason; overlapping update categories are split, not summed;
+  counts are counted again per host from facts in the spec when the host
+  filter narrows them; no history is drawn.
+- Interaction: tooltips with exact values and units, links from marks to
+  the measurement (opening closed groups and folded hosts), keyboard
+  reading through a live region, host filter for Visual summary charts and
+  their tables, finding filter, Expand all and Collapse all, Copy ID.
+- Lifecycle: lazy start near the viewport in open groups, disposal when a
+  group closes, `ResizeObserver` resizing, redraw on theme or breakpoint
+  change, and a per-chart fallback to the static figure.
+- The page without JavaScript is unchanged from stage 8. A stage 8 bug is
+  fixed on the way: the cap note printed its dictionary, and static bars
+  were not capped to the rows the note announced.
+- 40-host report in Chromium: no chart drawn at load, all 19 drawn after
+  Expand all in about 1.4 s, longest task about 0.14 s, heap growth under
+  4 MB over three rounds of filtering, closing and opening.
+- Manual checks left for approval: screen readers (NVDA, JAWS, VoiceOver,
+  TalkBack), a physical phone, forced colours, Firefox and Safari. See
+  "What the automated tests cannot show" in `sakura_reports_web/README.md`.
+- Stage 9a (the extensibility acceptance test with a new playbook) stays a
+  separate stage after stage 9 is approved.
+- Screenshots: `design/sakura-reports/screenshots/stage-9/` (17 views in
+  both themes, 33 files: chart groups, tooltip and keyboard reading, host
+  and finding filters, the link to a measurement, Before/After, heatmap,
+  timeline, the 40-host report, Copy ID, phone, and the page without
+  JavaScript); full pages come from the CI job `browser`.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

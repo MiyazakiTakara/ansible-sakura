@@ -119,7 +119,14 @@ _ESCAPES = {ord("<"): "\\u003c", ord(">"): "\\u003e", ord("&"): "\\u0026",
             0x2028: "\\u2028", 0x2029: "\\u2029"}
 
 
-def json_script(data, element_id):
-    """A ``<script type="application/json">`` block that cannot end early or run as script."""
+def json_script(data, element_id=None, marker=None):
+    """A ``<script type="application/json">`` block that cannot end early or run as script.
+
+    It is named by ``element_id``, or by a ``data-<marker>`` attribute when a page holds many.
+    """
     text = json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False).translate(_ESCAPES)
+    if marker is not None:
+        if not marker.replace("-", "").isalnum():
+            raise ValueError("marker must be letters, digits and hyphens")
+        return Markup('<script type="application/json" data-{}>{}</script>').format(Markup(marker), Markup(text))
     return Markup('<script type="application/json" id="{}">{}</script>').format(escape(element_id), Markup(text))

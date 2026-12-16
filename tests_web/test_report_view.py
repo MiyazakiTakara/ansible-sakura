@@ -60,7 +60,7 @@ def check_section(page, anchor):
 SHOWN_AS = {"Listeners", "Container states", "Scope"}
 
 
-class FixturePageTests(Published):
+class FixturePages(Published):
     """All 37 review fixtures and the 2 scale reports, through publication, the store and HTTP."""
 
     @classmethod
@@ -85,6 +85,9 @@ class FixturePageTests(Published):
         state, projection = self.store.get(report_id)
         return view.build(projection)
 
+class FixturePageTests(FixturePages):
+    """The rendered report page of every fixture."""
+
     def test_every_fixture_renders_every_section(self):
         self.assertEqual(len(self.pages), 39)
         for rid, page in self.pages.items():
@@ -93,7 +96,7 @@ class FixturePageTests(Published):
                 for section in SECTIONS:
                     self.assertIn(section, found)
                 self.assertIn("<h1>", page)
-                self.assertIn(f'<span class="mono">{rid}</span>', page)
+                self.assertIn(f'<span class="mono" id="report-id">{rid}</span>', page)
                 self.assertNotIn("The full report view is not built yet", page)
 
     def test_every_in_page_link_has_a_target(self):
@@ -153,11 +156,19 @@ class FixturePageTests(Published):
                             for cell in row:
                                 self.assertIn(str(cell), body)
 
-    def test_only_the_two_static_scripts_and_no_inline_style(self):
+    def test_only_static_scripts_json_data_and_no_inline_style(self):
         for rid, page in self.pages.items():
             with self.subTest(rid):
-                self.assertEqual(re.findall(r"<script[^>]*>", page),
-                                 ['<script src="/static/js/theme.js">', '<script src="/static/js/app.js" defer>'])
+                code = re.findall(r"<script(?! type=\"application/json\" data-chart-spec>)[^>]*>", page)
+                charts = '<script src="/static/vendor/echarts/echarts.sakura.min.js" defer>' in code
+                self.assertEqual(code, ['<script src="/static/js/theme.js">', '<script src="/static/js/app.js" defer>']
+                                 + (['<script src="/static/vendor/echarts/echarts.sakura.min.js" defer>',
+                                     '<script src="/static/js/charts.js" defer>'] if charts else [])
+                                 + ['<script src="/static/js/report.js" defer>'])
+                self.assertEqual(charts, "data-chart-spec" in page)
+                for block in re.findall(r'<script type="application/json" data-chart-spec>(.*?)</script>', page, re.S):
+                    self.assertNotRegex(block, "[<>&]")
+                    json.loads(block)
                 self.assertNotIn("style=", page)
                 self.assertNotRegex(page, r"\son[a-z]+=")
 
@@ -497,14 +508,27 @@ class Elements(HTMLParser):
 
     def __init__(self):
         super().__init__()
-        self.scripts, self.images, self.handlers = [], 0, []
+        self.scripts, self.images, self.handlers, self.data = [], 0, [], []
+        self._in_data = False
 
     def handle_starttag(self, tag, attrs):
         if tag == "script":
-            self.scripts.append(dict(attrs).get("src"))
+            a = dict(attrs)
+            self.scripts.append((a.get("src"), a.get("type")))
+            self._in_data = a.get("type") == "application/json"
+            if self._in_data:
+                self.data.append("")
         if tag == "img":
             self.images += 1
         self.handlers += [(tag, name) for name, _ in attrs if name.startswith("on")]
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self._in_data = False
+
+    def handle_data(self, data):
+        if self._in_data:
+            self.data[-1] += data
 
 
 def hostile(value):
@@ -567,7 +591,15 @@ class HostileContentTests(unittest.TestCase):
                 page = self.render(self.poison(json.loads(path.read_text())))
                 parsed = Elements()
                 parsed.feed(page)
-                self.assertEqual(parsed.scripts, ["/static/js/theme.js", "/static/js/app.js"])
+                self.assertEqual([s for s in parsed.scripts if s[0]],
+                                 [(src, None) for src in ("/static/js/theme.js", "/static/js/app.js",
+                                                          "/static/vendor/echarts/echarts.sakura.min.js",
+                                                          "/static/js/charts.js", "/static/js/report.js")])
+                data = [s for s in parsed.scripts if not s[0]]
+                self.assertEqual({t for _, t in data}, {"application/json"})
+                for block in parsed.data:
+                    self.assertNotRegex(block, "[<>&]")  # the block cannot end early or open a tag
+                    json.loads(block)
                 self.assertEqual(parsed.images, 0)
                 self.assertEqual(parsed.handlers, [])
                 self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)

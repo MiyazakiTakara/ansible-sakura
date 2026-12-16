@@ -87,20 +87,22 @@
 
 {#- A chart of the view model: its question, notes, a static drawing where one exists, and the full data table. -#}
 {% macro figure(f, wide=False, level=4) -%}
-<figure class="viz{% if wide %} viz-wide{% endif %}">
+{%- set spec = f.get("chart") -%}
+<figure class="viz{% if wide %} viz-wide{% endif %}"{% if spec %} data-chart="{{ spec.kind }}"{% endif %}>
   <figcaption><h{{ level }} class="viz-title">{{ f.title }}</h{{ level }}>
-  {%- set notes = [] -%}
-  {%- if f.get("sub") %}{% set _ = notes.append(f.get("sub")) %}{% endif -%}
-  {%- if f.get("cap") %}{% set _ = notes.append(f.get("cap")) %}{% endif -%}
-  {%- for n in notes %}<p>{{ n }}</p>{% endfor %}</figcaption>
+  {%- if f.get("sub") %}<p>{{ f.get("sub") }}</p>{% endif -%}
+  {%- set cap = f.get("cap") -%}
+  {%- if cap %}<p data-cap>{{ cap.text if cap is mapping else cap }}</p>{% endif %}</figcaption>
   {%- if f.get("empty") %}<p class="hint">No values recorded for this chart.</p>{% endif %}
-  {%- if f.get("visual") and f.get("visual").rows %}{% if f.visual.kind == "bars" %}{{ bars(f.visual) }}{% else %}{{ stacked(f.visual) }}{% endif %}
+  {%- if f.get("visual") and f.get("visual").rows %}<div class="viz-static">{% if f.visual.kind == "bars" %}{{ bars(f.visual) }}{% else %}{{ stacked(f.visual) }}{% endif %}</div>
   <details class="viz-data"><summary>Data table</summary>{% if f.get("table") %}{{ simple_table(f.table.head, f.table.rows, label=f.title) }}{% else %}{{ simple_table(f.head, f.rows, label=f.title) }}{% endif %}</details>
-  {%- elif f.get("table") %}{{ simple_table(f.table.head, f.table.rows, label=f.title) }}
-  {%- else %}{{ simple_table(f.head, f.rows, label=f.title) }}{% endif %}
+  {%- elif f.get("table") %}<div class="viz-table">{{ simple_table(f.table.head, f.table.rows, label=f.title) }}</div>
+  {%- else %}<div class="viz-table">{{ simple_table(f.head, f.rows, label=f.title) }}</div>{% endif %}
   {%- if f.get("missing") %}<p class="chart-note">Not drawn: {% for x in f.get("missing") %}{{ x.label }}{% if x.state %} ({{ STATE_WORD.get(x.state, x.state) | lower }}){% endif %}{{ ", " if not loop.last else "." }}{% endfor %} A missing value is listed, never drawn as zero.</p>{% endif %}
   {%- if f.get("excluded") %}<p class="chart-note">Not drawn, recorded in another unit: {{ f.get("excluded") | map(attribute="label") | join(", ") }}.</p>{% endif %}
   {%- if f.get("not_drawn") %}<p class="chart-note">Not drawn: {{ f.get("not_drawn") | join(", ") }}. No usable start and finish time recorded.</p>{% endif %}
   {%- if f.get("note") %}<p class="chart-note">{{ f.get("note") }}</p>{% endif %}
+  {%- if spec %}
+  {{ json_script(spec, marker="chart-spec") }}{% endif %}
 </figure>
 {%- endmacro %}
