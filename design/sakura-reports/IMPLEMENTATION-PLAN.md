@@ -1012,6 +1012,61 @@ artifact `viewer-screenshots`.
    are listed as mandatory acceptance checks before deployment in
    `sakura_reports_web/README.md`.
 
+### Stage 9a as built: registry-driven reporting acceptance test
+
+The test-only playbook lives in `tests_web/acceptance/`, never in
+`playbooks/`. It is written like the repository's read-only diagnostics: a
+Python step prints `{"status", "metrics"}` and the task "Sakura operations
+result" hands it to the `sakura_report` callback. Its registry entry and two
+threshold policies (`demo_heap`, `higher_is_worse`; `demo_cache`,
+`lower_is_worse`) are in `tests_web/acceptance/demo.py` and are registered
+only for a test or a preview process.
+
+- **Fields:** a count with a noun, two percents with policies, a byte
+  count, a millisecond decimal, a text and a path pattern. Four statistics
+  (`max`, two `above`, `sum`) and three charts (`bullet`, `bar`,
+  `histogram`).
+- **Real runs.** `run-6.json` and `run-40.json` are what `ansible-playbook`
+  and the callback recorded for two inventories. Every host is local except
+  one pointed at a closed port, so it is truly unreachable. The CI job
+  `acceptance` runs the playbook again and requires the same events.
+- **Cases per host:** over both thresholds, warning, `UNKNOWN`, `NA`,
+  unreachable, an unregistered metric (`Api token`), markup in a text value,
+  NaN and a key with `;`, which the callback refuses; a count sent as text,
+  a percent of 150 and an `OK` without a required field, which the producer
+  contract rejects.
+- **Checks along the pipeline:** the registry self-check and refusal of
+  invalid declarations; the contract; report assembly as the controller does
+  it (`run_status`, the rejection note); findings and recommendations against
+  an independent oracle; publication with the assessment byte for byte; the
+  view model (tiles, exactly the declared figures, bands only with a policy,
+  complete rows, missing hosts listed with their state); the list and detail
+  pages; chart specs against their data tables; no rejected value in the
+  stored or published file, the pages or the specs.
+- **Compatibility:** without `display` the fields show with kind-based
+  defaults; a run saved before contract versions reads the same; a future
+  contract version is withheld; an assessment made before a policy existed
+  is shown as stored; all 37 review fixtures render byte for byte the same
+  with the playbook registered.
+- **No front-end change.** No file of the routes, `charts.py`, templates or
+  static files names any registered playbook. The routes are the same with
+  and without the entry. The fixture package imports nothing from the web
+  module. A CI guard (`SAKURA_GUARD_BASE=origin/main`) fails a change that
+  adds a playbook or registry entry and also touches those files.
+- **Browser** (`acceptance.test.mjs`): the list, both reports in both
+  themes, the three charts drawn and capped at 20 with full data tables,
+  axe-core with no violations, no CSP report, no overflow, keyboard reading,
+  Enter and a click opening the measurement.
+- **Found and fixed:** durations under a second lost their precision
+  (`0.5 ms` read "0 ms"). They now keep three significant digits. Only the
+  viewer uses this formatter; e-mail is unchanged.
+- **A deliberate difference, kept.** Chart labels and the figure's data
+  table share one column format with the count noun ("14 jobs"). The
+  results table shows single values ("14") under a named column. The test
+  compares numbers with the results table and text with the figure's table.
+
+Screenshots: `screenshots/stage-9a/`.
+
 ## Order and dependencies
 
 - **Stage 0 decides the thresholds** for stages 2 and 8.

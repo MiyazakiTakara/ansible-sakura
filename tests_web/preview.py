@@ -2,6 +2,7 @@
 
     <viewer venv python> -m tests_web.preview [--port 8474] [--reports fixtures|empty|many]
                                                [--count 3000] [--scale] [--damaged] [--broken-directory]
+                                               [--acceptance]
 
 - Listens on 127.0.0.1 only, over HTTPS with a certificate made for this run
   (the browser will warn; it is a throw-away certificate).
@@ -14,6 +15,8 @@
 - One local account, ``preview``; its password is printed at start, or taken
   from ``SAKURA_PREVIEW_PASSWORD``. Everything lives in a temporary directory
   removed at exit.
+- ``--acceptance`` registers the stage 9a test-only playbook (tests_web/acceptance) in
+  this process and publishes its recorded 6- and 40-host runs.
 """
 import argparse
 import datetime as dt
@@ -72,6 +75,7 @@ def main(argv=None):
     parser.add_argument("--count", type=int, default=3000)
     parser.add_argument("--damaged", action="store_true")
     parser.add_argument("--broken-directory", action="store_true")
+    parser.add_argument("--acceptance", action="store_true", help="also publish the stage 9a demo playbook's reports")
     args = parser.parse_args(argv)
 
     with tempfile.TemporaryDirectory(prefix="sakura-preview-") as tmp:
@@ -85,6 +89,13 @@ def main(argv=None):
                 publish.publish_file(path, published)
         elif args.reports == "many":
             reportgen.publish_many(published, args.count)
+        if args.acceptance:
+            from tests_web.acceptance import demo
+            demo.register()
+            source = work / "acceptance"
+            source.mkdir(mode=0o700)
+            for path in demo.write_reports(source):
+                publish.publish_file(path, published)
         if args.damaged:
             bad = published / "20261201T120000-deadbeef0001.json"
             bad.write_text('{"schema_version": 2}')

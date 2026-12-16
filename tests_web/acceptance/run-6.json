@@ -1,0 +1,117 @@
+{
+ "events": [
+  {
+   "hosts": {
+    "demo-01": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-02": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-03": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-04": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 0,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 1
+    },
+    "demo-05": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-06": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    }
+   },
+   "type": "stats"
+  },
+  {
+   "host": "demo-01",
+   "metrics": {
+    "Cache hit percent": 70,
+    "Heap bytes": 536870912,
+    "Heap used percent": 92.5,
+    "Latency ms": 7.25,
+    "Queue depth": 7,
+    "Role": "primary",
+    "Volume /data percent": 21
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-02",
+   "metrics": {
+    "Cache hit percent": 97,
+    "Heap bytes": 805306368,
+    "Heap used percent": 84,
+    "Latency ms": 10.5,
+    "Queue depth": 14,
+    "Role": "replica",
+    "Volume /data percent": 22
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-03",
+   "metrics": {},
+   "status": "UNKNOWN",
+   "type": "operations"
+  },
+  {
+   "host": "demo-04",
+   "type": "unreachable"
+  },
+  {
+   "host": "demo-05",
+   "metrics": {
+    "Api token": "SyntheticSecret-7f3a",
+    "Cache hit percent": 99,
+    "Heap bytes": 1610612736,
+    "Heap used percent": 55,
+    "Latency ms": 20.25,
+    "Queue depth": 12,
+    "Role": "primary",
+    "Volume /data percent": 25
+   },
+   "status": "OK",
+   "type": "operations"
+  }
+ ],
+ "rc": 4
+}

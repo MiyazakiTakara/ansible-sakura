@@ -1,0 +1,866 @@
+{
+ "events": [
+  {
+   "hosts": {
+    "demo-01": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-02": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-03": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-04": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 0,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 1
+    },
+    "demo-05": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-06": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-07": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-08": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-09": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-10": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-11": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-12": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-13": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-14": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-15": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-16": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-17": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-18": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-19": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-20": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-21": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-22": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-23": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-24": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-25": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-26": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-27": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-28": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-29": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-30": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-31": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-32": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-33": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-34": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-35": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-36": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-37": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-38": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-39": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    },
+    "demo-40": {
+     "changed": 0,
+     "failures": 0,
+     "ignored": 0,
+     "ok": 2,
+     "rescued": 0,
+     "skipped": 0,
+     "unreachable": 0
+    }
+   },
+   "type": "stats"
+  },
+  {
+   "host": "demo-01",
+   "metrics": {
+    "Cache hit percent": 70,
+    "Heap bytes": 536870912,
+    "Heap used percent": 92.5,
+    "Latency ms": 7.25,
+    "Queue depth": 7,
+    "Role": "primary",
+    "Volume /data percent": 21
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-02",
+   "metrics": {
+    "Cache hit percent": 97,
+    "Heap bytes": 805306368,
+    "Heap used percent": 84,
+    "Latency ms": 10.5,
+    "Queue depth": 14,
+    "Role": "replica",
+    "Volume /data percent": 22
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-03",
+   "metrics": {},
+   "status": "UNKNOWN",
+   "type": "operations"
+  },
+  {
+   "host": "demo-04",
+   "type": "unreachable"
+  },
+  {
+   "host": "demo-05",
+   "metrics": {
+    "Api token": "SyntheticSecret-7f3a",
+    "Cache hit percent": 99,
+    "Heap bytes": 1610612736,
+    "Heap used percent": 55,
+    "Latency ms": 20.25,
+    "Queue depth": 12,
+    "Role": "primary",
+    "Volume /data percent": 25
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-08",
+   "metrics": {
+    "Cache hit percent": 96,
+    "Heap bytes": 2415919104,
+    "Heap used percent": 64,
+    "Latency ms": 5.75,
+    "Queue depth": "12",
+    "Role": "replica",
+    "Volume /data percent": 28
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-09",
+   "metrics": {
+    "Cache hit percent": 95,
+    "Heap bytes": 2684354560,
+    "Heap used percent": 150,
+    "Latency ms": 9.0,
+    "Queue depth": 17,
+    "Role": "primary",
+    "Volume /data percent": 29
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-10",
+   "metrics": {
+    "Cache hit percent": 99,
+    "Heap bytes": 2952790016,
+    "Heap used percent": 70,
+    "Latency ms": 12.25,
+    "Role": "replica",
+    "Volume /data percent": 30
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-12",
+   "metrics": {},
+   "status": "NA",
+   "type": "operations"
+  },
+  {
+   "host": "demo-13",
+   "metrics": {
+    "Cache hit percent": 96,
+    "Heap bytes": 3758096384,
+    "Heap used percent": 44,
+    "Latency ms": 22.0,
+    "Queue depth": 22,
+    "Role": "primary",
+    "Volume /data percent": 33
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-14",
+   "metrics": {
+    "Cache hit percent": 95,
+    "Heap bytes": 4026531840,
+    "Heap used percent": 47,
+    "Latency ms": 25.25,
+    "Queue depth": 6,
+    "Role": "replica",
+    "Volume /data percent": 34
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-15",
+   "metrics": {
+    "Cache hit percent": 99,
+    "Heap bytes": 4294967296,
+    "Heap used percent": 50,
+    "Latency ms": 4.25,
+    "Queue depth": 13,
+    "Role": "replica",
+    "Volume /data percent": 35
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-16",
+   "metrics": {
+    "Cache hit percent": 98,
+    "Heap bytes": 4563402752,
+    "Heap used percent": 53,
+    "Latency ms": 7.5,
+    "Queue depth": 20,
+    "Role": "replica",
+    "Volume /data percent": 36
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-17",
+   "metrics": {
+    "Cache hit percent": 97,
+    "Heap bytes": 4831838208,
+    "Heap used percent": 56,
+    "Latency ms": 10.75,
+    "Queue depth": 4,
+    "Role": "primary",
+    "Volume /data percent": 37
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-18",
+   "metrics": {
+    "Cache hit percent": 96,
+    "Heap bytes": 5100273664,
+    "Heap used percent": 59,
+    "Latency ms": 14.0,
+    "Queue depth": 11,
+    "Role": "replica",
+    "Volume /data percent": 38,
+    "Volume /var percent": 48
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-19",
+   "metrics": {
+    "Cache hit percent": 95,
+    "Heap bytes": 5368709120,
+    "Heap used percent": 62,
+    "Latency ms": 17.25,
+    "Queue depth": 18,
+    "Role": "replica",
+    "Volume /data percent": 39
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-20",
+   "metrics": {
+    "Cache hit percent": 99,
+    "Heap bytes": 5637144576,
+    "Heap used percent": 65,
+    "Latency ms": 20.5,
+    "Queue depth": 2,
+    "Role": "replica",
+    "Volume /data percent": 40
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-21",
+   "metrics": {
+    "Cache hit percent": 98,
+    "Heap bytes": 5905580032,
+    "Heap used percent": 68,
+    "Latency ms": 23.75,
+    "Queue depth": 9,
+    "Role": "primary",
+    "Volume /data percent": 41
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-22",
+   "metrics": {
+    "Cache hit percent": 97,
+    "Heap bytes": 6174015488,
+    "Heap used percent": 71,
+    "Latency ms": 27.0,
+    "Queue depth": 16,
+    "Role": "replica",
+    "Volume /data percent": 42
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-23",
+   "metrics": {
+    "Cache hit percent": 96,
+    "Heap bytes": 6442450944,
+    "Heap used percent": 74,
+    "Latency ms": 6.0,
+    "Queue depth": 0,
+    "Role": "replica",
+    "Volume /data percent": 43
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-24",
+   "metrics": {
+    "Cache hit percent": 95,
+    "Heap bytes": 6710886400,
+    "Heap used percent": 42,
+    "Latency ms": 9.25,
+    "Queue depth": 7,
+    "Role": "replica",
+    "Volume /data percent": 44,
+    "Volume /var percent": 54
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-25",
+   "metrics": {
+    "Cache hit percent": 99,
+    "Heap bytes": 6979321856,
+    "Heap used percent": 45,
+    "Latency ms": 12.5,
+    "Queue depth": 14,
+    "Role": "primary",
+    "Volume /data percent": 45
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-26",
+   "metrics": {
+    "Cache hit percent": 98,
+    "Heap bytes": 7247757312,
+    "Heap used percent": 48,
+    "Latency ms": 15.75,
+    "Queue depth": 21,
+    "Role": "replica",
+    "Volume /data percent": 46
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-27",
+   "metrics": {
+    "Cache hit percent": 97,
+    "Heap bytes": 7516192768,
+    "Heap used percent": 51,
+    "Latency ms": 19.0,
+    "Queue depth": 5,
+    "Role": "replica",
+    "Volume /data percent": 47
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-28",
+   "metrics": {
+    "Cache hit percent": 96,
+    "Heap bytes": 7784628224,
+    "Heap used percent": 54,
+    "Latency ms": 22.25,
+    "Queue depth": 12,
+    "Role": "replica",
+    "Volume /data percent": 48
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-29",
+   "metrics": {
+    "Cache hit percent": 95,
+    "Heap bytes": 8053063680,
+    "Heap used percent": 57,
+    "Latency ms": 25.5,
+    "Queue depth": 19,
+    "Role": "primary",
+    "Volume /data percent": 49
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-30",
+   "metrics": {
+    "Cache hit percent": 99,
+    "Heap bytes": 8321499136,
+    "Heap used percent": 80,
+    "Latency ms": 4.5,
+    "Queue depth": 3,
+    "Role": "replica",
+    "Volume /data percent": 50,
+    "Volume /var percent": 60
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-31",
+   "metrics": {
+    "Cache hit percent": 98,
+    "Heap bytes": 8589934592,
+    "Heap used percent": 81,
+    "Latency ms": 7.75,
+    "Queue depth": 10,
+    "Role": "replica",
+    "Volume /data percent": 51
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-32",
+   "metrics": {
+    "Cache hit percent": 97,
+    "Heap bytes": 8858370048,
+    "Heap used percent": 82,
+    "Latency ms": 11.0,
+    "Queue depth": 17,
+    "Role": "replica",
+    "Volume /data percent": 52
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-33",
+   "metrics": {
+    "Cache hit percent": 96,
+    "Heap bytes": 9126805504,
+    "Heap used percent": 83,
+    "Latency ms": 14.25,
+    "Queue depth": 1,
+    "Role": "primary",
+    "Volume /data percent": 53
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-34",
+   "metrics": {
+    "Cache hit percent": 95,
+    "Heap bytes": 9395240960,
+    "Heap used percent": 84,
+    "Latency ms": 17.5,
+    "Queue depth": 8,
+    "Role": "replica",
+    "Volume /data percent": 54
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-35",
+   "metrics": {
+    "Cache hit percent": 99,
+    "Heap bytes": 9663676416,
+    "Heap used percent": 85,
+    "Latency ms": 20.75,
+    "Queue depth": 15,
+    "Role": "replica",
+    "Volume /data percent": 55
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-36",
+   "metrics": {
+    "Cache hit percent": 98,
+    "Heap bytes": 9932111872,
+    "Heap used percent": 86,
+    "Latency ms": 24.0,
+    "Queue depth": 22,
+    "Role": "replica",
+    "Volume /data percent": 56,
+    "Volume /var percent": 66
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-37",
+   "metrics": {
+    "Cache hit percent": 97,
+    "Heap bytes": 10200547328,
+    "Heap used percent": 87,
+    "Latency ms": 27.25,
+    "Queue depth": 6,
+    "Role": "primary",
+    "Volume /data percent": 57
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-38",
+   "metrics": {
+    "Cache hit percent": 96,
+    "Heap bytes": 10468982784,
+    "Heap used percent": 88,
+    "Latency ms": 6.25,
+    "Queue depth": 13,
+    "Role": "replica",
+    "Volume /data percent": 58
+   },
+   "status": "WARNING",
+   "type": "operations"
+  },
+  {
+   "host": "demo-39",
+   "metrics": {
+    "Cache hit percent": 95,
+    "Heap bytes": 10737418240,
+    "Heap used percent": 52,
+    "Latency ms": 9.5,
+    "Queue depth": 20,
+    "Role": "replica",
+    "Volume /data percent": 59
+   },
+   "status": "OK",
+   "type": "operations"
+  },
+  {
+   "host": "demo-40",
+   "metrics": {
+    "Cache hit percent": 99,
+    "Heap bytes": 11005853696,
+    "Heap used percent": 55,
+    "Latency ms": 12.75,
+    "Queue depth": 4,
+    "Role": "replica",
+    "Volume /data percent": 60
+   },
+   "status": "OK",
+   "type": "operations"
+  }
+ ],
+ "rc": 4
+}
