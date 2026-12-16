@@ -1048,11 +1048,21 @@ only for a test or a preview process.
   contract version is withheld; an assessment made before a policy existed
   is shown as stored; all 37 review fixtures render byte for byte the same
   with the playbook registered.
+- **The controller's own path.** `sakura_playbooks.run_manual`,
+  `Store.run_one` and `Store.save_report` run the playbook in an isolated
+  working directory (a temporary inventory, `host_vars`, `publish.json` and a
+  copy of the repository that holds only this playbook and the real callback
+  plugins). The stored report, its ID, assessment and publication status, the
+  published projection and the served page agree with the recorded fixtures.
 - **No front-end change.** No file of the routes, `charts.py`, templates or
-  static files names any registered playbook. The routes are the same with
-  and without the entry. The fixture package imports nothing from the web
-  module. A CI guard (`SAKURA_GUARD_BASE=origin/main`) fails a change that
-  adds a playbook or registry entry and also touches those files.
+  static files names any registered playbook, by file name, stem or page
+  anchor. The routes are the same with and without the entry. The fixture
+  package imports nothing from the web module.
+- **The CI guard** (`SAKURA_GUARD_BASE=origin/main`) looks at what a change
+  adds. Every playbook it adds must be registered. No line it adds to those
+  files may name the new playbook. Front-end changes made for other reasons
+  in the same change, and changes to existing playbooks, are allowed and
+  only listed. A test on a throw-away git repository covers both outcomes.
 - **Browser** (`acceptance.test.mjs`): the list, both reports in both
   themes, the three charts drawn and capped at 20 with full data tables,
   axe-core with no violations, no CSP report, no overflow, keyboard reading,

@@ -532,9 +532,13 @@ in `tests_web/acceptance/`.
 
 In CI the `acceptance` job installs `ansible-core`, sets
 `SAKURA_ACCEPTANCE_REQUIRED=1` (nothing may be skipped) and
-`SAKURA_GUARD_BASE=origin/main`. With that, a change that adds a playbook or
-registry entry and also touches `app.py`, `charts.py`, `templates/` or
-`static/` fails.
+`SAKURA_GUARD_BASE=origin/main`. The guard reads what the change adds.
+Every added playbook must be registered, and no line added to `app.py`,
+`charts.py`, `templates/` or `static/` may name it (file name, stem or page
+anchor). Other front-end changes in the same change, and changes to
+existing playbooks, are allowed and only listed. The integration part runs
+the console's own path (`run_manual`, `Store.run_one`, `Store.save_report`)
+in a temporary working directory.
 
 ## Local accounts (stage 4)
 

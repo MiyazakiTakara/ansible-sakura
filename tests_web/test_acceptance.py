@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +43,39 @@ REQUIRED = os.environ.get("SAKURA_ACCEPTANCE_REQUIRED") == "1"  # CI: Ansible mu
 DECLARED = (("bullet", "Heap used percent", "Which hosts use the most heap?"),
             ("bar", "Queue depth", "Which hosts have the longest queues?"),
             ("histogram", "Latency ms", "How fast do the hosts answer?"))
+
+
+FRONT_END = ("sakura_reports_web/app.py", "sakura_reports_web/charts.py", "sakura_reports_web/templates",
+             "sakura_reports_web/static")
+
+
+def references(names):
+    """Ways front-end code could single out a playbook: its file name, its stem, its page anchors."""
+    out = []
+    for name in names:
+        stem = name.rsplit(".", 1)[0]
+        out.append(re.compile(r"(?<![\w-])(?:" + re.escape(name) + "|" + re.escape(stem) + r")(?![\w-])"
+                              r"|check-" + re.escape(re.sub(r"[^a-z0-9]+", "-", name.lower()))
+                              + r"|m-" + re.escape(re.sub(r"[^a-z0-9]+", "-", stem.lower())) + "--"))
+    return out
+
+
+def front_end_guard(root, base):
+    """What a change adds, compared with ``base``: the playbooks it adds, the lines it adds to the
+    front end that name one of them (must be none), and the front-end files it changes for any
+    reason (allowed, only listed)."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+    added = set()
+    for line in git("diff", "--name-status", "-M", base + "...HEAD").splitlines():
+        status, *paths = line.split("\t")
+        if status[0] in "AR" and re.fullmatch(r"playbooks/[^/]+\.ya?ml|tests_web/acceptance/[^/]+\.ya?ml", paths[-1]):
+            added.add(Path(paths[-1]).name)
+    patterns = references(added)
+    named = [line for line in git("diff", "-U0", base + "...HEAD", "--", *FRONT_END).splitlines()
+             if line.startswith("+") and not line.startswith("+++") and any(p.search(line) for p in patterns)]
+    changed = sorted(set(git("diff", "--name-only", base + "...HEAD", "--", *FRONT_END).split()))
+    return sorted(added), named, changed
 
 
 def accepted_values(hosts):
@@ -169,6 +203,55 @@ class PlaybookRunTests(unittest.TestCase):
             stats, = [e for e in demo.recorded(hosts)[1] if e["type"] == "stats"]
             self.assertEqual(sorted(stats["hosts"]), [demo.host_name(i) for i in range(1, hosts + 1)])
             self.assertTrue(all(s["changed"] == 0 for s in stats["hosts"].values()))
+
+
+class ControllerPathTests(Pipeline):
+    """The console's own path, not a report assembled in test code: run_manual, Store.run_one with
+    ansible-playbook and the callback, Store.save_report with its ID, assessment and publication."""
+
+    def setUp(self):
+        super().setUp()
+        if not (shutil.which("ansible-playbook") and shutil.which("ssh")):
+            if REQUIRED:
+                self.fail("ansible-playbook and ssh are required (SAKURA_ACCEPTANCE_REQUIRED=1)")
+            self.skipTest("Ansible not installed")
+
+    @staticmethod
+    def found(report):
+        return sorted((f["rule_id"], f.get("host"), f["severity"], f.get("metric")) for f in report["assessment"]["findings"])
+
+    def test_the_controller_stores_publishes_and_serves_what_the_fixtures_describe(self):
+        for hosts in (6, 40):
+            with self.subTest(hosts=hosts), tempfile.TemporaryDirectory() as tmp:
+                saved, store, published = demo.controller_run(hosts, tmp)
+                stored_path, = store.reports()
+                stored = json.loads(stored_path.read_text())
+                self.assertEqual(stored, saved)
+                self.assertEqual(stored_path.stem, saved["report_id"])
+                rc, raw = demo.recorded(hosts)
+                accepted, rejected = registry.adapt_events(demo.NAME, raw)
+                run, = stored["runs"]
+                self.assertEqual(demo.canonical(run["events"]), demo.canonical(accepted))
+                self.assertEqual((run["rc"], run["metric_contract_version"]), (rc, registry.VERSION))
+                self.assertEqual(run["note"], f"Report measurement contract rejected {rejected} event(s).")
+                built, _ = demo.report(hosts)
+                self.assertEqual(stored["status"], built["status"])
+                self.assertEqual(self.found(stored), self.found(built))
+                for value in FORBIDDEN:
+                    self.assertNotIn(value, stored_path.read_text())
+                status = json.loads((store.base / "publish-status.json").read_text())
+                self.assertEqual((status["result"], status["report_id"]), ("published", saved["report_id"]))
+                projection = json.loads((published / stored_path.name).read_text())
+                figures = lambda model: [(f["type"], f["field"], [(r["host"], r["value"]) for r in f["rows"]])
+                                         for g in model["summary"]["groups"] for f in g["figures"]
+                                         if f.get("check") == demo.NAME]
+                _, built_path = self.publish(built)
+                self.assertEqual(figures(view.build(projection)),
+                                 figures(view.build(json.loads(built_path.read_text()))))
+                page = self.client(published).get("/reports/" + saved["report_id"])
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("Which hosts use the most heap?", text(page.text))
+                self.assertIn('id="m-sakura-demo-metrics--demo-01"', page.text)
 
 
 class ContractTests(Pipeline):
@@ -453,24 +536,19 @@ class CompatibilityTests(Pipeline):
 class NoFrontEndChangeTests(Pipeline):
     """Adding a typical playbook needs no change to routing, HTML templates or JavaScript."""
 
-    FRONT_END = ("sakura_reports_web/app.py", "sakura_reports_web/charts.py", "sakura_reports_web/templates",
-                 "sakura_reports_web/static")
-
     def front_end_files(self):
-        for entry in self.FRONT_END:
+        for entry in FRONT_END:
             path = ROOT / entry
             yield from (sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path])
 
     def test_no_front_end_file_names_any_playbook(self):
-        names = set(registry.CHECKS)
-        stems = {n[:-4] for n in names}
+        patterns = references(registry.CHECKS)
         for path in self.front_end_files():
             if path.suffix in (".woff2", ".png", ".svg") or "vendor" in path.parts:
                 continue
             content = path.read_text(encoding="utf-8")
             with self.subTest(file=str(path.relative_to(ROOT))):
-                self.assertEqual([n for n in names | stems if re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])",
-                                                                        content)], [])
+                self.assertEqual([p.pattern[:60] for p in patterns if p.search(content)], [])
 
     def test_routes_do_not_depend_on_the_registry(self):
         tmp = tempfile.TemporaryDirectory()
@@ -489,17 +567,63 @@ class NoFrontEndChangeTests(Pipeline):
         for path in (ROOT / "tests_web" / "acceptance").glob("*.py"):
             self.assertNotRegex(path.read_text(), r"sakura_reports_web", str(path))
 
-    def test_the_branch_touches_no_front_end_file_when_it_adds_a_playbook(self):
-        """CI guard: run with SAKURA_GUARD_BASE (for example origin/main) in a full clone."""
+    def test_playbooks_added_on_the_branch_need_no_front_end_code(self):
+        """CI guard, run with SAKURA_GUARD_BASE (for example origin/main) in a full clone.
+
+        Every playbook the branch adds (in playbooks/, or the acceptance fixture) is registered,
+        and no line the branch adds to a front-end file names it. Front-end changes made for other
+        reasons in the same change are allowed and listed: the rule is that the new playbook does
+        not need them, not that they never happen.
+        """
         base = os.environ.get("SAKURA_GUARD_BASE")
         if not base and REQUIRED:
             self.fail("SAKURA_GUARD_BASE is required (SAKURA_ACCEPTANCE_REQUIRED=1)")
         if not base:
             self.skipTest("SAKURA_GUARD_BASE not set")
-        changed = subprocess.run(["git", "diff", "--name-only", base + "...HEAD"], cwd=ROOT, check=True,
-                                 capture_output=True, text=True).stdout.split()
-        adds_playbook = any(f.startswith(("playbooks/", "tests_web/acceptance/")) or f == "sakura_report_registry.py"
-                            for f in changed)
-        front_end = [f for f in changed if f.startswith(self.FRONT_END)]
-        if adds_playbook:
-            self.assertEqual(front_end, [], "a change that adds a playbook must not need front-end changes")
+        added, named, changed = front_end_guard(ROOT, base)
+        for name in added:
+            self.assertIn(name, registry.CHECKS, "an added playbook must have a registry entry")
+        self.assertEqual(named, [], "the front end must not single out an added playbook")
+        if changed:
+            print(f"\nGuard: {len(changed)} front-end file(s) changed for other reasons, allowed: "
+                  + ", ".join(changed), file=sys.stderr)
+
+    def test_the_guard_allows_unrelated_front_end_changes_and_refuses_playbook_specific_ones(self):
+        if not shutil.which("git"):
+            self.skipTest("git not installed")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name)
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=repo,
+                           check=True, capture_output=True)
+
+        def write(path, content):
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text(content)
+        git("init", "-q", "-b", "main")
+        write("sakura_reports_web/app.py", "routes = []\n")
+        write("sakura_reports_web/static/js/charts.js", "var kinds = {};\n")
+        write("playbooks/old-check.yml", "---\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+        git("checkout", "-q", "-b", "change")
+        write("playbooks/redis-diagnostyka.yml", "---\n")
+        write("playbooks/old-check.yml", "--- # changed\n")
+        write("sakura_reports_web/app.py", "routes = ['/healthz']\n")  # a fix made in the same change
+        git("add", "-A")
+        git("commit", "-q", "-m", "a playbook and an unrelated front-end fix")
+        added, named, changed = front_end_guard(repo, "main")
+        self.assertEqual((added, named, changed), (["redis-diagnostyka.yml"], [], ["sakura_reports_web/app.py"]))
+        for line in ("if (file === 'redis-diagnostyka.yml') draw();", "var stem = 'redis-diagnostyka';",
+                     "el = document.getElementById('check-redis-diagnostyka-yml');",
+                     "location.hash = '#m-redis-diagnostyka--db-01';"):
+            with self.subTest(line=line):
+                write("sakura_reports_web/static/js/charts.js", "var kinds = {};\n" + line + "\n")
+                git("commit", "-q", "-am", "single out the new playbook")
+                self.assertEqual(front_end_guard(repo, "main")[1], ["+" + line])
+                git("reset", "-q", "--hard", "HEAD~1")
+        write("sakura_reports_web/static/js/charts.js", "var kinds = {}; // old-check.yml\n")
+        git("commit", "-q", "-am", "a comment about an existing playbook")
+        self.assertEqual(front_end_guard(repo, "main")[1], [])  # existing playbooks are not this guard's concern

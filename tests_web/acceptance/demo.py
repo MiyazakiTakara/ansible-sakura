@@ -171,6 +171,46 @@ def run_playbook(hosts, work):
     return proc.returncode, rows
 
 
+def controller_run(hosts, work):
+    """Run the playbook the way the console does, in an isolated working directory.
+
+    ``sakura_playbooks.run_manual`` resolves the hosts with Ansible, ``Store.run_one`` runs
+    ansible-playbook with the callback and applies the producer contract, and
+    ``Store.save_report`` stamps the ID, stores the assessment and publishes the projection
+    (``publish.json`` points at ``<work>/published``). No mail: the configuration has no SMTP
+    host. The repository is replaced by a copy holding this playbook and the real callback
+    plugins only for the call; nothing under the real ``playbooks/`` changes.
+    Returns the saved report, the Store and the publication directory.
+    """
+    from unittest import mock
+    import sakura_console
+    import sakura_playbooks
+    import sakura_report_publish as publish
+    work = Path(work).resolve()
+    repo = work / "repo"
+    (repo / "playbooks").mkdir(parents=True)
+    shutil.copyfile(PLAYBOOK, repo / "playbooks" / NAME)
+    (repo / "callback_plugins").symlink_to(ROOT / "callback_plugins")
+    root = work / "ansible"
+    (root / "host_vars").mkdir(parents=True)
+    groups = inventory(hosts)["demo"]["hosts"]
+    (root / "inventory.ini").write_text("[demo]\n" + "".join(h + "\n" for h in groups))
+    for host, variables in groups.items():
+        (root / "host_vars" / (host + ".json")).write_text(json.dumps(variables))
+    (root / "ansible.cfg").write_text("[defaults]\nforks = 10\n")
+    published = work / "published"
+    published.mkdir(mode=0o750)
+    os.chmod(published, 0o750)
+    store = sakura_console.Store(root)
+    config = store.base / publish.CONFIG_NAME
+    config.write_text(json.dumps({"version": 1, "directory": str(published)}))
+    os.chmod(config, 0o600)
+    with mock.patch.object(sakura_console, "REPO", repo):
+        expected = sakura_playbooks.manual_scope(store, NAME, "demo", "Run as written")
+        saved = sakura_playbooks.run_manual(store, NAME, "demo", "Run as written", (), expected)
+    return saved, store, published
+
+
 def canonical(events):
     """Events in a stable order: Ansible finishes hosts in any order."""
     return sorted(events, key=lambda e: (e["type"] != "stats", e.get("host", ""), json.dumps(e, sort_keys=True)))
