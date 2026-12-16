@@ -4,11 +4,14 @@ Sakura Reports 1.1 adds an optional, read-only web viewer for the reports that
 Sakura Ansible saves, and an optional "View full report" link in report
 e-mail. It implements issue #41.
 
-**Status: release candidate.** It has not been deployed to production. The
-production smoke test, production Keycloak, DNS and reverse proxy, and the
-manual checks in
-[SAKURA-REPORTS-MANUAL-ACCEPTANCE.md](SAKURA-REPORTS-MANUAL-ACCEPTANCE.md)
-are still to be done; see the readiness report
+**Status: Release Candidate, accepted by the owner on 2026-12-16. Not yet
+deployed.** Production Keycloak, DNS, the certificate and the reverse proxy,
+and the LIVE tests in production, are still to be done, following
+[SAKURA-REPORTS-PRODUCTION-RUNBOOK.md](SAKURA-REPORTS-PRODUCTION-RUNBOOK.md).
+The manual checks on physical phones, screen readers, Safari, high contrast,
+real print and different e-mail clients were waived by the owner and not
+tested ([SAKURA-REPORTS-MANUAL-ACCEPTANCE.md](SAKURA-REPORTS-MANUAL-ACCEPTANCE.md)).
+See the readiness report
 [SAKURA-REPORTS-1.1-READINESS.md](SAKURA-REPORTS-1.1-READINESS.md).
 
 ## For people who read reports
@@ -71,6 +74,7 @@ are still to be done; see the readiness report
   removed" for 365 days; a lasting removal register keeps them from ever being
   published again, also after recovering an older backup.
 - Guides: [deployment](SAKURA-REPORTS-DEPLOYMENT.md),
+  [production runbook for the Semaphore server](SAKURA-REPORTS-PRODUCTION-RUNBOOK.md),
   [withdrawal](SAKURA-REPORTS-ROLLBACK.md),
   [operations](SAKURA-REPORTS-OPERATIONS.md),
   [Keycloak](keycloak-setup.md), [viewer](../sakura_reports_web/README.md).
@@ -96,14 +100,19 @@ are still to be done; see the readiness report
 ## Upgrade
 
 From a 1.0 controller: the controller's guarded `sakura update`, then the
-viewer's `install`, following the deployment guide. Nothing is enabled
+viewer's `install`, following the deployment guide (for the existing
+Semaphore server: the production runbook). Nothing is enabled
 until install has finished and the viewer is healthy.
 
 ## Known limits
 
-- The manual checks (physical phones, screen readers, Safari itself, Windows
-  contrast themes, real print, e-mail clients, production Keycloak) have not
-  been run.
+- Not tested, by the owner's decision (waived): physical phones, screen
+  readers, Safari itself, high-contrast themes, real print and different
+  e-mail clients. The automated checks cover the browser engines (Chromium,
+  Firefox, WebKit), accessibility rules (axe-core), keyboard use, emulated
+  forced colours and print media.
+- Production Keycloak, the proxy, TLS and real messages are tested LIVE at
+  deployment.
 - Downgrading the controller's code below 1.1 has not been tested; the
   supported way back is the withdrawal guide, which leaves the controller at
   1.1 with publication off.
@@ -132,4 +141,4 @@ until install has finished and the viewer is healthy.
 | 9a: registry-driven acceptance test | #56 |
 | 10: e-mail link | #57 |
 | 11: installation, operations and life cycle | #58 |
-| 12: final acceptance and release preparation | this release's last pull request |
+| 12: final acceptance and release preparation | #59 |

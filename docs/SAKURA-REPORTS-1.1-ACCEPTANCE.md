@@ -8,9 +8,14 @@ pull request. It records what was verified, how, and what is still open.
 Rules used here:
 
 - **Met**: verified by an automated test or a lab run named in the evidence.
-- **Met, manual check open**: the automated evidence exists, but the issue or
-  the design also asks for a check on real devices or by people; that check is
-  in [SAKURA-REPORTS-MANUAL-ACCEPTANCE.md](SAKURA-REPORTS-MANUAL-ACCEPTANCE.md)
+- **Met, manual check waived**: the automated evidence exists; the check on
+  real devices or by people in
+  [SAKURA-REPORTS-MANUAL-ACCEPTANCE.md](SAKURA-REPORTS-MANUAL-ACCEPTANCE.md)
+  was **waived by the owner** on 2026-12-16. It was not tested and is not
+  counted as passed.
+- **Met, LIVE test open**: the automated evidence exists; the check against
+  production (Keycloak, proxy, TLS, real reports and messages) is a LIVE test
+  of [SAKURA-REPORTS-PRODUCTION-RUNBOOK.md](SAKURA-REPORTS-PRODUCTION-RUNBOOK.md)
   and has **not** been run.
 - **Open**: not done yet; it needs the owner, production, or both.
 
@@ -30,8 +35,9 @@ DNS or reverse proxy was configured.
 | Systemd lab, as root on a disposable host | 22 of 22 steps |
 | `pip-audit` on both locks, `npm audit` | no known vulnerabilities |
 | CI on the stage 12 head | see the PR description |
-| Manual acceptance (phones, screen readers, Safari, contrast, print, e-mail clients, production Keycloak) | **not run** |
-| Production smoke test | **not run** (needs owner approval) |
+| Manual acceptance: phones, screen readers, Safari, high contrast, print, e-mail clients | **waived by owner** (2026-12-16); not tested |
+| LIVE tests: production Keycloak, proxy, TLS, real reports and messages | **not run** (production runbook, phases 8 to 10) |
+| Production deployment | **not run** (needs owner approval) |
 
 ## 2. Defects found by this audit and fixed in stage 12
 
@@ -74,7 +80,7 @@ The rendering test of item 4 found no defect in any of the 43 checks; it closes 
 
 | Item | State | Evidence |
 |---|---|---|
-| Keycloak OIDC with PKCE, separate client, client role checked on the server; issuer, audience, signature, exp, state, nonce; TLS | Met, manual check open (G1 to G4) | `tests_web/test_oidc.py` (64 tests), live Keycloak 25.0.6 (10 tests) |
+| Keycloak OIDC with PKCE, separate client, client role checked on the server; issuer, audience, signature, exp, state, nonce; TLS | Met, LIVE test open (G1 to G4) | `tests_web/test_oidc.py` (64 tests), live Keycloak 25.0.6 (10 tests) |
 | Local accounts in SQLite, Argon2id, no registration, no account panel, no default passwords | Met | `tests_web/test_accounts.py`, `test_accounts_review.py` |
 | Account CLI (`user add/list/passwd/disable/enable/delete`, plus `audit`); password at the terminal only; audit without credentials | Met | `CommandTests`, `AuditTests`, `RefusalAuditTests` |
 | Read-only for every account; every view, link and download authorised; no anonymous reports, no tokens in URLs, no public JSON | Met | `tests_web/test_web.py`, `test_sessions.py` |
@@ -101,14 +107,14 @@ The rendering test of item 4 found no defect in any of the 43 checks; it closes 
 | Criterion | State | Evidence |
 |---|---|---|
 | Runner, CLI/TUI, schedules and SMTP without regression, also with the viewer off or absent | Met | controller suite (515); lab steps 7, 16, 17, 19 and 21 |
-| E-mail before/after: the link is the only addition, HTML and text, for an available report | Met, manual check open (F1 to F5) | `test_on_the_link_is_the_only_difference`, `test_off_by_default_every_message_is_exactly_as_before` |
-| SSO user with role and active local account see reports; anonymous, no role, disabled and direct access refused | Met, manual check open (G1, G2) | `test_oidc.py`, `test_sessions.py`, live Keycloak tests |
+| E-mail before/after: the link is the only addition, HTML and text, for an available report | Met; F1 to F3 waived, F4 and F5 LIVE test open | `test_on_the_link_is_the_only_difference`, `test_off_by_default_every_message_is_exactly_as_before` |
+| SSO user with role and active local account see reports; anonymous, no role, disabled and direct access refused | Met, LIVE test open (G1, G2) | `test_oidc.py`, `test_sessions.py`, live Keycloak tests |
 | The e-mail link opens exactly that report after sign-in and is not a bearer token | Met | `test_email_link.py`, lab step 6 |
 | Legacy/v2, single and composite, partial, Before/After, duplicates, bad JSON, unknown fields, missing data, expired reports | Met | `test_report_view.py`, `test_reporting_view_edges.py`, `test_review.py`, `test_every_check.py` |
 | Security tests: file and secret isolation, traversal, symlinks, XSS, CSRF, bad OIDC tokens, sessions and revocation, sign-in limits | Met | see "Sign-in and security" |
 | Integration tests on isolated data; real smoke test only after owner approval | Integration met; **smoke test open** | systemd lab (22 steps); deployment guide step 8 |
 | Documentation: install, accounts CLI, Keycloak, proxy, retention, backup/restore, rollback, disabling | Met | operations, deployment and withdrawal guides; `test_docs_commands.py` parses every command they show |
-| Approved mock-ups and verified UI before deployment | Met, manual check open (A, B, C, D, E) | mock-ups approved in PR #43; browser suite; stage 12 visual audit (section 4.3) |
+| Approved mock-ups and verified UI before deployment | Met; manual checks A, B, C, D1 to D3 and E waived | mock-ups approved in PR #43; browser suite; stage 12 visual audit (section 4.3) |
 | Extensibility acceptance test through the real pipeline | Met | `tests_web/test_acceptance.py` (44 tests, real `ansible-playbook` run) |
 
 ## 4. Audits by area
@@ -164,7 +170,7 @@ Results:
   (`design/sakura-reports/screenshots/`).
 
 Emulation is not a real contrast theme, a real printer or a real phone; those
-are manual checks D, E and A.
+are manual checks D, E and A, waived by the owner and not tested.
 
 ### 4.4 Every kind of report and chart
 
@@ -192,7 +198,8 @@ carries the link (`tests/test_report_link.py`). On real systemd: an
 unreachable SMTP server is recorded as a delivery failure while the report
 stays published (step 21). The second delivery in that step is captured by a
 stand-in for the SMTP client, not sent; real delivery is covered by the
-`ssh-smtp` CI job (aiosmtpd) and manual check F.
+`ssh-smtp` CI job (aiosmtpd), and a real message is a LIVE test (production
+runbook, phases 9 and 10).
 
 ### 4.7 Updating an existing Sakura Ansible installation
 
@@ -255,24 +262,32 @@ for real.
 | D2 visual direction (plum accent, mauve-grey neutrals, IBM Plex, flat panels) | Met |
 | D3 report status, highest finding and coverage separate | Met |
 | D4 findings grouped by rule and severity, linked to the measurement | Met |
-| D5 ECharts 6.1.0, reduced local build | In use since stage 3 with the licences shipped. DESIGN.md still says "awaiting confirmation": **owner to confirm and update the table** |
+| D5 ECharts 6.1.0, reduced local build | Accepted by the owner on 2026-12-16; DESIGN.md updated |
 | D6 check display names and finding titles | Met |
-| D7 `assessment.thresholds` versus a UI table | Decided by ADR 0001 (accepted 2026-12-14): named policies in rules v4. DESIGN.md still lists D7 as open: **update the table** |
+| D7 thresholds from the saved assessment | ADR 0001 (named policies, rules v4, historical assessments never recalculated), confirmed by the owner on 2026-12-16; DESIGN.md updated |
 | D8 25 per page | Met |
 | D9 server-side rendering, progressive JavaScript | Met (list and report work without JavaScript) |
 | D10 `/reports/<id>` | Met |
 | D11 visual summary after Requires attention, collapsible groups | Met |
 | D12 readable maintenance titles with "Stored as" | Met |
 | Section 7 accessibility commitments | Met in automated checks (contrast in both themes, focus, skip link, headings, chart text equivalents and tables, keyboard, status not by colour, 320 px reflow, reduced motion, print); manual checks A, B, D and E open |
-| Section 10: screen readers and a physical phone at the implementation stage | **Open**: manual checks A and B |
+| Section 10: screen readers and a physical phone at the implementation stage | **Waived by owner** (manual checks A and B, 2026-12-16); not tested |
 | Plan stages 0 to 11 | Done, PRs #44 to #58 |
 | Plan stage 12 | This audit, the guides and the checklist; the controller smoke test after owner approval is **open** |
 
-## 6. Open items before calling 1.1 accepted
+## 6. State and open items
 
-1. Run the manual acceptance checklist and record the results.
-2. Owner approval for the production deployment, then the deployment and its
-   smoke test (deployment guide, steps 0 to 9).
-3. Production Keycloak client, role and group; DNS; certificate; proxy, by
+The owner accepted Sakura Reports 1.1 as a Release Candidate on 2026-12-16,
+confirmed D5 and D7, and waived the manual checks on phones, screen readers,
+Safari, high contrast, paper and different e-mail clients. Those checks were
+not tested; they no longer block the release.
+
+Open, before issue #41 is closed:
+
+1. The owner's decisions and approval for the production deployment
+   ([SAKURA-REPORTS-PRODUCTION-RUNBOOK.md](SAKURA-REPORTS-PRODUCTION-RUNBOOK.md),
+   "Decisions the owner takes before installation").
+2. Production Keycloak client, role and group; DNS; certificate; proxy, by
    their owners.
-4. Update DESIGN.md decisions D5 and D7 once the owner confirms them.
+3. The deployment and its LIVE tests (runbook phases 1 to 10), with the
+   results recorded.

@@ -1,21 +1,37 @@
 # Sakura Reports 1.1: deployment readiness
 
-Prepared at the end of stage 12 for the owner's go/no-go decision. The detailed
-evidence is in [SAKURA-REPORTS-1.1-ACCEPTANCE.md](SAKURA-REPORTS-1.1-ACCEPTANCE.md).
+Prepared at the end of stage 12. The detailed evidence is in
+[SAKURA-REPORTS-1.1-ACCEPTANCE.md](SAKURA-REPORTS-1.1-ACCEPTANCE.md); the
+procedure for the production server is
+[SAKURA-REPORTS-PRODUCTION-RUNBOOK.md](SAKURA-REPORTS-PRODUCTION-RUNBOOK.md).
 
 ## Verdict
 
-**Ready for a production deployment decision, not yet accepted.**
+**Release Candidate, accepted by the owner on 2026-12-16. Not deployed.**
 
-The code, the installer and the operating procedures have passed every
-automated gate and the full systemd lab. The stage 12 audit found five defects,
-all in operations or test evidence, none in report content, sign-in or
-isolation; all five are fixed and covered by tests. What is left needs people
-or production and cannot be done from the repository:
+The code, the installer and the operating procedures passed every automated
+gate and the full systemd lab. The stage 12 audit found five defects, all in
+operations or test evidence, none in report content, sign-in or isolation;
+all five are fixed and covered by tests.
 
-1. the manual acceptance checklist (not run);
-2. the owner's decisions and approval (deployment guide, section 0);
-3. the production deployment and its smoke test (not run).
+Owner decisions of 2026-12-16:
+
+- D5 (Apache ECharts 6.1.0) and D7 (ADR 0001: named threshold policies,
+  rules v4, historical assessments kept as saved) are confirmed; DESIGN.md is
+  updated.
+- The manual checks on physical phones, screen readers, Safari, high
+  contrast, real print and different e-mail clients are **waived by owner**.
+  They were not tested and are not reported as passed; they no longer block
+  the release.
+- Keycloak, the reverse proxy, TLS and real reports and messages are tested
+  LIVE in production.
+
+What is left needs the owner or production:
+
+1. the decisions listed in the runbook ("Decisions the owner takes before
+   installation") and the approval to deploy;
+2. Keycloak, DNS, certificate and proxy by their owners;
+3. the deployment and its LIVE tests (runbook phases 1 to 10).
 
 Nothing has been deployed. No production Keycloak, DNS or reverse proxy has
 been configured.
@@ -24,70 +40,46 @@ been configured.
 
 | Gate | State |
 |---|---|
-| All stage PRs (#43 to #58) merged into `main` | done |
-| Stage 12 PR merged | **pending owner** (Draft) |
+| All stage PRs (#43 to #59) merged into `main` | see the stage 12 PR |
 | Controller, viewer, acceptance, concurrency and browser suites | pass |
-| Live Keycloak 25.0.6 tests | pass |
+| Live Keycloak 25.0.6 tests (lab) | pass |
 | Systemd lab, 22 steps, locally and in CI | pass |
 | Dependency audits (`pip-audit`, `npm audit`) | no known vulnerabilities |
 | Documentation commands parse against the real parsers | pass |
 | Visual audit (all 41 synthetic reports, light, dark, 1440, 390 and 320 px, forced colours, print to PDF) | pass, emulated only |
-| Manual acceptance: phones, screen readers, Safari, contrast themes, real print, e-mail clients, production Keycloak | **not run** |
-| Owner decisions 1 to 9 of the deployment guide | **not taken** |
-| Production smoke test (deployment guide, step 8) | **not run** |
-
-The final counts are in the stage 12 PR description.
-
-## Decisions the owner needs to take
-
-From [SAKURA-REPORTS-DEPLOYMENT.md](SAKURA-REPORTS-DEPLOYMENT.md), section 0:
-the revision to deploy, the window, the host name and certificate, the sign-in
-methods, the Keycloak client and role (if used), when to turn the e-mail link
-on, the first accounts, and retention. In addition:
-
-- **DESIGN.md D5** (ECharts 6.1.0, reduced local build): in use since stage 3,
-  still marked "awaiting confirmation" in DESIGN.md.
-- **DESIGN.md D7**: decided by ADR 0001 (accepted 2026-12-14), but still listed
-  as open in DESIGN.md.
-
-Both need only the table updated once the owner confirms them; the code does
-not depend on the wording.
+| Manual checks A, B, C, D1 to D3, E, F1 to F3 | **waived by owner**, not tested |
+| Owner decisions of the runbook | **not taken** |
+| LIVE tests in production (runbook phase 8, G1 to G6, D4, D5, F4, F5) | **not run** |
 
 ## Risks and how they are contained
 
 | Risk | Likelihood | Containment |
 |---|---|---|
-| A behaviour seen only on real devices or assistive technology (phone keyboard, VoiceOver, NVDA, Windows contrast themes, real print) | medium | manual checklist before or right after go-live; the viewer is read-only, so a defect affects presentation, not data |
-| Production Keycloak differs from the tested 25.0.6 lab (realm settings, mappers, clock) | medium | install checks the issuer before enabling; local accounts keep working if Keycloak fails (lab step 20); level 1 or 3 of the withdrawal guide |
-| The e-mail link reaches people before the viewer is proven | low | the link is turned on last (deployment step 9) and can be withdrawn alone and permanently with `email-link off` (lab step 22) |
-| Controller update regresses runs, schedules or mail | low | 515 controller tests; lab steps 1, 7, 16 and 21; the controller backup in deployment step 2 |
+| A defect that only real devices, assistive technology, Safari, contrast themes or paper would show (checks waived) | medium | the automated browser, accessibility and print checks pass; the viewer is read-only, so such a defect affects presentation, not data; a waived check can be run later and get its real result |
+| Production Keycloak differs from the tested 25.0.6 lab (realm settings, mappers, clock) | medium | install checks the issuer before enabling; the emergency local account keeps access if Keycloak fails (lab step 20); LIVE tests L4 to L8 before the link is turned on |
+| The viewer's Nginx site disturbs Semaphore's site | low | own `server_name` and own file; `nginx -t` before reload; Semaphore checked before and after; the proxy configuration is backed up in phase 2 |
+| The e-mail link reaches people before the viewer is proven | low | the link is turned on last (phase 10) and can be withdrawn alone and permanently with `email-link off` (lab step 22) |
+| Controller update regresses runs, schedules or mail | low | 515 controller tests; lab steps 1, 7, 16 and 21; timers compared before and after; the controller backup of phase 2 |
 | Accounts database damaged | low | the viewer stays down rather than showing reports; restore from an encrypted backup (lab step 19) |
-| Two backups in the same second | very low | fixed in stage 12; the backup just made is never pruned |
 | Going back below 1.1 on the controller | n/a | not tested and not supported; withdrawal leaves the controller at 1.1 with publication off |
 
-## Go/no-go
+## Go/no-go for the window
 
 Go, when all of these hold:
 
-- the stage 12 PR is merged and CI is green on the revision chosen in
-  decision 1;
-- decisions 1 to 5 are recorded (6 if Keycloak is used);
-- the manual checklist has been run at least for A (phone) and B1 to B4 (one
-  screen reader on the sign-in, the list and a report) with no open blocker, or
-  the owner accepts going live with those checks pending and records that;
-  section G needs production and is run as part of the smoke test, before the
-  e-mail link is turned on;
-- someone who can follow the withdrawal guide is available during the window.
+- PR #59 is merged and CI is green on the revision chosen for deployment;
+- the owner has approved the window and taken decisions 1 to 8 of the
+  runbook;
+- Keycloak, DNS and the certificate are ready (runbook phase 4 checks pass);
+- someone who can follow the withdrawal (runbook phase 11) is available.
 
-No-go, or stop and withdraw, when any check of the deployment guide fails, the
-smoke test fails, or the controller's runs, schedules or mail change in any way
-other than the added link.
+Stop, and withdraw if needed, when any check of the runbook fails, a LIVE
+test fails, Semaphore stops answering, or the controller's runs, schedules or
+mail change in any way other than the added link.
 
 ## What happens next
 
-1. The owner reviews the stage 12 PR and this report.
-2. The manual checklist is run and recorded in
-   [SAKURA-REPORTS-MANUAL-ACCEPTANCE.md](SAKURA-REPORTS-MANUAL-ACCEPTANCE.md).
-3. With approval, the deployment guide is followed in one window.
-4. After the smoke test, the e-mail link is turned on, and issue #41 can be
-   closed with the recorded results.
+1. The owner takes the runbook's decisions and approves the window.
+2. The runbook is followed in one window; the LIVE results are recorded.
+3. After the LIVE tests, the e-mail link is turned on (phase 10).
+4. Issue #41 is closed by the owner with the recorded results.

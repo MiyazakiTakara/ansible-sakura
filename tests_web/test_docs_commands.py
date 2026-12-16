@@ -21,6 +21,7 @@ REPO = Path(__file__).resolve().parents[1]
 DOCUMENTS = [
     "docs/SAKURA-REPORTS-OPERATIONS.md",
     "docs/SAKURA-REPORTS-DEPLOYMENT.md",
+    "docs/SAKURA-REPORTS-PRODUCTION-RUNBOOK.md",
     "docs/SAKURA-REPORTS-ROLLBACK.md",
     "docs/SAKURA-REPORTS-1.1-RELEASE-NOTES.md",
     "docs/SAKURA-REPORTS-MANUAL-ACCEPTANCE.md",

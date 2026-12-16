@@ -11,6 +11,10 @@ followed end to end in the systemd lab (`tests/reports_ops_lab/`, 22 steps)
 and is checked by `tests_web/test_docs_commands.py`, which parses every
 command shown here.
 
+For the existing Semaphore server, follow the concrete
+[SAKURA-REPORTS-PRODUCTION-RUNBOOK.md](SAKURA-REPORTS-PRODUCTION-RUNBOOK.md),
+which builds on this guide.
+
 Reference: [SAKURA-REPORTS-OPERATIONS.md](SAKURA-REPORTS-OPERATIONS.md) for
 every command, [keycloak-setup.md](keycloak-setup.md) for Keycloak, and the
 release notes [SAKURA-REPORTS-1.1-RELEASE-NOTES.md](SAKURA-REPORTS-1.1-RELEASE-NOTES.md).
@@ -238,8 +242,9 @@ that report after sign-in.
 
 - Keep the change record: revision, controller backup ID, viewer backup ID,
   smoke-test results.
-- Complete the manual acceptance checklist
-  ([SAKURA-REPORTS-MANUAL-ACCEPTANCE.md](SAKURA-REPORTS-MANUAL-ACCEPTANCE.md)).
+- Record the LIVE results in the rows marked "LIVE test in production" of
+  [SAKURA-REPORTS-MANUAL-ACCEPTANCE.md](SAKURA-REPORTS-MANUAL-ACCEPTANCE.md);
+  the other rows were waived by the owner.
 
 ## Later updates
 

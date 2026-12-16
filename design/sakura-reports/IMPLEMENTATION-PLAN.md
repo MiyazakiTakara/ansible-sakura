@@ -1198,7 +1198,7 @@ Audit: `docs/SAKURA-REPORTS-1.1-ACCEPTANCE.md`. Readiness for the owner:
   `install.json`. Backups made in the same second had no reliable order, so
   pruning could remove the one just made; it never does now.
 - **Evidence gaps closed.** `tests_web/test_every_check.py` renders every one
-  of the 43 registered checks (the fixtures hold 25): values that follow each
+  registered check (at stage 12, 43 checks, of which the fixtures hold 25): values that follow each
   contract are published whole and every field is shown.
   `tests_web/test_docs_commands.py` parses every command shown in the
   operator documents with the parser that runs it.
@@ -1210,9 +1210,16 @@ Audit: `docs/SAKURA-REPORTS-1.1-ACCEPTANCE.md`. Readiness for the owner:
   withdrawal in five levels (`docs/SAKURA-REPORTS-ROLLBACK.md`), the manual
   acceptance checklist (`docs/SAKURA-REPORTS-MANUAL-ACCEPTANCE.md`, every row
   "Not run") and release notes (`docs/SAKURA-REPORTS-1.1-RELEASE-NOTES.md`).
-- **Not done in this stage, by design.** No production deployment, no
-  production Keycloak, DNS or proxy, no manual checks, and no change to
-  DESIGN.md decisions D5 and D7 without the owner.
+- **Release Candidate (2026-12-16).** The owner accepted 1.1 as a Release
+  Candidate, confirmed D5 and D7 (DESIGN.md updated) and waived the manual
+  checks on phones, screen readers, Safari, high contrast, paper and
+  different e-mail clients (not tested). `test_every_check.py` reads the
+  registry when it runs, so a new registered playbook is audited and never
+  fails the suite only because the registry grew (`AddedCheckTests`).
+  `docs/SAKURA-REPORTS-PRODUCTION-RUNBOOK.md` is the procedure for the
+  existing Semaphore server, with the LIVE tests and the owner's decisions.
+- **Not done in this stage, by design.** No production deployment, and no
+  production Keycloak, DNS or proxy.
 
 ## Order and dependencies
 
