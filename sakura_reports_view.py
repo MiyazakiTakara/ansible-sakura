@@ -59,6 +59,7 @@ NAMES = {
     "mount-audyt.yml": "Mounts", "ssh-audyt.yml": "SSH configuration", "sudo-audyt.yml": "Sudo policy",
     "porty-audyt.yml": "Listening ports", "wazuh-agent-audyt.yml": "Wazuh agent",
     "certyfikaty-audyt.yml": "TLS certificates", "konfiguracja-integralnosc.yml": "Configuration integrity",
+    "certyfikaty-discover.yml": "TLS certificate discovery",
     "lynis-audyt.yml": "Lynis audit", "nginx-diagnostyka.yml": "Nginx", "apache-diagnostyka.yml": "Apache",
     "mysql-diagnostyka.yml": "MySQL", "postgresql-diagnostyka.yml": "PostgreSQL",
     "wazuh-diagnostyka.yml": "Wazuh server", "moodle-diagnostyka.yml": "Moodle",
