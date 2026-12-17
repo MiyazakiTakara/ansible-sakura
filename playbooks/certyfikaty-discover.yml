@@ -1,0 +1,303 @@
+---
+- name: HARICA TLS discovery (read only)
+  hosts: linux
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Collect local candidate TLS configuration and public certificates
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import datetime
+            import json
+            import os
+            import re
+            import shlex
+            import stat
+            import subprocess
+            from pathlib import Path
+            from urllib.parse import quote
+
+            MAX_CONFIG = 1024 * 1024
+            MAX_CERT = 2 * 1024 * 1024
+            MAX_FILES = 240
+            MAX_CERTS = 60
+            MAX_ROWS = 200
+            # Keep output within the existing Sakura operation adapter contract.
+            REPORT_SAFE = " _./@:+,%()[]*?~-"
+            MAX_REPORT_TEXT = 350
+            SAFE_PATH = re.compile(r"/[A-Za-z0-9_./@+:-]{1,159}\Z")
+            SAFE_NAME = re.compile(r"(?:\*\.)?[A-Za-z0-9_][A-Za-z0-9_.-]{0,251}\Z")
+            DIRECTIVES = {
+                "nginx": {"server_name", "ssl_certificate", "ssl_certificate_key", "ssl_trusted_certificate", "ssl_client_certificate"},
+                "apache": {"servername", "serveralias", "sslcertificatefile", "sslcertificatekeyfile", "sslcertificatechainfile", "sslcacertificatefile"},
+            }
+            CERT_DIRS = {
+                "ssl_certificate": "server", "sslcertificatefile": "server",
+                "ssl_trusted_certificate": "trust", "ssl_client_certificate": "client-trust",
+                "sslcertificatechainfile": "chain", "sslcacertificatefile": "client-trust",
+            }
+            KEY_DIRS = {"ssl_certificate_key", "sslcertificatekeyfile"}
+
+
+            def run(*args, data=None, timeout=10):
+                try:
+                    p = subprocess.run(args, input=data, capture_output=True, timeout=timeout,
+                                       env={**os.environ, "LC_ALL": "C"}, check=False)
+                    return p.returncode, p.stdout.decode("utf-8", "replace")
+                except (OSError, subprocess.TimeoutExpired):
+                    return 125, ""
+
+
+            def limited_read(path, limit):
+                # Never block on a FIFO/device. The opened descriptor is checked too.
+                info = os.stat(path)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                    raise ValueError("unsupported file")
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+                try:
+                    info = os.fstat(fd)
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                        raise ValueError("unsupported file")
+                    with os.fdopen(fd, "rb", closefd=False) as handle:
+                        data = handle.read(limit + 1)
+                    if len(data) > limit:
+                        raise ValueError("oversized file")
+                    return data
+                finally:
+                    os.close(fd)
+
+
+            def config_paths(root, dirs):
+                files = set()
+                if root.is_file():
+                    files.add(root)
+                for folder, pattern in dirs:
+                    if not folder.is_dir():
+                        continue
+                    for path in folder.glob(pattern):
+                        if path.is_file():
+                            files.add(path)
+                            if len(files) > MAX_FILES:
+                                return sorted(files)[:MAX_FILES], True
+                return sorted(files), False
+
+
+            def safe_value(value):
+                return SAFE_PATH.fullmatch(value) and ".." not in Path(value).parts and not value.startswith("//")
+
+
+            def parse_config(text, service):
+                # Static, deliberately conservative: no include expansion or variable evaluation.
+                # Nginx directives may occur on one line; quoted strings and comments are tokenized.
+                findings = []
+                if service == "nginx":
+                    lexer = shlex.shlex(text, posix=True, punctuation_chars=";{}")
+                    lexer.whitespace_split = True
+                    lexer.commenters = "#"
+                    tokens = []
+                    for token in lexer:
+                        if token and all(c in ";{}" for c in token):
+                            if ";" in token and tokens:
+                                findings.append((lexer.lineno, tokens[0].lower(), tokens[1:]))
+                            tokens = []
+                        else:
+                            tokens.append(token)
+                else:
+                    for line_no, line in enumerate(text.splitlines(), 1):
+                        try:
+                            tokens = shlex.split(line, comments=True, posix=True)
+                        except ValueError:
+                            continue
+                        if tokens:
+                            findings.append((line_no, tokens[0].lower(), tokens[1:]))
+                return [(line, name, args) for line, name, args in findings if name in DIRECTIVES[service]]
+
+
+            def cert_metadata(path):
+                try:
+                    data = limited_read(path, MAX_CERT)
+                except (OSError, ValueError):
+                    return ["unreadable, missing or unsupported"], None
+                # Extract the first PUBLIC certificate only, never send a mixed PEM/key to stdout.
+                match = re.search(rb"-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----", data)
+                if not match:
+                    return ["no PEM X.509 certificate found"], None
+                rc, out = run("openssl", "x509", "-noout", "-subject", "-issuer", "-serial", "-enddate", "-fingerprint", "-sha256", "-ext", "subjectAltName", "-nameopt", "RFC2253", data=match.group(0))
+                if rc:
+                    return ["openssl could not parse certificate"], None
+                fields = []
+                days = None
+                for line in out.splitlines():
+                    line = line.strip()
+                    if line.startswith("notAfter="):
+                        try:
+                            end = datetime.datetime.strptime(line[9:], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=datetime.timezone.utc)
+                            days = (end - datetime.datetime.now(datetime.timezone.utc)).days
+                        except ValueError:
+                            pass
+                    if line.startswith(("subject=", "issuer=", "serial=", "notAfter=", "sha256 Fingerprint=", "SHA256 Fingerprint=", "DNS:")):
+                        fields.append(line.replace("=", ": ", 1) if not line.startswith("DNS:") else line)
+                rc, details = run("openssl", "x509", "-noout", "-text", data=match.group(0))
+                if rc == 0:
+                    for line in details.splitlines():
+                        line = line.strip()
+                        if line.startswith(("Public Key Algorithm:", "Public-Key:", "ASN1 OID:", "NIST CURVE:")):
+                            fields.append(line)
+                if days is not None:
+                    fields.append("days remaining: " + str(days))
+                return fields or ["certificate parsed, metadata unavailable"], days
+
+
+            def collect():
+                metrics = {}
+                notes = []
+                status = "OK"
+                def mark(level):
+                    nonlocal status
+                    rank = {"OK": 0, "NA": 1, "UNKNOWN": 2, "WARNING": 3, "ERROR": 4}
+                    if rank[level] > rank[status]:
+                        status = level
+                def limit(rows, label, max_rows=MAX_ROWS):
+                    # Percent-encode punctuation/non-ASCII not permitted by the callback.
+                    # Bound every row rather than silently dropping the entire event.
+                    encoded = [quote(row, safe=REPORT_SAFE) for row in rows[:max_rows]]
+                    if len(rows) > max_rows or any(len(row) > MAX_REPORT_TEXT for row in encoded):
+                        if label != "Limitations":
+                            notes.append(label + " truncated, inspect locally")
+                        mark("WARNING")
+                    return [row if len(row) <= MAX_REPORT_TEXT else row[:MAX_REPORT_TEXT - 12] + " (truncated)"
+                            for row in encoded]
+
+                rc, out = run("ss", "-H", "-lntp")
+                listeners = []
+                if rc:
+                    notes.append("TCP listener discovery failed")
+                    mark("UNKNOWN")
+                else:
+                    for line in out.splitlines():
+                        parts = line.split()
+                        if len(parts) < 4:
+                            continue
+                        address = parts[3]
+                        port = address.rsplit(":", 1)[-1]
+                        if not port.isdigit() or not re.fullmatch(r"[A-Za-z0-9_.%*:\[\]-]{1,120}", address):
+                            continue
+                        procs = sorted(set(re.findall(r'\("([A-Za-z0-9_.-]{1,60})",pid=', line)))
+                        listeners.append(address + " - " + (", ".join(procs) or "process unknown"))
+                metrics["TCP listeners and processes"] = limit(sorted(set(listeners)), "Listeners")
+
+                rc, out = run("systemctl", "list-units", "--type=service", "--state=running", "--no-legend", "--no-pager", "--plain")
+                units = []
+                if rc:
+                    mark("UNKNOWN")
+                    notes.append("Running service discovery failed")
+                else:
+                    for line in out.splitlines():
+                        parts = line.split()
+                        if parts and re.fullmatch(r"[A-Za-z0-9_.@:-]{1,100}\.service", parts[0]):
+                            units.append(parts[0])
+                relevant = sorted({u for u in units if re.search(r"nginx|apache|httpd|haproxy|caddy|docker|containerd|keycloak|stalwart|wazuh|radius|eduroam|certbot|acme|matrix|synapse|postfix|dovecot", u, re.I)})
+                metrics["Running relevant services"] = limit(relevant, "Services")
+
+                rc, out = run("systemctl", "list-timers", "--all", "--no-legend", "--no-pager", "--plain")
+                timers = sorted(set(re.findall(r"\b[A-Za-z0-9_.@-]*(?:certbot|acme|letsencrypt)[A-Za-z0-9_.@-]*\.timer\b", out, re.I)))
+                if rc:
+                    mark("UNKNOWN")
+                    notes.append("Timer discovery failed")
+                metrics["ACME-related timers"] = limit(timers, "Timers")
+                live = Path("/etc/letsencrypt/live")
+                try:
+                    names = sorted(p.name for p in live.iterdir() if p.is_dir() and SAFE_NAME.fullmatch(p.name)) if live.is_dir() else []
+                except OSError:
+                    names = []
+                    notes.append("Certbot lineage directory unavailable")
+                    mark("UNKNOWN")
+                metrics["Certbot lineages"] = limit(names, "Lineages")
+
+                locations = {
+                    "nginx": (Path("/etc/nginx/nginx.conf"), [(Path("/etc/nginx/sites-enabled"), "*"), (Path("/etc/nginx/conf.d"), "*.conf")]),
+                    "apache": (Path("/etc/apache2/apache2.conf"), [(Path("/etc/apache2/sites-enabled"), "*"), (Path("/etc/apache2/conf-enabled"), "*.conf"), (Path("/etc/httpd/conf.d"), "*.conf")]),
+                }
+                webnames = []
+                refs = []
+                public = {}
+                for service, (root, dirs) in locations.items():
+                    try:
+                        configs, truncated = config_paths(root, dirs)
+                    except OSError:
+                        configs, truncated = [], True
+                    if truncated:
+                        notes.append(service + " config enumeration incomplete")
+                        mark("WARNING")
+                    for path in configs:
+                        if not safe_value(str(path)):
+                            notes.append(service + " configuration path outside supported report format")
+                            mark("UNKNOWN")
+                            continue
+                        try:
+                            content = limited_read(path, MAX_CONFIG).decode("utf-8", "replace")
+                            events = parse_config(content, service)
+                        except (OSError, ValueError):
+                            notes.append(service + " config unreadable or parser incomplete: " + str(path))
+                            mark("UNKNOWN")
+                            continue
+                        for line, directive, args in events:
+                            source = f"{service} - {path}:{line}"
+                            if directive in ("server_name", "servername", "serveralias"):
+                                for arg in args:
+                                    if SAFE_NAME.fullmatch(arg) and "." in arg:
+                                        webnames.append(f"{source} - {arg.lower()}")
+                                continue
+                            if not args or not safe_value(args[0]):
+                                refs.append(f"{source} - {directive} - unresolved (dynamic, relative or token reference)")
+                                mark("UNKNOWN")
+                                continue
+                            value = args[0]
+                            if directive in KEY_DIRS:
+                                refs.append(f"{source} - {directive} - {value} - key path only")
+                                continue
+                            kind = CERT_DIRS.get(directive)
+                            refs.append(f"{source} - {directive} ({kind}) - {value}")
+                            if kind == "server":
+                                if len(public) < MAX_CERTS or value in public:
+                                    public[value] = True
+                                elif "Server certificate list truncated" not in notes:
+                                    notes.append("Server certificate list truncated")
+                                    mark("WARNING")
+                certs = []
+                for path in sorted(public):
+                    fields, days = cert_metadata(path)
+                    certs.extend(path + " - " + field for field in fields)
+                    if days is None:
+                        mark("UNKNOWN")
+                    elif days < 7:
+                        mark("ERROR")
+                    elif days < 30:
+                        mark("WARNING")
+                metrics["Candidate web names by file"] = limit(sorted(set(webnames)), "Web names")
+                metrics["TLS directives by file (candidate)"] = limit(sorted(set(refs)), "TLS directives")
+                metrics["Public server certificate metadata (on disk)"] = limit(certs, "Certificate metadata", 250)
+                if any(re.search(r"docker|containerd", u) for u in relevant):
+                    notes.append("Containers may terminate TLS; their configuration is not inspected")
+                if any(re.search(r"keycloak|stalwart|wazuh|radius|eduroam|haproxy|caddy|postfix|dovecot", u) for u in relevant):
+                    notes.append("Non-web/TLS application configuration requires a dedicated check")
+                if not refs:
+                    notes.append("No static Nginx/Apache TLS references found, this is not evidence that TLS is absent")
+                    mark("NA")
+                metrics["Scope limitations"] = limit(notes, "Limitations")
+                metrics["Scope"] = "Static Nginx/Apache config candidates and public PEM metadata, percent-encoded unsupported characters, no key contents, no changes, no live TLS or include resolution"
+                return {"status": status, "metrics": metrics}
+
+
+            if __name__ == "__main__":
+                print(json.dumps(collect(), ensure_ascii=True))
+      register: sakura_result
+      changed_when: false
+      check_mode: false
+      no_log: true
+    - name: Sakura operations result
+      ansible.builtin.debug:
+        msg: "{{ sakura_result.stdout | from_json }}"

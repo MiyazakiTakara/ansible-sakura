@@ -36,9 +36,10 @@ class CLITests(unittest.TestCase):
         self.assertIn("node | ubuntu", self.stdout.getvalue())
         self.assertEqual(cli.main(self.root, self.api, ["playbooks"]), 0)
         self.assertIn("kernel-czyszczenie.yml | Preview/Apply | manual only", self.stdout.getvalue())
+        self.assertIn("certyfikaty-discover.yml | Run report | manual only", self.stdout.getvalue())
 
     def test_expected_playbooks(self):
-        self.assertEqual(len(cli.EXPECTED), 43)
+        self.assertEqual(len(cli.EXPECTED), 44)
         self.assertTrue(set(cli.GENERAL) <= set(pb.REPORTING) | cli.OPERATIONS_READ_ONLY)
         self.assertTrue(set(cli.APPLICATIONS) <= cli.OPERATIONS_READ_ONLY)
         self.assertFalse(set(cli.GENERAL) & cli.OPERATIONS_CONTROLLED)
@@ -169,3 +170,4 @@ class CLITests(unittest.TestCase):
         self.assertEqual(cli.group_hosts(self.store, "oracle_linux"), set())
         with self.assertRaises(ValueError):
             cli.target_hosts(self.store, "node:all")
+

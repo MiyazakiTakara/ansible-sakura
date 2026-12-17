@@ -338,6 +338,13 @@ operation("infrastruktura-discover", "discovery", lists=("Detected service units
           "Candidate web names", "Running containers"), ports=("Listening TCP ports",),
           texts=("Docker discovery", "Scope"),
           required=("Detected service units", "Candidate web names", "Listening TCP ports", "Scope"))
+operation("certyfikaty-discover", "discovery",
+          lists=("TCP listeners and processes", "Running relevant services", "ACME-related timers",
+                 "Certbot lineages", "Candidate web names by file", "TLS directives by file (candidate)",
+                 "Public server certificate metadata (on disk)", "Scope limitations"), texts=("Scope",),
+          required=("TCP listeners and processes", "Running relevant services", "ACME-related timers",
+                    "Certbot lineages", "Candidate web names by file", "TLS directives by file (candidate)",
+                    "Public server certificate metadata (on disk)", "Scope limitations", "Scope"))
 # Controlled operations remain manual. Their contracts include preview/error fields.
 operation("backup-konfiguracji", "maintenance", texts=("Mode", "Result", "Archive"),
           counts=("Source count", "Archive bytes"), lists=("Sources",),

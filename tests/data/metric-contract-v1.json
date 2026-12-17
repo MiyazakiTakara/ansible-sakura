@@ -136,6 +136,32 @@
    ],
    "required_ok": []
   },
+  "certyfikaty-discover.yml": {
+   "adapter": "operations",
+   "fields": {
+    "ACME-related timers": "texts",
+    "Candidate web names by file": "texts",
+    "Certbot lineages": "texts",
+    "Public server certificate metadata (on disk)": "texts",
+    "Running relevant services": "texts",
+    "Scope": "text",
+    "Scope limitations": "texts",
+    "TCP listeners and processes": "texts",
+    "TLS directives by file (candidate)": "texts"
+   },
+   "patterns": [],
+   "required_ok": [
+    "TCP listeners and processes",
+    "Running relevant services",
+    "ACME-related timers",
+    "Certbot lineages",
+    "Candidate web names by file",
+    "TLS directives by file (candidate)",
+    "Public server certificate metadata (on disk)",
+    "Scope limitations",
+    "Scope"
+   ]
+  },
   "cron-audyt.yml": {
    "adapter": "operations",
    "fields": {
