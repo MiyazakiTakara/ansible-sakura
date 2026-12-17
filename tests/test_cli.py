@@ -36,7 +36,7 @@ class CLITests(unittest.TestCase):
         self.assertIn("node | ubuntu", self.stdout.getvalue())
         self.assertEqual(cli.main(self.root, self.api, ["playbooks"]), 0)
         self.assertIn("kernel-czyszczenie.yml | Preview/Apply | manual only", self.stdout.getvalue())
-            self.assertIn("certyfikaty-discover.yml | Run report | manual only", self.stdout.getvalue())
+        self.assertIn("certyfikaty-discover.yml | Run report | manual only", self.stdout.getvalue())
 
     def test_expected_playbooks(self):
         self.assertEqual(len(cli.EXPECTED), 44)
