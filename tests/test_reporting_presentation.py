@@ -403,7 +403,7 @@ class SecurityTests(unittest.TestCase):
     def test_presentation_never_changes_validation_or_execution_rights(self):
         for name, check in registry.CHECKS.items():
             self.assertEqual(name in registry.OPERATIONS_CONTROLLED, check.controlled and check.adapter == "operations")
-        self.assertEqual(len(registry.OPERATIONS_READ_ONLY), 28)
+        self.assertEqual(len(registry.OPERATIONS_READ_ONLY), 29)
         self.assertEqual(len(registry.OPERATIONS_CONTROLLED), 7)
 
 

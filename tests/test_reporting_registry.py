@@ -17,7 +17,7 @@ class RegistryTests(unittest.TestCase):
         files = {p.name for p in (Path(__file__).resolve().parents[1] / "playbooks").glob("*.yml")}
         self.assertEqual(set(registry.CHECKS), files)
         self.assertEqual(set(registry.CHECKS), cli.EXPECTED)
-        self.assertEqual(len(registry.OPERATIONS_READ_ONLY), 28)
+        self.assertEqual(len(registry.OPERATIONS_READ_ONLY), 29)
         self.assertEqual(len(registry.OPERATIONS_CONTROLLED), 7)
         self.assertEqual(set(jobs.REVIEWED_REPORTS), {
             "diagnostyka-rozszerzona.yml", "journal-audyt.yml", "oom-audyt.yml",

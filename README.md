@@ -277,6 +277,15 @@ sakura enabletask "TLS check"
 sakura status
 ```
 
+For a manual, read-only inventory of local web TLS configuration, run:
+
+```bash
+sakura run certyfikaty-discover.yml --target example-host
+```
+
+This discovery report inspects only common local Nginx/Apache configuration paths, candidate TLS directives, public PEM certificate metadata, listening TCP processes, relevant running services, and ACME timer/lineage names. It does not read key files referenced by key-only directives into the report, send raw configuration, issue or install certificates, reload services, or make network probes. Unsupported characters are percent-encoded; oversized fields or collections are marked as truncated. Includes, application-specific TLS, containers, and certificates actually served on the network require separate verification. Treat paths and names as internal inventory data. The check is manual-only; it does not change the existing scheduled endpoint certificate audit.
+
+
 Creating a task saves it disabled. Enabling runs the existing unattended test and refuses an error result. Warnings are allowed. The schedule uses the existing dedicated SSH key, report history and SMTP configuration. A test or scheduled execution can send email. Every execution revalidates the exact current inventory scope and required parameters; certificate and application checks require explicit valid settings for every selected host. Missing settings cause an error report without executing the playbook. A group target follows current inventory membership; choose a specific host for fixed scope. Avoid overlapping run times because scheduled runners wait up to 90 seconds for the shared lock, then fail explicitly.
 
 The thirteen new choices are extended diagnostics, journal, OOM, systemd, SSH, sudo, listening ports, Wazuh agent, TLS certificates, Nginx, MySQL/MariaDB, Wazuh manager and GLPI. LibreNMS requires a validated poller freshness check first. Discovery, six newly added application checks, destructive/administrative operations and unverified checks remain manual-only. No timer is created or enabled by the code update itself.
